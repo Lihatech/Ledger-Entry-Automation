@@ -48,6 +48,8 @@ class InspectionTemplateSerializer(serializers.ModelSerializer):
     process_parameters = ProcessParameterSerializer(many=True, read_only=True)
     part_number        = serializers.CharField(source='part.part_number', read_only=True)
     part_name          = serializers.CharField(source='part.part_name', read_only=True)
+    machine_code       = serializers.CharField(source='machine.machine_code', read_only=True, allow_null=True)
+    machine_name       = serializers.CharField(source='machine.name', read_only=True, allow_null=True)
     created_by_name    = serializers.SerializerMethodField()
     assigned_reviewer_name = serializers.SerializerMethodField()
     reviewed_by_name   = serializers.SerializerMethodField()
@@ -63,7 +65,8 @@ class InspectionTemplateSerializer(serializers.ModelSerializer):
     class Meta:
         model  = InspectionTemplate
         fields = [
-            'id', 'name', 'part', 'part_number', 'part_name',
+            'id', 'name', 'part', 'part_number', 'part_name', 'machine', 'machine_code', 'machine_name',
+            'operation_number',
             'inspection_type', 'version', 'operation_key', 'target_parameter_count',
             'configured_parameter_count', 'is_configuration_complete',
             'is_active', 'is_published', 'published_at', 'cycle_time_mins',
@@ -110,6 +113,8 @@ class InspectionTemplateSerializer(serializers.ModelSerializer):
 class InspectionTemplateListSerializer(serializers.ModelSerializer):
     """Lightweight : for listing templates without parameter details."""
     part_number = serializers.CharField(source='part.part_number', read_only=True)
+    machine_code = serializers.CharField(source='machine.machine_code', read_only=True, allow_null=True)
+    machine_name = serializers.CharField(source='machine.name', read_only=True, allow_null=True)
     parameter_count = serializers.IntegerField(source='parameters.count', read_only=True)
     configured_parameter_count = serializers.ReadOnlyField()
     is_configuration_complete = serializers.ReadOnlyField()
@@ -126,7 +131,8 @@ class InspectionTemplateListSerializer(serializers.ModelSerializer):
     class Meta:
         model  = InspectionTemplate
         fields = [
-            'id', 'name', 'part_number', 'inspection_type', 'version', 'operation_key', 'is_active',
+            'id', 'name', 'part_number', 'machine', 'machine_code', 'machine_name', 'operation_number',
+            'inspection_type', 'version', 'operation_key', 'is_active',
             'is_published', 'published_at', 'cycle_time_mins',
             'status', 'status_display',
             'created_by', 'created_by_name', 'created_at',

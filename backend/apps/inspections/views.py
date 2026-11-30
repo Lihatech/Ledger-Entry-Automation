@@ -158,15 +158,19 @@ def _run_chart_history_queryset(request):
 def _run_chart_template_queryset(request):
     qs = InspectionTemplate.objects.filter(
         part__is_active=True,
-        part__machine__is_active=True,
-        part__machine__status=Machine.Status.ACTIVE,
         is_active=True,
         is_published=True,
         status=InspectionTemplate.Status.APPROVED,
+    ).filter(
+        Q(machine__is_active=True, machine__status=Machine.Status.ACTIVE) |
+        Q(machine__isnull=True, part__machine__is_active=True, part__machine__status=Machine.Status.ACTIVE)
     )
     plant_id = getattr(request.user, 'plant_id', None)
     if plant_id:
-        qs = qs.filter(part__machine__plant_id=plant_id)
+        qs = qs.filter(
+            Q(machine__plant_id=plant_id) |
+            Q(machine__isnull=True, part__machine__plant_id=plant_id)
+        )
     return qs
 
 
@@ -197,13 +201,13 @@ class RunChartOperationsView(APIView):
 
         templates = (
             _run_chart_template_queryset(request).filter(
-                part__machine=machine,
+                Q(machine=machine) | Q(machine__isnull=True, part__machine=machine),
                 parameters__is_critical=True,
             )
-            .select_related('part')
+            .select_related('part', 'machine')
             .prefetch_related('parameters')
             .distinct()
-            .order_by('part__part_number', 'operation_key', '-version', 'name')
+            .order_by('part__part_number', 'operation_number', 'operation_key', '-version', 'name')
         )
 
         # Only expose the latest published version of an operation.
@@ -225,6 +229,7 @@ class RunChartOperationsView(APIView):
             operations.append({
                 'id': template.id,
                 'operation_key': str(template.operation_key),
+                'operation_number': template.operation_number,
                 'name': template.name or 'Hourly Inspection',
                 'part_id': template.part_id,
                 'part_number': template.part.part_number,
@@ -290,13 +295,15 @@ class RunChartOpenReportView(APIView):
             return Response({'error': shift_error}, status=status.HTTP_400_BAD_REQUEST)
 
         parameter = InspectionParameter.objects.select_related(
-            'template__part__machine'
+            'template__part__machine', 'template__machine'
         ).filter(
             pk=parameter_id,
             template_id=template_id,
             is_critical=True,
-            template__part__machine_id=machine_id,
             template__status=InspectionTemplate.Status.APPROVED,
+        ).filter(
+            Q(template__machine_id=machine_id) |
+            Q(template__machine__isnull=True, template__part__machine_id=machine_id)
         ).first()
         if not parameter:
             return Response(

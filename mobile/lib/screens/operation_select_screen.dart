@@ -124,6 +124,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
           provider.selectedPart?['part_number'] != null) {
         rawTemplates = await ApiService.getTemplatesByPart(
           provider.selectedPart!['part_number'],
+          machineId: machineId,
         );
       } else {
         rawTemplates = [];
@@ -131,6 +132,9 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
 
       final List<dynamic> sorted = List.from(rawTemplates);
       sorted.sort((a, b) {
+        final opA = int.tryParse(a['operation_number']?.toString() ?? '') ?? 999999;
+        final opB = int.tryParse(b['operation_number']?.toString() ?? '') ?? 999999;
+        if (opA != opB) return opA.compareTo(opB);
         final vA = int.tryParse(a['version']?.toString() ?? '0') ?? 0;
         final vB = int.tryParse(b['version']?.toString() ?? '0') ?? 0;
         return vA.compareTo(vB);

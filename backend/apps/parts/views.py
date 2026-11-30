@@ -1,5 +1,6 @@
 import logging
 from decimal import Decimal
+from django.db.models import Q
 from django.utils import timezone
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
@@ -33,6 +34,7 @@ from .services.template_mailer import (
 
 logger = logging.getLogger('apps.parts')
 from apps.users.access import OPERATIONAL_READ
+from apps.machines.models import Machine
 
 
 # ─── Parts ────────────────────────────────────────────────────────────────
@@ -53,10 +55,18 @@ class PartListCreateView(generics.ListCreateAPIView):
     def get_queryset(self):
         qs = Part.objects.select_related('machine').filter(is_active=True)
         if getattr(self.request.user, 'plant_id', None):
-            qs = qs.filter(machine__plant_id=self.request.user.plant_id)
+            qs = qs.filter(
+                Q(machine__plant_id=self.request.user.plant_id) |
+                Q(templates__machine__plant_id=self.request.user.plant_id)
+            ).distinct()
         machine_id = self.request.query_params.get('machine')
-        if machine_id:
-            qs = qs.filter(machine_id=machine_id)
+        include_all = str(self.request.query_params.get('include_all', '')).lower() in ('1', 'true', 'yes')
+        if machine_id and not include_all:
+            # A part may be registered on its legacy primary machine or on a
+            # machine assigned to one of its operation templates.
+            qs = qs.filter(
+                Q(machine_id=machine_id) | Q(templates__machine_id=machine_id)
+            ).distinct()
         return qs
 
     def perform_create(self, serializer):
@@ -109,12 +119,18 @@ class TemplateListCreateView(generics.ListCreateAPIView):
         qs = InspectionTemplate.objects.filter(
             part__part_number=part_number,
             is_active=True,
-        )
+        ).select_related('machine', 'part__machine')
         if getattr(self.request.user, 'plant_id', None):
-            qs = qs.filter(part__machine__plant_id=self.request.user.plant_id)
+            qs = qs.filter(
+                Q(part__machine__plant_id=self.request.user.plant_id) |
+                Q(machine__plant_id=self.request.user.plant_id)
+            ).distinct()
         inspection_type = self.request.query_params.get('type')
         if inspection_type:
             qs = qs.filter(inspection_type=inspection_type)
+        machine_id = self.request.query_params.get('machine')
+        if machine_id:
+            qs = qs.filter(machine_id=machine_id)
         return qs
 
     def perform_create(self, serializer):
@@ -141,6 +157,10 @@ class TemplateListCreateView(generics.ListCreateAPIView):
             'created_by': self.request.user,
             'version': last_version + 1,
         }
+        # Existing clients do not send a machine. Preserve their behavior by
+        # assigning the part's current primary machine automatically.
+        if not serializer.validated_data.get('machine'):
+            save_kwargs['machine'] = part.machine
         if operation_key:
             save_kwargs['operation_key'] = operation_key
         serializer.save(**save_kwargs)
@@ -178,7 +198,7 @@ class TemplatePublishView(APIView):
 
     def post(self, request, pk):
         try:
-            template = InspectionTemplate.objects.prefetch_related('parameters', 'part__machine').get(pk=pk)
+            template = InspectionTemplate.objects.select_related('machine', 'part__machine').prefetch_related('parameters').get(pk=pk)
             template.is_active = True
             template.is_published = True
             template.published_at = timezone.now()

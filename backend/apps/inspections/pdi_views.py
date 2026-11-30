@@ -3,6 +3,7 @@ from decimal import Decimal, InvalidOperation
 import uuid
 
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -97,7 +98,6 @@ def _parse_date(value):
 
 def _pdi_templates(machine_id, request=None):
     filters = {
-        'part__machine_id': machine_id,
         'part__is_active': True,
         'is_active': True,
         'is_published': True,
@@ -108,11 +108,12 @@ def _pdi_templates(machine_id, request=None):
         filters['part__machine__plant_id'] = plant_id
     return (
         InspectionTemplate.objects.filter(
+            Q(machine_id=machine_id) | Q(machine__isnull=True, part__machine_id=machine_id),
             **filters,
         )
-        .select_related('part')
+        .select_related('part', 'machine')
         .prefetch_related('parameters')
-        .order_by('part__part_number', 'operation_key', '-version')
+        .order_by('part__part_number', 'operation_number', 'operation_key', '-version')
     )
 
 
@@ -136,6 +137,7 @@ class PDIReportOperationsView(APIView):
             operations.append({
                 'id': template.id,
                 'operation_key': str(template.operation_key),
+                'operation_number': template.operation_number,
                 'name': template.name or 'Operation',
                 'part_id': template.part_id,
                 'part_number': template.part.part_number,
@@ -157,7 +159,10 @@ class PDIReportParametersView(APIView):
             status=InspectionTemplate.Status.APPROVED,
         ).select_related('part')
         if getattr(request.user, 'plant_id', None):
-            template_qs = template_qs.filter(part__machine__plant_id=request.user.plant_id)
+            template_qs = template_qs.filter(
+                Q(machine__plant_id=request.user.plant_id) |
+                Q(machine__isnull=True, part__machine__plant_id=request.user.plant_id)
+            )
         template = template_qs.first()
         if not template:
             return Response({'error': 'Approved operation not found.'}, status=status.HTTP_404_NOT_FOUND)
@@ -205,7 +210,7 @@ class PDIReportCreateView(APIView):
                         with transaction.atomic():
                             report = PDIReport.objects.create(
                                 report_number=f'{prefix}-{uuid.uuid4().hex[:8].upper()}', report_date=report_date,
-                                shift=shift, machine=template.part.machine, part=template.part,
+                                shift=shift, machine_id=machine_id, part=template.part,
                                 template=template, created_by=request.user, parameter_snapshot=snapshot,
                                 customer_name=str(request.data.get('customer_name') or ''),
                                 invoice_number=str(request.data.get('invoice_number') or ''),

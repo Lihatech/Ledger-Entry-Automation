@@ -1,8 +1,13 @@
 import axios from './axios';
 
 // Parts API
-export const getParts = (machineId) =>
-  axios.get('/api/parts/', { params: machineId ? { machine: machineId } : {} });
+export const getParts = (machineId, includeAll = false) =>
+  axios.get('/api/parts/', {
+    params: {
+      ...(machineId ? { machine: machineId } : {}),
+      ...(includeAll ? { include_all: 'true' } : {}),
+    },
+  });
 
 export const getPartDetail = (partNumber) =>
   axios.get(`/api/parts/${encodeURIComponent(partNumber)}/`);
@@ -17,8 +22,13 @@ export const deletePart = (partNumber) =>
   axios.delete(`/api/parts/${encodeURIComponent(partNumber)}/`);
 
 // Inspection Templates API (Operations)
-export const getPartTemplates = (partNumber, type) =>
-  axios.get(`/api/parts/${encodeURIComponent(partNumber)}/templates/`, { params: type ? { type } : {} });
+export const getPartTemplates = (partNumber, type, machineId) =>
+  axios.get(`/api/parts/${encodeURIComponent(partNumber)}/templates/`, {
+    params: {
+      ...(type ? { type } : {}),
+      ...(machineId ? { machine: machineId } : {}),
+    },
+  });
 
 export const createTemplate = (partNumber, templateData) =>
   axios.post(`/api/parts/${encodeURIComponent(partNumber)}/templates/`, templateData);

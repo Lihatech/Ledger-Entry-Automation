@@ -577,10 +577,16 @@ class ApiService {
   }
 
   // 4. Get Templates by Part
-  static Future<List<dynamic>> getTemplatesByPart(String partNumber) async {
+  static Future<List<dynamic>> getTemplatesByPart(
+    String partNumber, {
+    int? machineId,
+  }) async {
+    final uri = Uri.parse('$baseUrl/parts/$partNumber/templates/').replace(
+      queryParameters: machineId == null ? null : {'machine': '$machineId'},
+    );
     final response = await authenticatedRequest(
       (headers) => http.get(
-        Uri.parse('$baseUrl/parts/$partNumber/templates/'),
+        uri,
         headers: headers,
       ),
     );

@@ -154,6 +154,7 @@ export default function ParametersPage() {
 
   const [showAddOpModal, setShowAddOpModal] = useState(false);
   const [newOpName, setNewOpName] = useState('');
+  const [newOpNumber, setNewOpNumber] = useState('10');
   const [newOpType, setNewOpType] = useState('first_piece');
   const [newOpTargetCount, setNewOpTargetCount] = useState(10);
   const [newOpCycleTime, setNewOpCycleTime] = useState('');
@@ -346,7 +347,9 @@ export default function ParametersPage() {
     }
     try {
       setError('');
-      const res = await getParts(selectedMachine.id);
+      // Show existing plant parts so a part can be assigned to another machine
+      // without creating a duplicate part number.
+      const res = await getParts(selectedMachine.id, true);
       const loaded = res.data?.results ?? (Array.isArray(res.data) ? res.data : []);
       setParts(loaded);
       if (loaded.length > 0) {
@@ -378,7 +381,7 @@ export default function ParametersPage() {
     }
     try {
       setError('');
-      const res = await getPartTemplates(selectedPart.part_number);
+      const res = await getPartTemplates(selectedPart.part_number, null, selectedMachine?.id);
       const loaded = res.data?.results ?? (Array.isArray(res.data) ? res.data : []);
       setTemplates(loaded);
       if (loaded.length > 0) {
@@ -596,6 +599,8 @@ export default function ParametersPage() {
       const opTitle = newOpName.trim() || `${newOpType.replace('_', ' ').toUpperCase()} Sheet`;
       const res = await createTemplate(selectedPart.part_number, {
         name: opTitle,
+        machine: selectedMachine.id,
+        operation_number: Number(newOpNumber) || null,
         inspection_type: newOpType,
         target_parameter_count: targetCount,
         cycle_time_mins: parseFloat(newOpCycleTime) || 0.0,
@@ -604,6 +609,7 @@ export default function ParametersPage() {
       setSuccessMsg(`Operation "${opTitle}" created with target of ${targetCount} parameters!`);
       setShowAddOpModal(false);
       setNewOpName('');
+      setNewOpNumber('10');
       setNewOpCycleTime('');
       await loadTemplates();
       if (res.data?.id) setSelectedTemplate(res.data);
@@ -1554,7 +1560,7 @@ export default function ParametersPage() {
                 >
                   {templates.map((t) => (
                     <option key={t.id} value={t.id}>
-                      {t.name ? t.name : t.inspection_type.toUpperCase()} (v{t.version}) [{t.status_display || (t.status ? t.status.toUpperCase() : 'DRAFT')}]
+                      {t.operation_number ? `Op ${t.operation_number} · ` : ''}{t.name ? t.name : t.inspection_type.toUpperCase()} (v{t.version}) [{t.status_display || (t.status ? t.status.toUpperCase() : 'DRAFT')}]
                     </option>
                   ))}
                 </select>
@@ -2907,6 +2913,20 @@ export default function ParametersPage() {
               </div>
               <form onSubmit={handleSaveOperation}>
                 <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <div>
+                    <label className="form-label" style={{ fontWeight: 'bold' }}>
+                      Operation Number *
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      className="form-input"
+                      placeholder="e.g. 10, 20, 30"
+                      value={newOpNumber}
+                      onChange={(e) => setNewOpNumber(e.target.value)}
+                      required
+                    />
+                  </div>
                   <div>
                     <label className="form-label" style={{ fontWeight: 'bold' }}>
                       Operation Name / Process Title *

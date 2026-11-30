@@ -331,16 +331,24 @@ class InspectionService:
                 part=part,
                 inspection_type=actual_inspection_type,
                 is_active=True,
+            ).filter(
+                Q(machine_id=machine.id) | Q(machine__isnull=True, part__machine_id=machine.id)
             ).first()
 
             if not template:
                 template = InspectionTemplate.objects.prefetch_related('parameters', 'process_parameters').filter(
                     part=part,
                     is_active=True,
+                ).filter(
+                    Q(machine_id=machine.id) | Q(machine__isnull=True, part__machine_id=machine.id)
                 ).first()
 
         if not template:
             raise ValueError("No active inspection template found.")
+
+        effective_machine_id = template.machine_id or part.machine_id
+        if effective_machine_id != machine.id:
+            raise ValueError("This operation is assigned to a different machine.")
 
         parameters         = list(template.parameters.order_by('sequence_order'))
         process_parameters = list(template.process_parameters.filter(is_active=True).order_by('sequence_order')) if actual_inspection_type == 'first_piece' else []

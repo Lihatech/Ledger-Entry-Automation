@@ -85,7 +85,24 @@ class InspectionTemplate(models.Model):
         REJECTED      = 'rejected',       'Rejected'
 
     part            = models.ForeignKey(Part, on_delete=models.CASCADE, related_name='templates')
+    # A part can move through multiple machines.  Keep the legacy Part.machine
+    # as the default/primary machine, while allowing each operation template to
+    # identify the machine where that operation is performed.
+    machine         = models.ForeignKey(
+        'machines.Machine',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='inspection_templates',
+        help_text='Machine assigned to this operation. Blank uses the part primary machine.',
+    )
     name            = models.CharField(max_length=150, blank=True, default='', help_text='Custom Operation Name e.g. Op 10 - Rough Turning')
+    operation_number = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text='Ordered shop-floor operation number, e.g. 10, 20, 30.',
+    )
     # Immutable identity shared by the First Piece and hourly templates for
     # one operation. The display name may be edited without splitting reports.
     operation_key   = models.UUIDField(default=uuid.uuid4, editable=False, db_index=True)

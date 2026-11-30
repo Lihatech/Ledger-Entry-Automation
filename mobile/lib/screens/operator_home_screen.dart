@@ -112,16 +112,21 @@ class _OperatorHomeScreenState extends State<OperatorHomeScreen> {
           provider.selectedPart?['part_number'] != null) {
         rawTemplates = await ApiService.getTemplatesByPart(
           provider.selectedPart!['part_number'],
+          machineId: machineId,
         );
       } else if (parts.isNotEmpty) {
         provider.selectPart(parts.first);
         rawTemplates = await ApiService.getTemplatesByPart(
           parts.first['part_number'],
+          machineId: machineId,
         );
       }
 
       final List<dynamic> sorted = List.from(rawTemplates);
       sorted.sort((a, b) {
+        final opA = int.tryParse(a['operation_number']?.toString() ?? '') ?? 999999;
+        final opB = int.tryParse(b['operation_number']?.toString() ?? '') ?? 999999;
+        if (opA != opB) return opA.compareTo(opB);
         final vA = int.tryParse(a['version']?.toString() ?? '0') ?? 0;
         final vB = int.tryParse(b['version']?.toString() ?? '0') ?? 0;
         return vA.compareTo(vB);
