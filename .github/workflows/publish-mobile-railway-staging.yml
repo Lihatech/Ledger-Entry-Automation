@@ -1,0 +1,125 @@
+name: Publish Railway Staging Mobile Update
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: Railway staging API base URL
+        required: true
+        default: https://ledger-entry-automation-production-57f6bc6c.up.railway.app/api
+        type: string
+      logo_url:
+        description: Optional company logo URL to include in the build
+        required: false
+        type: string
+      release_notes:
+        description: Update notes shown to mobile users
+        required: false
+        default: Bug fixes and improvements.
+        type: string
+      mandatory:
+        description: Require users to install this update
+        required: false
+        default: false
+        type: boolean
+      version_code:
+        description: Optional Android version code; leave blank to auto-increment
+        required: false
+        type: string
+
+concurrency:
+  group: mobile-railway-staging-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.6'
+          channel: stable
+          cache: true
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+
+      - name: Configure Android release signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 --decode > mobile/android/app/release-keystore.jks
+          {
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyPassword=$KEY_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "storeFile=release-keystore.jks"
+          } > mobile/android/key.properties
+
+      - name: Apply company logo
+        if: ${{ inputs.logo_url != '' }}
+        run: |
+          curl --fail --location "${{ inputs.logo_url }}" -o mobile/assets/images/new_app_icon.png
+
+      - name: Get Flutter dependencies
+        working-directory: mobile
+        run: flutter pub get
+
+      - name: Generate launcher icons
+        if: ${{ inputs.logo_url != '' }}
+        working-directory: mobile
+        run: dart run flutter_launcher_icons
+
+      - name: Select version code
+        id: version
+        shell: bash
+        run: |
+          version_code='${{ inputs.version_code }}'
+          if [ -z "$version_code" ]; then
+            version_code=$((100000 + GITHUB_RUN_NUMBER))
+          fi
+          echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
+
+      - name: Build signed Railway APK
+        working-directory: mobile
+        run: |
+          flutter build apk --release \
+            --build-number "${{ steps.version.outputs.version_code }}" \
+            --dart-define=API_BASE_URL="${{ inputs.api_base_url }}"
+
+      - name: Publish APK and manifest to Railway bucket
+        env:
+          MOBILE_RELEASES_ENDPOINT: ${{ secrets.RAILWAY_MOBILE_RELEASES_ENDPOINT }}
+          MOBILE_RELEASES_BUCKET: ${{ secrets.RAILWAY_MOBILE_RELEASES_BUCKET }}
+          MOBILE_RELEASES_REGION: ${{ secrets.RAILWAY_MOBILE_RELEASES_REGION }}
+          MOBILE_RELEASES_ADDRESSING_STYLE: path
+          MOBILE_RELEASES_ACCESS_KEY_ID: ${{ secrets.RAILWAY_MOBILE_RELEASES_ACCESS_KEY_ID }}
+          MOBILE_RELEASES_SECRET_ACCESS_KEY: ${{ secrets.RAILWAY_MOBILE_RELEASES_SECRET_ACCESS_KEY }}
+        run: |
+          pip install boto3
+          python scripts/publish_mobile_release.py \
+            mobile/build/app/outputs/flutter-apk/app-release.apk \
+            --version-code "${{ steps.version.outputs.version_code }}" \
+            --release-notes "${{ inputs.release_notes }}" \
+            ${{ inputs.mandatory == true && '--mandatory' || '' }}
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Inspection_Hub_Railway_Staging
+          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30

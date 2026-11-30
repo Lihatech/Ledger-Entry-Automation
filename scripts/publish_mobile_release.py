@@ -23,9 +23,12 @@ def main() -> None:
     parser.add_argument('--pubspec', type=Path, default=Path('mobile/pubspec.yaml'))
     parser.add_argument('--release-notes', default='Bug fixes and improvements.')
     parser.add_argument('--mandatory', action='store_true')
+    parser.add_argument('--version-code', type=int, default=None)
     args = parser.parse_args()
 
     version_name, version_code = mobile_version(args.pubspec)
+    if args.version_code is not None:
+        version_code = args.version_code
     digest = hashlib.sha256(args.apk.read_bytes()).hexdigest()
     object_key = f'android/{version_name}+{version_code}/Inspection_Hub.apk'
     manifest = {
