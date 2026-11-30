@@ -1477,7 +1477,11 @@ class FirstPiecePDFView(APIView):
             # Lock the relational session while taking the document snapshot so
             # a measurement update cannot interleave with PDF generation.
             with transaction.atomic():
-                session = session_qs.select_for_update().first()
+                # Lock only the inspection session row.  The queryset includes
+                # optional relations (for example supervisor), which become
+                # nullable outer joins; PostgreSQL rejects a plain FOR UPDATE
+                # for those joined tables.
+                session = session_qs.select_for_update(of=('self',)).first()
                 if not session:
                     return Response({'error': 'Report not found.'}, status=status.HTTP_404_NOT_FOUND)
 
