@@ -85,9 +85,21 @@ def _trigger_apk_rebuild(logo_url: str) -> None:
         logger.warning('[APK Rebuild] GITHUB_PAT not set — skipping APK rebuild trigger.')
         return
 
-    repo          = 'Samrudhi1004/Ledger-Entry-Automation'
-    workflow_file = 'build-apk.yml'
+    repo = os.environ.get('GITHUB_REPO', 'Lihatech/Ledger-Entry-Automation')
+    workflow_file = os.environ.get('GITHUB_APK_WORKFLOW', 'build-apk.yml')
+    ref = os.environ.get('GITHUB_APK_REF', 'main')
     url = f'https://api.github.com/repos/{repo}/actions/workflows/{workflow_file}/dispatches'
+
+    workflow_inputs = {'logo_url': logo_url}
+    if workflow_file == 'publish-mobile-railway-staging.yml':
+        workflow_inputs.update({
+            'api_base_url': os.environ.get(
+                'MOBILE_API_BASE_URL',
+                'https://ledger-entry-automation-production-57f6bc6c.up.railway.app/api',
+            ),
+            'release_notes': 'Updated company branding and mobile app improvements.',
+            'mandatory': 'false',
+        })
 
     try:
         resp = req.post(
@@ -97,7 +109,7 @@ def _trigger_apk_rebuild(logo_url: str) -> None:
                 'Accept': 'application/vnd.github+json',
                 'X-GitHub-Api-Version': '2022-11-28',
             },
-            json={'ref': 'samruddhi_contri', 'inputs': {'logo_url': logo_url}},
+            json={'ref': ref, 'inputs': workflow_inputs},
             timeout=10,
         )
         if resp.status_code == 204:
