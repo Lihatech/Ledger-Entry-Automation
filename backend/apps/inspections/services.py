@@ -1264,13 +1264,10 @@ class InspectionService:
         """
         from django.utils import timezone as django_timezone
 
-        # A report group is the stable identity of one operation's combined
-        # First Piece + hourly report.  Operators and inspectors may be
-        # assigned different shifts, so do not use the session shift to split
-        # hourly companions away from the First Piece report.
         queryset = InspectionSession.objects.filter(
             machine_id=session.machine_id,
             part_id=session.part_id,
+            shift=session.shift,
         )
         if session.started_at:
             report_date = django_timezone.localtime(session.started_at).date()
@@ -1281,10 +1278,6 @@ class InspectionService:
             if inspection_type:
                 queryset = queryset.filter(inspection_type=inspection_type)
             return queryset
-
-        # Legacy sessions without a report_group_id retain the older, safer
-        # shift-scoped fallback behavior.
-        queryset = queryset.filter(shift=session.shift)
 
         template_name = (getattr(session.template, 'name', '') or '').strip()
         document_operation_name = (
