@@ -176,8 +176,9 @@ class InspectionTemplate(models.Model):
     class Meta:
         db_table        = 'inspection_templates'
         ordering        = ['part', 'inspection_type', '-version']
-        # Only one active template per part + inspection type
-        unique_together = [('part', 'inspection_type', 'version')]
+        # One template per part, inspection type, version, and operation.
+        # A single part can move through multiple operation-specific machines.
+        unique_together = [('part', 'inspection_type', 'version', 'operation_number')]
 
     def __str__(self):
         op_label = self.name if self.name else self.get_inspection_type_display()
