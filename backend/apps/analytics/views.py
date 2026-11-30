@@ -345,6 +345,28 @@ class DailyCompletedReportsView(APIView):
             if row.inspection_type == 'first_piece' and row_key not in first_piece_by_key:
                 first_piece_by_key[row_key] = row
 
+        # The First Piece session is owned by the inspector, while hourly
+        # sessions are owned by the operator.  Keep the hourly operator
+        # available even when hourly rows are not themselves eligible to be
+        # returned as completed report cards (for example, pending review).
+        hourly_operator_by_key = {}
+        for first_piece in first_piece_by_key.values():
+            row_key = (
+                first_piece.started_at.strftime('%d %b %Y') if first_piece.started_at else '',
+                first_piece.machine.machine_code if first_piece.machine else '',
+                first_piece.part.part_number if first_piece.part else '',
+                first_piece.shift,
+            )
+            hourly = InspectionSession.objects.select_related('operator').filter(
+                machine_id=first_piece.machine_id,
+                part_id=first_piece.part_id,
+                shift=first_piece.shift,
+                inspection_type='hourly',
+                started_at__date=first_piece.started_at.date(),
+            ).order_by('-hourly_unlocked_slot', '-started_at').first()
+            if hourly and hourly.operator:
+                hourly_operator_by_key[row_key] = hourly.operator
+
         seen_keys = set()
         reports = []
         for s in qs.order_by('-started_at'):
@@ -355,9 +377,10 @@ class DailyCompletedReportsView(APIView):
             seen_keys.add(key)
 
             first_piece = first_piece_by_key.get(key)
+            operator_user = hourly_operator_by_key.get(key) or s.operator
             operator_full = (
-                (s.operator.get_full_name() or s.operator.username).strip()
-                if s.operator else '-'
+                (operator_user.get_full_name() or operator_user.username).strip()
+                if operator_user else '-'
             )
             supervisor_user = (first_piece.supervisor if first_piece else None) or s.supervisor
             inspector_user = (first_piece.finalized_by if first_piece else None) or s.finalized_by

@@ -134,7 +134,23 @@ def generate_first_piece_pdf(session, doc_data: dict) -> str:
         shift_hrs = 8
 
     inspector_name = session.finalized_by.get_full_name() if session.finalized_by else (session.supervisor.get_full_name() if session.supervisor else "Quality Inspector")
-    operator_name = session.operator.get_full_name() if session.operator else "Operator User"
+    operator_user = session.operator
+    # The First Piece session is normally created by the inspector, but the
+    # hourly sessions are entered by the production operator.  Use the hourly
+    # operator for the report signature while keeping finalized_by as the
+    # quality inspector.  Same-shift filtering preserves report isolation.
+    if getattr(session, 'report_group_id', None):
+        from .models import InspectionSession
+        hourly_session = InspectionSession.objects.select_related('operator').filter(
+            report_group_id=session.report_group_id,
+            machine_id=session.machine_id,
+            part_id=session.part_id,
+            shift=session.shift,
+            inspection_type='hourly',
+        ).order_by('-hourly_unlocked_slot', '-started_at').first()
+        if hourly_session and hourly_session.operator:
+            operator_user = hourly_session.operator
+    operator_name = operator_user.get_full_name() if operator_user else "Operator User"
     final_time_str = session.finalized_at.strftime(f"%d %b %Y | Shift {session.shift or 'A'}") if session.finalized_at else datetime.now().strftime(f"%d %b %Y | Shift {session.shift or 'A'}")
     status_label = "PASSED" if session.status in ['finalized_passed', 'approved'] or session.is_setup_approved else ("COMPLETED" if session.status == 'completed' else "PENDING REVIEW")
 
