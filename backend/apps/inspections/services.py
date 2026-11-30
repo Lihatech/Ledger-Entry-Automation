@@ -1411,8 +1411,26 @@ class InspectionService:
         elif session_obj.operator and (session_obj.operator.role == 'inspector' or session_obj.inspection_type == 'first_piece'):
             doc['inspector_name'] = session_obj.operator.get_full_name()
 
-        if session_obj.operator:
-            doc['operator_name'] = session_obj.operator.get_full_name()
+        operator_user = session_obj.operator
+        # The First Piece session may be created by the inspector, while the
+        # hourly measurements are entered by the production operator.  Use the
+        # hourly operator for the combined report identity, but keep the
+        # lookup restricted to the same report group and shift.
+        if session_obj.inspection_type == 'first_piece' and session_obj.report_group_id:
+            hourly_session = InspectionSession.objects.filter(
+                report_group_id=session_obj.report_group_id,
+                machine_id=session_obj.machine_id,
+                part_id=session_obj.part_id,
+                shift=session_obj.shift,
+                inspection_type='hourly',
+            ).select_related('operator').order_by(
+                '-hourly_unlocked_slot', '-started_at'
+            ).first()
+            if hourly_session and hourly_session.operator:
+                operator_user = hourly_session.operator
+
+        if operator_user:
+            doc['operator_name'] = operator_user.get_full_name()
 
         if session_obj.supervisor:
             doc['supervisor_name'] = session_obj.supervisor.get_full_name()
