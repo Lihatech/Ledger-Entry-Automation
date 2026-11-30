@@ -136,9 +136,27 @@ class InspectionSessionSerializer(serializers.ModelSerializer):
         return self.get_shift_hours(obj)
 
     def get_operator_name(self, obj):
-        if obj.operator:
-            name = obj.operator.get_full_name().strip()
-            return name if name else obj.operator.username
+        operator = obj.operator
+        # The First Piece session is created by the inspector, but the
+        # combined report's operator is the person who entered the hourly
+        # measurements. Keep the lookup on the same report group and shift so
+        # reports from another operation or shift cannot leak into this one.
+        if obj.inspection_type == 'first_piece' and obj.report_group_id:
+            hourly = InspectionSession.objects.filter(
+                report_group_id=obj.report_group_id,
+                machine_id=obj.machine_id,
+                part_id=obj.part_id,
+                shift=obj.shift,
+                inspection_type='hourly',
+            ).select_related('operator').order_by(
+                '-hourly_unlocked_slot', '-started_at'
+            ).first()
+            if hourly and hourly.operator:
+                operator = hourly.operator
+
+        if operator:
+            name = operator.get_full_name().strip()
+            return name if name else operator.username
         return '-'
 
     def get_supervisor_name(self, obj):
