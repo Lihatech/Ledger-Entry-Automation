@@ -33,6 +33,26 @@ def save_uploaded_file(file_obj, prefix: str) -> StoredUpload:
     return StoredUpload(key=key, url=default_storage.url(key))
 
 
+def create_direct_upload(file_name: str, prefix: str, content_type: str, expires: int = 900):
+    """Create a short-lived S3 PUT URL; return None for local storage."""
+    storage = default_storage
+    client = getattr(getattr(storage, 'connection', None), 'meta', None)
+    client = getattr(client, 'client', None)
+    bucket = getattr(storage, 'bucket_name', None)
+    if not client or not bucket:
+        return None
+    key = f"{prefix.strip('/')}/{_safe_filename(file_name)}"
+    location = getattr(storage, 'location', '').strip('/')
+    object_key = f"{location}/{key}" if location else key
+    url = client.generate_presigned_url(
+        'put_object',
+        Params={'Bucket': bucket, 'Key': object_key, 'ContentType': content_type},
+        ExpiresIn=expires,
+        HttpMethod='PUT',
+    )
+    return {'key': key, 'url': url, 'content_type': content_type}
+
+
 def stored_file_url(
     key: str | None,
     fallback_url: str | None = None,

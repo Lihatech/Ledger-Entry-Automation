@@ -429,6 +429,38 @@ export const MessagingProvider = ({ children }) => {
   const uploadFile = useCallback(async (file, messageId) => {
     if (!user) return null;
 
+    // Images use a short-lived direct-to-storage upload so the file bytes do
+    // not make a second trip through the Railway API. The original file is
+    // preserved; the existing multipart path remains the fallback.
+    if (file.type?.startsWith('image/')) {
+      try {
+        const ticket = await api.post(`${API_BASE}/messaging/upload-url/`, {
+          message_id: messageId,
+          file_name: file.name,
+          file_type: file.type,
+          file_size: file.size,
+        });
+        if (ticket.data?.direct_upload) {
+          const put = await fetch(ticket.data.url, {
+            method: 'PUT',
+            headers: { 'Content-Type': file.type },
+            body: file,
+          });
+          if (!put.ok) throw new Error(`Storage upload failed (${put.status})`);
+          const finalized = await api.post(`${API_BASE}/messaging/upload-finalize/`, {
+            message_id: messageId,
+            object_key: ticket.data.key,
+            file_name: file.name,
+            file_type: file.type,
+            file_size: file.size,
+          });
+          return finalized.data;
+        }
+      } catch (error) {
+        console.warn('Direct image upload unavailable; using API fallback:', error);
+      }
+    }
+
     const formData = new FormData();
     formData.append('file', file);
     formData.append('message_id', messageId);

@@ -10,11 +10,12 @@ from django.db.models import Q, Max, Prefetch
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.core.cache import cache
+from django.core.files.storage import default_storage
 from channels.layers import get_channel_layer
 from asgiref.sync import async_to_sync
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
-from common.file_storage import save_uploaded_file
+from common.file_storage import create_direct_upload, save_uploaded_file
 
 from apps.messaging.models import Conversation, Message, MessageAttachment, MessageRead, MessageReaction, ConversationClearHistory
 from apps.messaging.serializers import (
@@ -772,6 +773,67 @@ class FileUploadView(generics.CreateAPIView):
                 {'error': f'Upload failed: {str(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+
+class UploadURLView(APIView):
+    """Issue a short-lived direct-upload URL for an image attachment."""
+    permission_classes = [IsAuthenticated]
+    parser_classes = [JSONParser]
+
+    def post(self, request):
+        message_id = request.data.get('message_id')
+        file_name = request.data.get('file_name') or 'image.jpg'
+        file_type = request.data.get('file_type') or 'image/jpeg'
+        try:
+            file_size = int(request.data.get('file_size') or 0)
+        except (TypeError, ValueError):
+            file_size = 0
+        if not message_id or not file_type.startswith('image/') or file_size <= 0:
+            return Response({'error': 'message_id, image file_type and file_size are required.'}, status=status.HTTP_400_BAD_REQUEST)
+        if file_size > 10 * 1024 * 1024:
+            return Response({'error': 'Image files must be under 10MB'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            message = Message.objects.select_related('conversation').get(id=message_id)
+        except Message.DoesNotExist:
+            return Response({'error': 'Message not found'}, status=status.HTTP_404_NOT_FOUND)
+        if not message.conversation.participants.filter(id=request.user.id).exists():
+            return Response({'error': 'Access denied'}, status=status.HTTP_403_FORBIDDEN)
+        try:
+            upload = create_direct_upload(file_name, 'messaging/images', file_type)
+        except Exception:
+            upload = None
+        if not upload:
+            return Response({'direct_upload': False}, status=status.HTTP_200_OK)
+        return Response({'direct_upload': True, **upload}, status=status.HTTP_200_OK)
+
+
+class DirectUploadFinalizeView(APIView):
+    """Record an image after the client has PUT it directly into storage."""
+    permission_classes = [IsAuthenticated]
+    parser_classes = [JSONParser]
+
+    def post(self, request):
+        message_id = request.data.get('message_id')
+        object_key = request.data.get('object_key') or ''
+        if not message_id or not object_key.startswith('messaging/images/'):
+            return Response({'error': 'Invalid message or upload key.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            message = Message.objects.select_related('conversation').get(id=message_id)
+        except Message.DoesNotExist:
+            return Response({'error': 'Message not found'}, status=status.HTTP_404_NOT_FOUND)
+        if not message.conversation.participants.filter(id=request.user.id).exists():
+            return Response({'error': 'Access denied'}, status=status.HTTP_403_FORBIDDEN)
+        if not default_storage.exists(object_key):
+            return Response({'error': 'Uploaded file was not found in storage.'}, status=status.HTTP_400_BAD_REQUEST)
+        attachment = MessageAttachment.objects.create(
+            message=message,
+            file_name=request.data.get('file_name') or 'image',
+            file_size=int(request.data.get('file_size') or 0),
+            file_type=request.data.get('file_type') or 'image/jpeg',
+            attachment_type=MessageAttachment.AttachmentType.IMAGE,
+            cloudinary_public_id=object_key,
+        )
+        return Response(MessageAttachmentSerializer(attachment).data, status=status.HTTP_201_CREATED)
 
 
 class UserSearchView(generics.ListAPIView):

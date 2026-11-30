@@ -373,21 +373,70 @@ class MessagingService {
         final message = json.decode(messageRes.body);
         final messageId = message['id'];
 
-        // 2. Upload file
-        var request = http.MultipartRequest('POST', Uri.parse('$baseUrl/messaging/upload/'));
-        request.headers.addAll({
-          'Authorization': headers['Authorization']!,
-        });
-        request.fields['message_id'] = messageId;
+        // 2. Upload images directly to private storage. The original bytes
+        // are preserved and the API only handles the small metadata request.
+        Map<String, dynamic>? attachmentData;
+        if (messageType == 'image') {
+          final lowerName = filename.toLowerCase();
+          final imageType = lowerName.endsWith('.png')
+              ? 'image/png'
+              : lowerName.endsWith('.webp')
+                  ? 'image/webp'
+                  : lowerName.endsWith('.heic')
+                      ? 'image/heic'
+                      : 'image/jpeg';
+          final ticketRes = await http.post(
+            Uri.parse('$baseUrl/messaging/upload-url/'),
+            headers: headers,
+            body: json.encode({
+              'message_id': messageId,
+              'file_name': filename,
+              'file_type': imageType,
+              'file_size': bytes.length,
+            }),
+          );
+          if (ticketRes.statusCode == 200) {
+            final ticket = json.decode(ticketRes.body);
+            if (ticket['direct_upload'] == true) {
+              final putRes = await http.put(
+                Uri.parse(ticket['url']),
+                headers: {'Content-Type': ticket['content_type'] ?? 'image/jpeg'},
+                body: bytes,
+              );
+              if (putRes.statusCode < 200 || putRes.statusCode >= 300) {
+                throw Exception('Direct image upload failed: ${putRes.statusCode}');
+              }
+              final finalizeRes = await http.post(
+                Uri.parse('$baseUrl/messaging/upload-finalize/'),
+                headers: headers,
+                body: json.encode({
+                  'message_id': messageId,
+                  'object_key': ticket['key'],
+                  'file_name': filename,
+                  'file_type': ticket['content_type'] ?? 'image/jpeg',
+                  'file_size': bytes.length,
+                }),
+              );
+              if (finalizeRes.statusCode == 201) {
+                attachmentData = json.decode(finalizeRes.body);
+              }
+            }
+          }
+        }
 
-        request.files.add(
-          http.MultipartFile.fromBytes('file', bytes, filename: filename)
-        );
+        // 3. Multipart fallback for local storage or unavailable direct URLs.
+        if (attachmentData == null) {
+          var request = http.MultipartRequest('POST', Uri.parse('$baseUrl/messaging/upload/'));
+          request.headers.addAll({'Authorization': headers['Authorization']!});
+          request.fields['message_id'] = messageId;
+          request.files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
+          final uploadRes = await request.send();
+          if (uploadRes.statusCode == 201) {
+            attachmentData = json.decode(await uploadRes.stream.bytesToString());
+          }
+        }
 
-        final uploadRes = await request.send();
-        if (uploadRes.statusCode == 201) {
-          final resBody = await uploadRes.stream.bytesToString();
-          final attachmentData = json.decode(resBody);
+        if (attachmentData != null) {
           message['attachments'] = [attachmentData];
           return message;
         }

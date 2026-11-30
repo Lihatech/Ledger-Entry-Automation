@@ -4,6 +4,8 @@ from apps.messaging.views import (
     ConversationViewSet,
     MessageViewSet,
     FileUploadView,
+    UploadURLView,
+    DirectUploadFinalizeView,
     UserSearchView,
     UserPresenceView,
     BulkUserPresenceView,
@@ -40,6 +42,8 @@ urlpatterns = [
 
     # File upload
     path('upload/', FileUploadView.as_view(), name='file-upload'),
+    path('upload-url/', UploadURLView.as_view(), name='upload-url'),
+    path('upload-finalize/', DirectUploadFinalizeView.as_view(), name='upload-finalize'),
 
     # User search
     path('users/search/', UserSearchView.as_view(), name='user-search'),
