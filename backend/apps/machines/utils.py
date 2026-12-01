@@ -91,13 +91,11 @@ def resolve_shift_context(*, requested_shift=None, assigned_shift=None, machine=
     aliases = {'A': 'I', 'B': 'II', 'C': 'III'}
     requested = aliases.get(str(requested_shift or '').strip().upper(), str(requested_shift or '').strip().upper())
     assigned = aliases.get(str(assigned_shift or '').strip().upper(), str(assigned_shift or '').strip().upper())
-    effective_shift = requested or current_shift
+    effective_shift = requested or (assigned if assigned and assigned != 'ALL' else '') or current_shift
     error = None
     if effective_shift == 'ALL':
         effective_shift = current_shift
-    if assigned and assigned != 'ALL' and effective_shift != assigned:
-        error = 'The submitted shift does not match your assigned shift.'
-    elif effective_shift not in get_valid_shifts(machine=machine):
+    if effective_shift not in get_valid_shifts(machine=machine):
         error = f'Shift {effective_shift} is not available for this plant schedule.'
     return {
         'production_date': production_date,

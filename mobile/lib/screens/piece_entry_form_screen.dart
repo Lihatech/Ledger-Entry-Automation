@@ -5,6 +5,7 @@ import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../providers/auth_provider.dart';
 import '../providers/inspection_provider.dart';
 import '../services/api_service.dart';
 import 'app_home_screen.dart';
@@ -464,11 +465,19 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
                   context,
                   listen: false,
                 );
+                final auth = Provider.of<AuthProvider>(
+                  context,
+                  listen: false,
+                );
+                final selectedShift = auth.assignedShift == 'ALL'
+                    ? provider.shift
+                    : auth.assignedShift;
                 final nextPiece = widget.pieceNumber + 1;
                 final template = provider.selectedTemplate;
                 if (template != null) {
                   await provider.loadParameters(template);
                   final started = await provider.startSession(
+                    shift: selectedShift,
                     trial: nextPiece,
                     inspectionType: 'first_piece',
                   );
@@ -632,6 +641,13 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
                 context,
                 listen: false,
               );
+              final auth = Provider.of<AuthProvider>(
+                context,
+                listen: false,
+              );
+              final selectedShift = auth.assignedShift == 'ALL'
+                  ? provider.shift
+                  : auth.assignedShift;
               final currentSessionId = provider.sessionId;
               final template = provider.selectedTemplate;
               if (template != null) {
@@ -640,6 +656,7 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
                   trial: widget.pieceNumber,
                 );
                 final started = await provider.startSession(
+                  shift: selectedShift,
                   trial: widget.pieceNumber,
                   inspectionType: 'first_piece',
                   parentId: currentSessionId,
