@@ -1576,7 +1576,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      '${_teamMembers.where((member) => member['assignment_status'] == 'active' || member['assignment_status'] == 'idle').length} Assigned',
+                      '${_teamMembers.length} Live',
                       style: const TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.bold,
@@ -1606,18 +1606,24 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                     border: Border.all(color: const Color(0xFFE2E8F0)),
                   ),
                   child: const Text(
-                    'No operators are available for this station.',
+                    'No operators are live on this shift.',
                     style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
                   ),
                 )
               else
-                ..._teamMembers.map(
-                  (member) => Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _buildTeamAssignmentCard(
-                      member,
-                      onTap: () => _showTeamMemberModal(context, member),
-                    ),
+                SizedBox(
+                  height: 82,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _teamMembers.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 14),
+                    itemBuilder: (context, index) {
+                      final member = _teamMembers[index];
+                      return _buildLiveOperatorAvatar(
+                        member,
+                        onTap: () => _showTeamMemberModal(context, member),
+                      );
+                    },
                   ),
                 ),
 
@@ -1880,123 +1886,81 @@ class _AppHomeScreenState extends State<AppHomeScreen>
     );
   }
 
-  Widget _buildTeamAssignmentCard(
+  Widget _buildLiveOperatorAvatar(
     Map<String, dynamic> member, {
     required VoidCallback onTap,
   }) {
-    final status = member['assignment_status'];
-    final statusColor = _assignmentStatusColor(status);
-    final machine = member['machine_name'] == null
-        ? 'Machine not assigned'
-        : '${member['machine_code']} · ${member['machine_name']}';
-    final part = member['part_number']?.toString() ?? 'Part not assigned';
-    final operation = _operationLabel(member);
+    final name = _getShortName(member);
+    final roleColor = _getRoleColor(member['role']);
 
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              CircleAvatar(
-                radius: 23,
-                backgroundColor: _getRoleBg(member['role']),
-                child: Text(
-                  _getInitials(member),
-                  style: TextStyle(
-                    color: _getRoleColor(member['role']),
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    return Semantics(
+      button: true,
+      label: '$name, live operator. Tap for assignment details.',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(32),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            _getShortName(member),
-                            style: const TextStyle(
-                              color: Color(0xFF0F172A),
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: _getRoleBg(member['role']),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: roleColor.withValues(alpha: 0.35),
                         ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: statusColor.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            _assignmentStatusLabel(status),
-                            style: TextStyle(
-                              color: statusColor,
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        _getInitials(member),
+                        style: TextStyle(
+                          color: roleColor,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 7),
-                    Text(
-                      member['employee_id']?.toString().isNotEmpty == true
-                          ? member['employee_id'].toString()
-                          : 'Employee ID not set',
-                      style: const TextStyle(
-                        color: Color(0xFF64748B),
-                        fontSize: 12,
                       ),
                     ),
-                    const SizedBox(height: 5),
-                    Text(
-                      machine,
-                      style: const TextStyle(
-                        color: Color(0xFF475569),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '$part · $operation',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFF64748B),
-                        fontSize: 12,
-                        height: 1.35,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      'Shift ${member['shift'] ?? 'Not assigned'}',
-                      style: const TextStyle(
-                        color: Color(0xFF64748B),
-                        fontSize: 12,
+                    Positioned(
+                      right: -1,
+                      bottom: -1,
+                      child: Container(
+                        width: 15,
+                        height: 15,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10B981),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
                       ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(width: 4),
-              const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8)),
-            ],
+                const SizedBox(height: 6),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 72),
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF0F172A),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

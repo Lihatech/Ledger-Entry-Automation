@@ -1095,7 +1095,7 @@ class SessionListView(generics.ListAPIView):
 
 
 class StationTeamView(APIView):
-    """Return operators with their latest hourly assignment for this shift."""
+    """Return operators who have a live hourly session in this shift."""
 
     permission_classes = [MobileInspectionAccess]
     access_key = 'quality.reports.view'
@@ -1104,14 +1104,18 @@ class StationTeamView(APIView):
         shift = (request.query_params.get('shift') or '').strip()
         today = timezone.localdate()
 
-        operators = User.objects.filter(role=User.Role.OPERATOR).select_related('plant')
+        operators = User.objects.filter(
+            role=User.Role.OPERATOR,
+            is_active=True,
+        ).select_related('plant')
         if request.user.plant_id:
             operators = operators.filter(plant_id=request.user.plant_id)
-        operators = list(operators.order_by('-is_active', 'first_name', 'username'))
+        operators = list(operators.order_by('first_name', 'username'))
 
         sessions = InspectionSession.objects.filter(
             operator_id__in=[operator.id for operator in operators],
             inspection_type='hourly',
+            status=InspectionSession.Status.IN_PROGRESS,
             started_at__date=today,
         ).select_related('machine', 'part', 'template').order_by('-started_at')
         if shift and shift != 'ALL':
@@ -1124,24 +1128,15 @@ class StationTeamView(APIView):
         members = []
         for operator in operators:
             session = latest_by_operator.get(operator.id)
-            if not operator.is_active:
-                assignment_status = 'offline'
-            elif session and session.status == InspectionSession.Status.IN_PROGRESS:
-                assignment_status = 'active'
-            elif session:
-                assignment_status = 'idle'
-            else:
-                assignment_status = 'not_assigned'
+            if session is None:
+                continue
 
-            operation_name = None
-            operation_number = None
-            if session:
-                operation_name = (
-                    (session.template.name if session.template else '')
-                    or (session.document_payload or {}).get('operation_name')
-                    or None
-                )
-                operation_number = session.template.operation_number if session.template else None
+            operation_name = (
+                (session.template.name if session.template else '')
+                or (session.document_payload or {}).get('operation_name')
+                or None
+            )
+            operation_number = session.template.operation_number if session.template else None
 
             members.append({
                 'id': operator.id,
@@ -1150,15 +1145,15 @@ class StationTeamView(APIView):
                 'employee_id': operator.employee_id or None,
                 'role': operator.role,
                 'assigned_shift': operator.assigned_shift,
-                'assignment_status': assignment_status,
-                'session_status': session.status if session else None,
-                'machine_code': session.machine.machine_code if session else None,
-                'machine_name': session.machine.name if session else None,
-                'part_number': session.part.part_number if session else None,
-                'part_name': session.part.part_name if session else None,
+                'assignment_status': 'active',
+                'session_status': session.status,
+                'machine_code': session.machine.machine_code,
+                'machine_name': session.machine.name,
+                'part_number': session.part.part_number,
+                'part_name': session.part.part_name,
                 'operation_name': operation_name,
                 'operation_number': operation_number,
-                'shift': session.shift if session else (operator.assigned_shift or None),
+                'shift': session.shift,
             })
 
         return Response(members)
