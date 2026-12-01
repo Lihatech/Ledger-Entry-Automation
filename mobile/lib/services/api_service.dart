@@ -1353,6 +1353,27 @@ class ApiService {
     return [];
   }
 
+  static Future<List<dynamic>> getStationTeam({String? shift}) async {
+    try {
+      final uri = Uri.parse('$baseUrl/inspections/station-team/').replace(
+        queryParameters: shift != null && shift.isNotEmpty && shift != 'ALL'
+            ? {'shift': shift}
+            : null,
+      );
+      final response = await authenticatedRequest(
+        (headers) => http.get(uri, headers: headers),
+      );
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is List) return decoded;
+        if (decoded is Map && decoded['results'] != null) {
+          return decoded['results'];
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
   // 13. Submit Setup Approval
   static Future<Map<String, dynamic>?> submitSetupApproval({
     required int templateId,

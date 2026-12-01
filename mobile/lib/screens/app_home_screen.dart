@@ -34,6 +34,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
     with WidgetsBindingObserver {
   int _currentIndex = 0;
   List<dynamic> _teamMembers = [];
+  bool _isTeamLoading = true;
 
   @override
   void initState() {
@@ -143,19 +144,22 @@ class _AppHomeScreenState extends State<AppHomeScreen>
         });
       }
 
-      // Fetch dynamic station team operators from backend (100% dynamic from backend API)
+      // Inspectors see operators and their real current-shift assignments.
       List<dynamic> operatorsOnly = _teamMembers;
-      try {
-        final dynamicUsers = await ApiService.getUsers(role: 'operator');
-        operatorsOnly = dynamicUsers.where((u) {
-          final role = (u['role'] ?? '').toString().toLowerCase();
-          return role == 'operator';
-        }).toList();
-      } catch (_) {}
+      if (auth.isInspector) {
+        if (mounted) setState(() => _isTeamLoading = true);
+        try {
+          final selectedShift = auth.assignedShift == 'ALL'
+              ? inspectionProvider.shift
+              : auth.assignedShift;
+          operatorsOnly = await ApiService.getStationTeam(shift: selectedShift);
+        } catch (_) {}
+      }
 
       if (mounted) {
         setState(() {
           _teamMembers = operatorsOnly;
+          _isTeamLoading = false;
         });
 
         notificationProvider.replaceCategory(
@@ -164,7 +168,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
         );
       }
     } catch (_) {
-      // Handle error silently
+      if (mounted) setState(() => _isTeamLoading = false);
     }
   }
 
@@ -824,6 +828,66 @@ class _AppHomeScreenState extends State<AppHomeScreen>
     return 'Station Operator';
   }
 
+  String _assignmentStatusLabel(dynamic status) {
+    switch (status?.toString()) {
+      case 'active':
+        return 'ACTIVE';
+      case 'idle':
+        return 'IDLE';
+      case 'offline':
+        return 'OFFLINE';
+      default:
+        return 'NOT ASSIGNED';
+    }
+  }
+
+  Color _assignmentStatusColor(dynamic status) {
+    switch (status?.toString()) {
+      case 'active':
+        return const Color(0xFF10B981);
+      case 'idle':
+        return const Color(0xFFF59E0B);
+      case 'offline':
+        return const Color(0xFF64748B);
+      default:
+        return const Color(0xFF94A3B8);
+    }
+  }
+
+  String _operationLabel(Map<String, dynamic> member) {
+    final number = member['operation_number'];
+    final name = member['operation_name']?.toString().trim() ?? '';
+    if (number == null) return name.isEmpty ? 'Operation not assigned' : name;
+    if (RegExp('^op\\s*0*$number\\b', caseSensitive: false).hasMatch(name)) {
+      return name;
+    }
+    return 'OP $number${name.isEmpty ? '' : ' · $name'}';
+  }
+
+  Widget _assignmentDetail(IconData icon, String label, dynamic value) {
+    final text = value?.toString().trim();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 17, color: const Color(0xFF94A3B8)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '$label: ${text == null || text.isEmpty ? "Not assigned" : text}',
+              style: const TextStyle(
+                color: Color(0xFFE2E8F0),
+                fontSize: 13,
+                height: 1.35,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showTeamMemberModal(BuildContext context, Map<String, dynamic> member) {
     final fullName =
         member['full_name'] ??
@@ -836,6 +900,9 @@ class _AppHomeScreenState extends State<AppHomeScreen>
     final initials = _getInitials(member);
     final roleColor = _getRoleColor(roleStr);
     final roleTitle = _getRoleTitle(roleStr);
+    final assignmentStatus = member['assignment_status'];
+    final statusColor = _assignmentStatusColor(assignmentStatus);
+    final operation = _operationLabel(member);
 
     showModalBottomSheet(
       context: context,
@@ -916,25 +983,25 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                       vertical: 5,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                      color: statusColor.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(
-                        color: const Color(0xFF10B981).withValues(alpha: 0.4),
+                        color: statusColor.withValues(alpha: 0.4),
                       ),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
                           Icons.wifi_tethering_rounded,
-                          color: Color(0xFF10B981),
+                          color: statusColor,
                           size: 12,
                         ),
-                        SizedBox(width: 4),
+                        const SizedBox(width: 4),
                         Text(
-                          'CONNECTED',
+                          _assignmentStatusLabel(assignmentStatus),
                           style: TextStyle(
-                            color: Color(0xFF10B981),
+                            color: statusColor,
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
                           ),
@@ -944,7 +1011,36 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                   ),
                 ],
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1E293B),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  children: [
+                    _assignmentDetail(
+                      Icons.precision_manufacturing_rounded,
+                      'Machine',
+                      member['machine_name'] == null
+                          ? null
+                          : '${member['machine_code']} · ${member['machine_name']}',
+                    ),
+                    _assignmentDetail(
+                      Icons.inventory_2_outlined,
+                      'Part',
+                      member['part_number'] == null
+                          ? null
+                          : '${member['part_number']}${member['part_name'] == null ? '' : ' · ${member['part_name']}'}',
+                    ),
+                    _assignmentDetail(Icons.account_tree_outlined, 'Operation', operation),
+                    _assignmentDetail(Icons.schedule_rounded, 'Shift', member['shift']),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: roleColor,
@@ -956,81 +1052,10 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                 ),
                 icon: const Icon(Icons.check_circle_rounded, size: 18),
                 label: const Text(
-                  'STATION OPERATOR VERIFIED',
+                  'DONE',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                 ),
                 onPressed: () => Navigator.pop(ctx),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  void _showAddOperatorModal(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: const Color(0xFF0F172A),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) {
-        return Container(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Connect Operator to Station',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(
-                      Icons.close_rounded,
-                      color: Color(0xFF94A3B8),
-                    ),
-                    onPressed: () => Navigator.pop(ctx),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'All operators registered in system are automatically connected to active floor station.',
-                style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
-              ),
-              const SizedBox(height: 20),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF4F46E5),
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(double.infinity, 46),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                icon: const Icon(Icons.swap_horiz_rounded),
-                label: const Text(
-                  'SWITCH ACTIVE STATION',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                ),
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const MachineSelectScreen(),
-                    ),
-                  );
-                },
               ),
             ],
           ),
@@ -1534,7 +1559,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Text(
-                    'Your station team',
+                    'Current station team',
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
@@ -1551,7 +1576,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      '${_teamMembers.length} Operators Connected',
+                      '${_teamMembers.where((member) => member['assignment_status'] == 'active' || member['assignment_status'] == 'idle').length} Assigned',
                       style: const TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.bold,
@@ -1564,41 +1589,37 @@ class _AppHomeScreenState extends State<AppHomeScreen>
 
               const SizedBox(height: 14),
 
-              SizedBox(
-                height: 76,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    _buildAvatarItem(
-                      isAdd: true,
-                      label: 'Add',
-                      onTap: () => _showAddOperatorModal(context),
+              if (_isTeamLoading)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Center(
+                    child: CircularProgressIndicator(strokeWidth: 2.5),
+                  ),
+                )
+              else if (_teamMembers.isEmpty)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: const Text(
+                    'No operators are available for this station.',
+                    style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
+                  ),
+                )
+              else
+                ..._teamMembers.map(
+                  (member) => Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: _buildTeamAssignmentCard(
+                      member,
+                      onTap: () => _showTeamMemberModal(context, member),
                     ),
-
-                    const SizedBox(width: 14),
-
-                    ..._teamMembers.map((member) {
-                      final initials = _getInitials(member);
-                      final name = _getShortName(member);
-                      final roleColor = _getRoleColor(member['role']);
-                      final imageBg = _getRoleBg(member['role']);
-
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 14.0),
-                        child: GestureDetector(
-                          onTap: () => _showTeamMemberModal(context, member),
-                          child: _buildAvatarItem(
-                            initials: initials,
-                            name: name,
-                            roleColor: roleColor,
-                            imageBg: imageBg,
-                          ),
-                        ),
-                      );
-                    }),
-                  ],
+                  ),
                 ),
-              ),
 
               const SizedBox(height: 16),
             ],
@@ -1859,96 +1880,126 @@ class _AppHomeScreenState extends State<AppHomeScreen>
     );
   }
 
-  Widget _buildAvatarItem({
-    bool isAdd = false,
-    String? initials,
-    String label = '',
-    String name = '',
-    Color roleColor = Colors.blueAccent,
-    Color imageBg = Colors.white,
-    VoidCallback? onTap,
+  Widget _buildTeamAssignmentCard(
+    Map<String, dynamic> member, {
+    required VoidCallback onTap,
   }) {
-    if (isAdd) {
-      return GestureDetector(
-        onTap: onTap,
-        child: Column(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
-                shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: const Icon(
-                Icons.add_rounded,
-                color: Color(0xFF64748B),
-                size: 24,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 11,
-                color: Color(0xFF64748B),
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+    final status = member['assignment_status'];
+    final statusColor = _assignmentStatusColor(status);
+    final machine = member['machine_name'] == null
+        ? 'Machine not assigned'
+        : '${member['machine_code']} · ${member['machine_name']}';
+    final part = member['part_number']?.toString() ?? 'Part not assigned';
+    final operation = _operationLabel(member);
 
-    return Column(
-      children: [
-        Stack(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: imageBg,
-                shape: BoxShape.circle,
-                border: Border.all(color: roleColor.withValues(alpha: 0.3)),
-              ),
-              child: Center(
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CircleAvatar(
+                radius: 23,
+                backgroundColor: _getRoleBg(member['role']),
                 child: Text(
-                  initials ?? 'U',
+                  _getInitials(member),
                   style: TextStyle(
-                    color: roleColor,
+                    color: _getRoleColor(member['role']),
+                    fontSize: 14,
                     fontWeight: FontWeight.bold,
-                    fontSize: 15,
                   ),
                 ),
               ),
-            ),
-            Positioned(
-              right: 0,
-              bottom: 0,
-              child: Container(
-                width: 14,
-                height: 14,
-                decoration: BoxDecoration(
-                  color: roleColor,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 2),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _getShortName(member),
+                            style: const TextStyle(
+                              color: Color(0xFF0F172A),
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: statusColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            _assignmentStatusLabel(status),
+                            style: TextStyle(
+                              color: statusColor,
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 7),
+                    Text(
+                      member['employee_id']?.toString().isNotEmpty == true
+                          ? member['employee_id'].toString()
+                          : 'Employee ID not set',
+                      style: const TextStyle(
+                        color: Color(0xFF64748B),
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      machine,
+                      style: const TextStyle(
+                        color: Color(0xFF475569),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '$part · $operation',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF64748B),
+                        fontSize: 12,
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Shift ${member['shift'] ?? 'Not assigned'}',
+                      style: const TextStyle(
+                        color: Color(0xFF64748B),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        Text(
-          name,
-          style: const TextStyle(
-            fontSize: 11,
-            color: Color(0xFF0F172A),
-            fontWeight: FontWeight.w600,
+              const SizedBox(width: 4),
+              const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8)),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 
