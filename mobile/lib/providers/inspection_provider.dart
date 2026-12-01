@@ -124,6 +124,7 @@ class InspectionProvider with ChangeNotifier {
     selectedPart = null;
     _sessions.clear();
     _activeOperationKey = null;
+    _resetTrialTracking();
     saveCurrentState();
     notifyListeners();
   }
@@ -141,6 +142,7 @@ class InspectionProvider with ChangeNotifier {
       _sessions.clear();
       _activeOperationKey = null;
       activeRejectionNotice = null;
+      _resetTrialTracking();
     }
     selectedPart = part;
     saveCurrentState();
@@ -160,6 +162,7 @@ class InspectionProvider with ChangeNotifier {
     _sessions.clear();
     _activeOperationKey = null;
     activeRejectionNotice = null;
+    _resetTrialTracking();
     isLoading = false;
     errorMessage = null;
     notifyListeners();
@@ -169,9 +172,16 @@ class InspectionProvider with ChangeNotifier {
     _sessions.clear();
     _activeOperationKey = null;
     activeRejectionNotice = null;
+    _resetTrialTracking();
     shiftHours = 8;
     await PersistenceService.clearState();
     notifyListeners();
+  }
+
+  void _resetTrialTracking() {
+    trialStatuses = {1: 'pending', 2: 'locked', 3: 'locked'};
+    trialFailedCodes.clear();
+    trialSessionIds.clear();
   }
 
   // ── Trial tracking ────────────────────────────────────────────────────────
@@ -476,6 +486,7 @@ class InspectionProvider with ChangeNotifier {
   Future<void> restoreActiveReportState(
     Map<String, dynamic> setupStatus,
   ) async {
+    _resetTrialTracking();
     if (setupStatus['shift_hours'] is int) {
       shiftHours = setupStatus['shift_hours'];
     } else if (setupStatus['total_hourly_slots'] is int) {
