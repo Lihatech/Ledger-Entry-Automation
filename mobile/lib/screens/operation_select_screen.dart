@@ -9,6 +9,7 @@ import 'inspection_voice_screen.dart';
 import 'machine_select_screen.dart';
 import 'operation_hourly_slot_screen.dart';
 import 'parameter_list_screen.dart';
+import 'piece_entry_form_screen.dart';
 
 class OperationSelectScreen extends StatefulWidget {
   const OperationSelectScreen({super.key});
@@ -23,6 +24,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
   bool _isRefreshing = false;
   Map<int, List<int>> _opCompletedSlots = {};
   Map<int, int> _opActiveSlots = {};
+  Map<int, Map<String, dynamic>> _opFirstPieceInfo = {};
 
   @override
   void initState() {
@@ -94,6 +96,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
 
       Map<int, List<int>> opCompletedSlots = {};
       Map<int, int> opActiveSlots = {};
+      Map<int, Map<String, dynamic>> opFirstPieceInfo = {};
       try {
         final selectedShift = auth.assignedShift == 'ALL'
             ? provider.shift
@@ -115,6 +118,11 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
           if (tid != null) {
             opCompletedSlots[tid] = List<int>.from(op['completed_slots'] ?? []);
             opActiveSlots[tid] = (op['active_slot'] ?? 1) as int;
+            opFirstPieceInfo[tid] = {
+              'session_id': op['first_piece_session_id'],
+              'is_finalized': op['is_first_piece_finalized'] == true,
+              'status': (op['first_piece_status'] ?? 'not_started').toString(),
+            };
           }
         }
       } catch (_) {}
@@ -145,6 +153,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
           _templates = sorted;
           _opCompletedSlots = opCompletedSlots;
           _opActiveSlots = opActiveSlots;
+          _opFirstPieceInfo = opFirstPieceInfo;
           _isLoading = false;
         });
       }
@@ -162,6 +171,72 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
     return 'Operation $version';
   }
 
+  bool _isFirstPieceFilledForOp(int? tid) {
+    if (tid == null) return false;
+    final info = _opFirstPieceInfo[tid];
+    if (info == null) return false;
+    final sid = info['session_id']?.toString() ?? '';
+    if (sid.isEmpty) return false;
+    final st = (info['status'] ?? '').toString().toLowerCase();
+    return info['is_finalized'] == true ||
+        st == 'finalized_passed' ||
+        st == 'finalized_failed' ||
+        st == 'completed' ||
+        st == 'approved';
+  }
+
+  Future<void> _openReadOnlyFirstPiece(
+    Map<String, dynamic> template,
+    String fpSessionId,
+  ) async {
+    final provider = Provider.of<InspectionProvider>(context, listen: false);
+    final key = InspectionProvider.operationKey(template, 'first_piece');
+    provider.switchActiveOperation(key);
+    provider.sessionId = fpSessionId;
+    provider.selectedTemplate = template;
+
+    await provider.loadParameters(template, isFirstPiece: true);
+
+    final doc = await ApiService.getSessionDetail(fpSessionId);
+    if (doc != null) {
+      provider.recordedResults.clear();
+      if (doc['measurements'] is List) {
+        for (final m in doc['measurements'] as List) {
+          if (m is Map) {
+            final code = m['parameter_code']?.toString();
+            if (code != null && code.isNotEmpty) {
+              provider.recordedResults[code] = Map<String, dynamic>.from(m);
+            }
+          }
+        }
+      }
+      if (doc['process_param_entries'] is List) {
+        for (final entry in doc['process_param_entries'] as List) {
+          if (entry is Map) {
+            final code = entry['parameter_code']?.toString();
+            if (code != null && code.isNotEmpty) {
+              provider.recordedResults[code] = Map<String, dynamic>.from(entry);
+            }
+          }
+        }
+      }
+    }
+
+    if (mounted) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const PieceEntryFormScreen(
+            pieceNumber: 1,
+            attemptNumber: 1,
+            isReadOnly: true,
+          ),
+        ),
+      );
+      if (mounted) _loadTemplates();
+    }
+  }
+
   Future<void> _startFpiTrial(
     Map<String, dynamic> template,
     int trialNumber,
@@ -169,6 +244,13 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
     final provider = Provider.of<InspectionProvider>(context, listen: false);
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final isInspector = auth.isInspector;
+    final tid = int.tryParse('${template['id']}');
+
+    if (isInspector && trialNumber == 1 && _isFirstPieceFilledForOp(tid)) {
+      final fpSid = _opFirstPieceInfo[tid!]!['session_id'].toString();
+      await _openReadOnlyFirstPiece(template, fpSid);
+      return;
+    }
     final inspType = isInspector ? 'first_piece' : 'hourly';
     final selectedShift = auth.assignedShift == 'ALL'
         ? provider.shift
@@ -968,6 +1050,33 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                                                 },
                                               ),
                                             ],
+                                            if (isInspector &&
+                                                _isFirstPieceFilledForOp(
+                                                  t['id'] as int?,
+                                                )) ...[
+                                              const SizedBox(height: 6),
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(
+                                                  horizontal: 8,
+                                                  vertical: 3,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFFECFDF5),
+                                                  borderRadius: BorderRadius.circular(6),
+                                                  border: Border.all(
+                                                    color: const Color(0xFFA7F3D0),
+                                                  ),
+                                                ),
+                                                child: const Text(
+                                                  '✓ 1ST #1 ALREADY FILLED (READ-ONLY)',
+                                                  style: TextStyle(
+                                                    color: Color(0xFF059669),
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
                                           ],
                                         ),
                                       ),
@@ -1210,8 +1319,14 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
               // 1) PRODUCT PARAMETERS BUTTON
               InkWell(
                 borderRadius: BorderRadius.circular(14),
-                onTap: () {
+                onTap: () async {
                   Navigator.pop(ctx);
+                  final tid = int.tryParse('${template['id']}');
+                  if (_isFirstPieceFilledForOp(tid)) {
+                    final fpSid = _opFirstPieceInfo[tid!]!['session_id'].toString();
+                    await _openReadOnlyFirstPiece(template, fpSid);
+                    return;
+                  }
                   final provider = Provider.of<InspectionProvider>(
                     context,
                     listen: false,
