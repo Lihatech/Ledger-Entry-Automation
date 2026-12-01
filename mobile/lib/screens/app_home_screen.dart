@@ -906,26 +906,39 @@ class _AppHomeScreenState extends State<AppHomeScreen>
 
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: const Color(0xFF0F172A),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) {
-        return Container(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF334155),
-                  borderRadius: BorderRadius.circular(2),
+        return SafeArea(
+          top: false,
+          child: DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.88,
+            minChildSize: 0.60,
+            maxChildSize: 0.95,
+            builder: (_, scrollController) => Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF334155),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 20),
-              CircleAvatar(
+                Expanded(
+                  child: SingleChildScrollView(
+                    controller: scrollController,
+                    padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+                    child: Column(
+                      children: [
+                        CircleAvatar(
                 radius: 36,
                 backgroundColor: roleColor.withValues(alpha: 0.2),
                 child: Text(
@@ -1040,12 +1053,18 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                   ],
                 ),
               ),
-              const SizedBox(height: 20),
-              ElevatedButton.icon(
+                        const SizedBox(height: 4),
+                      ],
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+                  child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: roleColor,
                   foregroundColor: Colors.white,
-                  minimumSize: const Size(double.infinity, 44),
+                  minimumSize: const Size(double.infinity, 48),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -1056,8 +1075,10 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                 ),
                 onPressed: () => Navigator.pop(ctx),
-              ),
-            ],
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },
