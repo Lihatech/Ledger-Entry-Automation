@@ -71,6 +71,28 @@ class StationTeamViewTests(APITestCase):
         response = self.client.get('/api/inspections/station-team/?shift=II')
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data[0]['assignment_status'], 'not_assigned')
-        self.assertIsNone(response.data[0]['machine_name'])
+        self.assertEqual(response.data, [])
+
+    def test_completed_operator_is_not_live(self):
+        completed_operator = User.objects.create_user(
+            username='completed-operator',
+            password='pass123',
+            role='operator',
+            assigned_shift='I',
+            employee_id='OP-015',
+        )
+        InspectionSession.objects.create(
+            part=self.part,
+            machine=self.machine,
+            operator=completed_operator,
+            template=self.template,
+            inspection_type='hourly',
+            shift='I',
+            status=InspectionSession.Status.COMPLETED,
+        )
+
+        response = self.client.get('/api/inspections/station-team/?shift=I')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual([member['username'] for member in response.data], ['operator'])
 
