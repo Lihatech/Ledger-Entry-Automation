@@ -482,91 +482,6 @@ export default function DowntimeReportsPage() {
         {/* ── TAB 1: FILL / EDIT DOWNTIME REPORT ────────────────────── */}
         {activeTab === 'active' && (
           <>
-            {/* Header & Filter Card */}
-            <div style={{ backgroundColor: '#ffffff', borderRadius: '10px', padding: '14px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', marginBottom: '14px' }}>
-
-              {/* Filter Toolbar */}
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', justifyContent: 'space-between' }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-
-                  {/* Date Filter */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#F8FAFC', padding: '4px 8px', borderRadius: '6px', border: '1px solid #CBD5E1' }}>
-                    <Calendar size={14} color="#475569" />
-                    <span style={{ fontSize: '11px', fontWeight: '700', color: '#475569' }}>Date:</span>
-                    <input
-                      type="date"
-                      value={dateFilter}
-                      onChange={(e) => setDateFilter(e.target.value)}
-                      style={{ border: 'none', background: 'transparent', outline: 'none', fontSize: '11px', fontWeight: '600', color: '#0F172A' }}
-                    />
-                  </div>
-
-                  {/* Shift Filter */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#F8FAFC', padding: '4px 8px', borderRadius: '6px', border: '1px solid #CBD5E1' }}>
-                    <Clock size={14} color="#475569" />
-                    <span style={{ fontSize: '11px', fontWeight: '700', color: '#475569' }}>Shift:</span>
-                    <select
-                      value={shiftFilter}
-                      onChange={(e) => setShiftFilter(e.target.value)}
-                      style={{ border: 'none', background: 'transparent', outline: 'none', fontSize: '11px', fontWeight: '600', color: '#0F172A', cursor: 'pointer' }}
-                    >
-                      <option value="">All Shifts</option>
-                      <option value="A">Shift A</option>
-                      <option value="B">Shift B</option>
-                      <option value="C">Shift C</option>
-                      <option value="General">General Shift</option>
-                    </select>
-                  </div>
-
-                  {/* Machine Filter */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#F8FAFC', padding: '4px 8px', borderRadius: '6px', border: '1px solid #CBD5E1' }}>
-                    <Cog size={14} color="#475569" />
-                    <select
-                      value={machineFilter}
-                      onChange={(e) => setMachineFilter(e.target.value)}
-                      style={{ border: 'none', background: 'transparent', outline: 'none', fontSize: '11px', fontWeight: '600', color: '#0F172A', cursor: 'pointer' }}
-                    >
-                      <option value="">All Machines</option>
-                      {machines.map((m) => (
-                        <option key={m.id} value={m.id}>{m.machine_code} ({m.name})</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* Refresh Button */}
-                  <button
-                    onClick={fetchDowntimeReports}
-                    className="btn btn-ghost"
-                    style={{ padding: '4px 8px', borderRadius: '6px', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: '600', color: '#475569' }}
-                  >
-                    <RefreshCw size={13} className={loading ? 'spin' : ''} />
-                    Refresh
-                  </button>
-                </div>
-
-                {/* Main Action Buttons */}
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                  <button
-                    onClick={() => handleExportExcel()}
-                    className="btn btn-outline"
-                    style={{ padding: '6px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '4px', backgroundColor: '#F0FDF4', color: '#166534', borderColor: '#86EFAC', cursor: 'pointer' }}
-                  >
-                    <FileSpreadsheet size={14} />
-                    Export Excel (.xlsx)
-                  </button>
-
-                  <button
-                    onClick={() => handleExportPDF()}
-                    className="btn btn-outline"
-                    style={{ padding: '6px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '4px', backgroundColor: '#FEF2F2', color: '#991B1B', borderColor: '#FECACA', cursor: 'pointer' }}
-                  >
-                    <Printer size={14} />
-                    Export PDF
-                  </button>
-                </div>
-              </div>
-            </div>
-
             {/* MAIN DOWNTIME TABLE */}
             <div style={{ backgroundColor: '#ffffff', borderRadius: '10px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', width: '100%', overflow: 'hidden' }}>
 
@@ -897,29 +812,59 @@ export default function DowntimeReportsPage() {
                 </div>
 
                 <div style={{ display: 'flex', gap: '6px' }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const today = getTodayLocalDate();
-                      setExportFromDate(today);
-                      setExportToDate(today);
-                      setExportShift('');
-                    }}
-                    style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#334155', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
-                  >
-                    Full Day (Today)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setExportFromDate(getMonthStartLocalDate());
-                      setExportToDate(getTodayLocalDate());
-                      setExportShift('');
-                    }}
-                    style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#334155', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
-                  >
-                    This Month
-                  </button>
+                  {(() => {
+                    const today = getTodayLocalDate();
+                    const monthStart = getMonthStartLocalDate();
+                    const isFullDayActive =
+                      exportFromDate === today && exportToDate === today && !exportShift;
+                    const isThisMonthActive =
+                      exportFromDate === monthStart && exportToDate === today && !exportShift;
+
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExportFromDate(today);
+                            setExportToDate(today);
+                            setExportShift('');
+                          }}
+                          style={{
+                            padding: '6px 10px',
+                            borderRadius: '6px',
+                            border: `1px solid ${isFullDayActive ? '#2563EB' : '#CBD5E1'}`,
+                            backgroundColor: isFullDayActive ? '#2563EB' : '#FFFFFF',
+                            color: isFullDayActive ? '#FFFFFF' : '#334155',
+                            fontSize: '11px',
+                            fontWeight: '700',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Full Day (Today)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExportFromDate(monthStart);
+                            setExportToDate(today);
+                            setExportShift('');
+                          }}
+                          style={{
+                            padding: '6px 10px',
+                            borderRadius: '6px',
+                            border: `1px solid ${isThisMonthActive ? '#2563EB' : '#CBD5E1'}`,
+                            backgroundColor: isThisMonthActive ? '#2563EB' : '#FFFFFF',
+                            color: isThisMonthActive ? '#FFFFFF' : '#334155',
+                            fontSize: '11px',
+                            fontWeight: '700',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          This Month
+                        </button>
+                      </>
+                    );
+                  })()}
                   {(exportFromDate || exportToDate || exportShift || exportMachine || historySearch) && (
                     <button
                       type="button"
