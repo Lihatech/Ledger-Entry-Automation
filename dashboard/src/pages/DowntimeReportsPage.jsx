@@ -19,6 +19,21 @@ import {
   Search,
 } from 'lucide-react';
 
+const getTodayLocalDate = () => {
+  const d = new Date();
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
+
+const getMonthStartLocalDate = () => {
+  const d = new Date();
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  return `${yyyy}-${mm}-01`;
+};
+
 export default function DowntimeReportsPage() {
   const { user } = useAuth();
   const canManageDowntime = can(user, 'production.downtime.manage');
@@ -45,6 +60,12 @@ export default function DowntimeReportsPage() {
   // Search filter for history tab
   const [historySearch, setHistorySearch] = useState('');
 
+  // Custom / consolidated export filters for history tab
+  const [exportFromDate, setExportFromDate] = useState(getTodayLocalDate);
+  const [exportToDate, setExportToDate] = useState(getTodayLocalDate);
+  const [exportShift, setExportShift] = useState('');
+  const [exportMachine, setExportMachine] = useState('');
+
   // Keep the optional history deep-link, while using the same screen for every role.
   useEffect(() => {
     setActiveTab(viewMode === 'history' ? 'history' : 'active');
@@ -55,7 +76,7 @@ export default function DowntimeReportsPage() {
     async function loadMachines() {
       try {
         const res = await api.get('/api/machines/').catch(() => ({ data: [] }));
-        setMachines(Array.isArray(res.data) ? res.data : []);
+        setMachines(Array.isArray(res.data) ? res.data : (res.data?.results || []));
       } catch (err) {
         console.error('Failed to load machines', err);
       }
@@ -290,6 +311,52 @@ export default function DowntimeReportsPage() {
     } catch (err) {
       console.error('Export PDF failed', err);
       setError('Failed to export PDF file. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Custom / Consolidated Export (Full Day, Full Month, or Date Range)
+  const handleCustomExport = async (format) => {
+    try {
+      setSaving(true);
+      setError(null);
+      const params = new URLSearchParams();
+      if (exportFromDate) params.append('date_from', exportFromDate);
+      if (exportToDate) params.append('date_to', exportToDate);
+      if (exportShift) params.append('shift', exportShift);
+      if (exportMachine) params.append('machine', exportMachine);
+
+      const isExcel = format === 'excel';
+      const endpoint = isExcel ? 'export_excel' : 'export_pdf';
+      const res = await api.get(`/api/inspections/downtime-reports/${endpoint}/?${params.toString()}`, {
+        responseType: 'blob',
+      });
+
+      const blob = new Blob([res.data], {
+        type: isExcel
+          ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          : 'application/pdf',
+      });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      const dateLabel =
+        exportFromDate && exportToDate
+          ? exportFromDate === exportToDate
+            ? exportFromDate
+            : `${exportFromDate}_to_${exportToDate}`
+          : exportFromDate || exportToDate || 'All';
+      const shiftLabel = exportShift || 'All_Shifts';
+      const ext = isExcel ? 'xlsx' : 'pdf';
+      link.setAttribute('download', `Downtime_Report_${dateLabel}_${shiftLabel}.${ext}`);
+      document.body.appendChild(link);
+      link.click();
+      link.parentNode.removeChild(link);
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error(`Custom ${format} export failed`, err);
+      setError(`Failed to export ${format.toUpperCase()} file. Please try again.`);
     } finally {
       setSaving(false);
     }
@@ -752,6 +819,138 @@ export default function DowntimeReportsPage() {
                 >
                   <RefreshCw size={13} className={historyLoading ? 'spin' : ''} />
                   Refresh History
+                </button>
+              </div>
+            </div>
+
+            {/* Consolidated / Custom Range Download Bar */}
+            <div
+              style={{
+                backgroundColor: '#F8FAFC',
+                border: '1px solid #E2E8F0',
+                borderRadius: '10px',
+                padding: '14px 16px',
+                marginBottom: '18px',
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '12px',
+                alignItems: 'flex-end',
+                justifyContent: 'space-between',
+              }}
+            >
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end' }}>
+                <div>
+                  <div style={{ fontSize: '11px', fontWeight: '700', color: '#475569', marginBottom: '4px' }}>From Date</div>
+                  <input
+                    type="date"
+                    value={exportFromDate}
+                    onChange={(e) => setExportFromDate(e.target.value)}
+                    style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12px', backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                  />
+                </div>
+                <div>
+                  <div style={{ fontSize: '11px', fontWeight: '700', color: '#475569', marginBottom: '4px' }}>To Date</div>
+                  <input
+                    type="date"
+                    value={exportToDate}
+                    onChange={(e) => setExportToDate(e.target.value)}
+                    style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12px', backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                  />
+                </div>
+                <div>
+                  <div style={{ fontSize: '11px', fontWeight: '700', color: '#475569', marginBottom: '4px' }}>Shift</div>
+                  <select
+                    value={exportShift}
+                    onChange={(e) => setExportShift(e.target.value)}
+                    style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12px', backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                  >
+                    <option value="">All Shifts (Full Day / Range)</option>
+                    <option value="I">Shift I</option>
+                    <option value="II">Shift II</option>
+                    <option value="III">Shift III</option>
+                  </select>
+                </div>
+                <div>
+                  <div style={{ fontSize: '11px', fontWeight: '700', color: '#475569', marginBottom: '4px' }}>Machine</div>
+                  <select
+                    value={exportMachine}
+                    onChange={(e) => setExportMachine(e.target.value)}
+                    style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12px', backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                  >
+                    <option value="">All Machines</option>
+                    {machines.map((m) => (
+                      <option key={m.id} value={m.id}>{m.machine_code}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const today = getTodayLocalDate();
+                      setExportFromDate(today);
+                      setExportToDate(today);
+                      setExportShift('');
+                    }}
+                    style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#334155', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
+                  >
+                    Full Day (Today)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExportFromDate(getMonthStartLocalDate());
+                      setExportToDate(getTodayLocalDate());
+                      setExportShift('');
+                    }}
+                    style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#334155', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
+                  >
+                    This Month
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleCustomExport('excel')}
+                  style={{
+                    padding: '7px 12px',
+                    backgroundColor: '#ECFDF5',
+                    border: '1px solid #A7F3D0',
+                    color: '#065F46',
+                    borderRadius: '6px',
+                    fontSize: '12px',
+                    fontWeight: '700',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    cursor: saving ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  <FileSpreadsheet size={14} /> Download Excel (.xlsx)
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleCustomExport('pdf')}
+                  style={{
+                    padding: '7px 12px',
+                    backgroundColor: '#FEF2F2',
+                    border: '1px solid #FECACA',
+                    color: '#991B1B',
+                    borderRadius: '6px',
+                    fontSize: '12px',
+                    fontWeight: '700',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    cursor: saving ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  <Printer size={14} /> Download PDF
                 </button>
               </div>
             </div>
