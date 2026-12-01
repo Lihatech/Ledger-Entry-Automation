@@ -1341,8 +1341,8 @@ class SetupStatusView(APIView):
             })
 
         # ── 5. Build per-operation operations[] array ────────────────────────────
-        # Group today's hourly sessions by template (operation).
-        # For each template, collect per-slot session info.
+        # Group today's hourly and first_piece sessions by template (operation).
+        # For each template, collect per-slot session info + first-piece status.
         from collections import defaultdict
         operations = []
         template_sessions = defaultdict(list)
@@ -1351,7 +1351,17 @@ class SetupStatusView(APIView):
             if tid is not None:
                 template_sessions[tid].append(hs)
 
-        for tid, sessions_for_op in template_sessions.items():
+        fp_by_template = {}
+        for fps in InspectionSession.objects.select_related('template').filter(fp_q).order_by(
+            'template_id', '-trial_number', '-started_at'
+        ):
+            if fps.template_id is not None and fps.template_id not in fp_by_template:
+                fp_by_template[fps.template_id] = fps
+
+        all_tids = sorted(set(template_sessions.keys()) | set(fp_by_template.keys()))
+
+        for tid in all_tids:
+            sessions_for_op = template_sessions.get(tid, [])
             # De-duplicate: keep only the latest session per slot
             slot_map = {}
             for s in sessions_for_op:
@@ -1387,14 +1397,8 @@ class SetupStatusView(APIView):
 
             next_slot_op = (max(completed_slots_op) + 1) if completed_slots_op else 1
 
-            t = sessions_for_op[0].template
-            op_fp = InspectionSession.objects.filter(
-                mach_q,
-                shift_q,
-                template_id=tid,
-                started_at__date=today,
-                inspection_type='first_piece',
-            ).order_by('-trial_number', '-started_at').first()
+            op_fp = fp_by_template.get(tid)
+            t = (sessions_for_op[0].template if sessions_for_op else (op_fp.template if op_fp else None))
 
             operations.append({
                 'template_id':              tid,
@@ -1408,6 +1412,7 @@ class SetupStatusView(APIView):
                 'first_piece_session_id':   str(op_fp.session_id) if op_fp else None,
                 'is_first_piece_finalized': op_fp.is_first_piece_finalized if op_fp else False,
                 'first_piece_status':       op_fp.status if op_fp else 'not_started',
+                'first_piece_trial_number': op_fp.trial_number if op_fp else 1,
                 'hourly_sessions':          slot_details,
             })
 
