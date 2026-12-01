@@ -24,6 +24,14 @@ import {
   TrendingUp,
 } from 'lucide-react';
 
+const getTodayLocalDate = () => {
+  const d = new Date();
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
+
 export default function DailyProductionReportsPage() {
   const { companyName, companyCode } = useCompany();
   const [reports, setReports] = useState([]);
@@ -33,7 +41,7 @@ export default function DailyProductionReportsPage() {
   const [error, setError] = useState(null);
 
   // Filters
-  const [dateFilter, setDateFilter] = useState('');
+  const [dateFilter, setDateFilter] = useState(getTodayLocalDate);
   const [machineFilter, setMachineFilter] = useState('');
   const [partFilter, setPartFilter] = useState('');
   const [shiftFilter, setShiftFilter] = useState('');
@@ -50,8 +58,8 @@ export default function DailyProductionReportsPage() {
           api.get('/api/machines/').catch(() => ({ data: [] })),
           api.get('/api/parts/').catch(() => ({ data: [] })),
         ]);
-        setMachines(Array.isArray(machRes.data) ? machRes.data : []);
-        setParts(Array.isArray(partRes.data) ? partRes.data : []);
+        setMachines(Array.isArray(machRes.data) ? machRes.data : (machRes.data?.results || []));
+        setParts(Array.isArray(partRes.data) ? partRes.data : (partRes.data?.results || []));
       } catch (err) {
         console.error('Failed to load filter metadata', err);
       }
@@ -204,9 +212,6 @@ export default function DailyProductionReportsPage() {
                   <option value="I">Shift I</option>
                   <option value="II">Shift II</option>
                   <option value="III">Shift III</option>
-                  <option value="A">Shift A (Legacy)</option>
-                  <option value="B">Shift B (Legacy)</option>
-                  <option value="C">Shift C (Legacy)</option>
                 </select>
               </div>
 
