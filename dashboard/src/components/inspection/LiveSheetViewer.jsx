@@ -314,6 +314,20 @@ export default function LiveSheetViewer({ sessionId, onClose }) {
   const groupedParams = Object.values(paramMap);
   const { partDisplay, opName, processNo, machineCode } = getInspectionMeta(session);
   const operationDisplay = opName || (processNo !== '-' ? `Process No. ${processNo}` : 'Inspection');
+  const shiftHours = session.shift_hours || session.total_hourly_slots || 8;
+  const hasReading = (v) => v !== undefined && v !== null && v !== '';
+  let filledCells = 0;
+  groupedParams.forEach((p) => {
+    if (hasReading(p.trials?.[1])) filledCells += 1;
+    for (let s = 1; s <= shiftHours; s += 1) {
+      if (hasReading(p.hourly?.[s])) filledCells += 1;
+    }
+  });
+  const totalExpectedCells = groupedParams.length * (1 + shiftHours);
+  const progressPercent =
+    totalExpectedCells > 0
+      ? Math.min(100, Math.round((filledCells / totalExpectedCells) * 100))
+      : (session.progress ?? session.progress_percent ?? 0);
 
   return (
     <Modal
@@ -356,27 +370,7 @@ export default function LiveSheetViewer({ sessionId, onClose }) {
         <div style={{ textAlign: 'right' }}>
           <Badge type={session.status} />
           <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-            Progress: {session.progress ?? 0}%
-          </div>
-        </div>
-      </div>
-
-      {/* READ-ONLY MONITORING BANNER (NO SUPERVISOR APPROVAL REQUIRED) */}
-      <div
-        style={{
-          background: 'rgba(59, 130, 246, 0.12)',
-          border: '1px solid rgba(59, 130, 246, 0.35)',
-          borderRadius: 'var(--radius-md)',
-          padding: '12px 16px',
-          marginBottom: 16,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--accent-blue)' }}>
-          <div>
-            <strong style={{ fontSize: 14 }}>Process No. {processNo} : Real-Time Live Inspection Sheet</strong>
-            <div style={{ fontSize: 12, opacity: 0.9 }}>
-              Quality Inspectors finalize First Piece inspections independently. Supervisors monitor live readings and download official PDF reports.
-            </div>
+            Progress: {progressPercent}%
           </div>
         </div>
       </div>
