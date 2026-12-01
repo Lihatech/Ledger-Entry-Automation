@@ -27,13 +27,6 @@ const getTodayLocalDate = () => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
-const getMonthStartLocalDate = () => {
-  const d = new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  return `${yyyy}-${mm}-01`;
-};
-
 export default function DowntimeReportsPage() {
   const { user } = useAuth();
   const canManageDowntime = can(user, 'production.downtime.manage');
@@ -811,76 +804,21 @@ export default function DowntimeReportsPage() {
                   </select>
                 </div>
 
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  {(() => {
-                    const today = getTodayLocalDate();
-                    const monthStart = getMonthStartLocalDate();
-                    const isFullDayActive =
-                      exportFromDate === today && exportToDate === today && !exportShift;
-                    const isThisMonthActive =
-                      exportFromDate === monthStart && exportToDate === today && !exportShift;
-
-                    return (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setExportFromDate(today);
-                            setExportToDate(today);
-                            setExportShift('');
-                          }}
-                          style={{
-                            padding: '6px 10px',
-                            borderRadius: '6px',
-                            border: `1px solid ${isFullDayActive ? '#2563EB' : '#CBD5E1'}`,
-                            backgroundColor: isFullDayActive ? '#2563EB' : '#FFFFFF',
-                            color: isFullDayActive ? '#FFFFFF' : '#334155',
-                            fontSize: '11px',
-                            fontWeight: '700',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          Full Day (Today)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setExportFromDate(monthStart);
-                            setExportToDate(today);
-                            setExportShift('');
-                          }}
-                          style={{
-                            padding: '6px 10px',
-                            borderRadius: '6px',
-                            border: `1px solid ${isThisMonthActive ? '#2563EB' : '#CBD5E1'}`,
-                            backgroundColor: isThisMonthActive ? '#2563EB' : '#FFFFFF',
-                            color: isThisMonthActive ? '#FFFFFF' : '#334155',
-                            fontSize: '11px',
-                            fontWeight: '700',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          This Month
-                        </button>
-                      </>
-                    );
-                  })()}
-                  {(exportFromDate || exportToDate || exportShift || exportMachine || historySearch) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setExportFromDate('');
-                        setExportToDate('');
-                        setExportShift('');
-                        setExportMachine('');
-                        setHistorySearch('');
-                      }}
-                      style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #FECACA', backgroundColor: '#FEF2F2', color: '#DC2626', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
-                    >
-                      Clear Filters
-                    </button>
-                  )}
-                </div>
+                {(exportFromDate || exportToDate || exportShift || exportMachine || historySearch) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExportFromDate('');
+                      setExportToDate('');
+                      setExportShift('');
+                      setExportMachine('');
+                      setHistorySearch('');
+                    }}
+                    style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #FECACA', backgroundColor: '#FEF2F2', color: '#DC2626', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
+                  >
+                    Clear Filters
+                  </button>
+                )}
               </div>
 
               <div style={{ display: 'flex', gap: '8px' }}>
