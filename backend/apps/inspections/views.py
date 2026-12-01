@@ -38,6 +38,7 @@ from concurrent.futures import ThreadPoolExecutor
 from apps.users.permissions import (
     HasAccess, IsSupervisorOrAbove, IsOperatorOrSupervisor, MobileInspectionAccess, SetupApprovalAccess,
 )
+from apps.users.models import User
 from .models import (
     InspectionSession,
     RunChartReport,
@@ -1091,6 +1092,76 @@ class SessionListView(generics.ListAPIView):
                 qs = qs.filter(machine__plant=request.user.plant)
 
         return qs.order_by('-started_at')
+
+
+class StationTeamView(APIView):
+    """Return operators with their latest hourly assignment for this shift."""
+
+    permission_classes = [MobileInspectionAccess]
+    access_key = 'quality.reports.view'
+
+    def get(self, request):
+        shift = (request.query_params.get('shift') or '').strip()
+        today = timezone.localdate()
+
+        operators = User.objects.filter(role=User.Role.OPERATOR).select_related('plant')
+        if request.user.plant_id:
+            operators = operators.filter(plant_id=request.user.plant_id)
+        operators = list(operators.order_by('-is_active', 'first_name', 'username'))
+
+        sessions = InspectionSession.objects.filter(
+            operator_id__in=[operator.id for operator in operators],
+            inspection_type='hourly',
+            started_at__date=today,
+        ).select_related('machine', 'part', 'template').order_by('-started_at')
+        if shift and shift != 'ALL':
+            sessions = sessions.filter(shift=shift)
+
+        latest_by_operator = {}
+        for session in sessions:
+            latest_by_operator.setdefault(session.operator_id, session)
+
+        members = []
+        for operator in operators:
+            session = latest_by_operator.get(operator.id)
+            if not operator.is_active:
+                assignment_status = 'offline'
+            elif session and session.status == InspectionSession.Status.IN_PROGRESS:
+                assignment_status = 'active'
+            elif session:
+                assignment_status = 'idle'
+            else:
+                assignment_status = 'not_assigned'
+
+            operation_name = None
+            operation_number = None
+            if session:
+                operation_name = (
+                    (session.template.name if session.template else '')
+                    or (session.document_payload or {}).get('operation_name')
+                    or None
+                )
+                operation_number = session.template.operation_number if session.template else None
+
+            members.append({
+                'id': operator.id,
+                'username': operator.username,
+                'full_name': operator.get_full_name().strip() or operator.username,
+                'employee_id': operator.employee_id or None,
+                'role': operator.role,
+                'assigned_shift': operator.assigned_shift,
+                'assignment_status': assignment_status,
+                'session_status': session.status if session else None,
+                'machine_code': session.machine.machine_code if session else None,
+                'machine_name': session.machine.name if session else None,
+                'part_number': session.part.part_number if session else None,
+                'part_name': session.part.part_name if session else None,
+                'operation_name': operation_name,
+                'operation_number': operation_number,
+                'shift': session.shift if session else (operator.assigned_shift or None),
+            })
+
+        return Response(members)
 
 
 # ─── Operator Rejections List ─────────────────────────────────────────────

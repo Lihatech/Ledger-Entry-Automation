@@ -9,6 +9,7 @@ from .views import (
     PendingReviewView,
     ApproveRejectView,
     SessionListView,
+    StationTeamView,
     RejectionsListView,
     SupervisorOverrideView,
     HourlyStatusView,
@@ -61,6 +62,7 @@ router.register('downtime-reports', DowntimeReportViewSet, basename='downtime-re
 urlpatterns = [
     # Main session list
     path('', SessionListView.as_view(), name='session-list'),
+    path('station-team/', StationTeamView.as_view(), name='station-team'),
 
     # Daily Production Reports router
     path('', include(router.urls)),
