@@ -159,6 +159,14 @@ class _SummaryScreenState extends State<SummaryScreen> {
         return;
       }
 
+      // Hourly operators continue straight to the slot selector after a
+      // successful submission. The button loading state is the confirmation;
+      // no extra success screen or "Continue to next slot" tap is required.
+      if (!isInspector) {
+        _continueAfterSubmission(provider, false);
+        return;
+      }
+
       setState(() {
         _displayResults = displayResults;
         _submittedSlot = slotBeingSubmitted;
