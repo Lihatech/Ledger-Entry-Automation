@@ -562,12 +562,14 @@ class InspectionProvider with ChangeNotifier {
 
   // ── Start Session ─────────────────────────────────────────────────────────
   Future<bool> startSession({
-    String shift = 'I',
+    String? shift,
     String inspectionType = 'first_piece',
     int trial = 1,
     int hourlySlot = 1,
     String? parentId,
   }) async {
+    final effectiveShift =
+        (shift != null && shift.trim().isNotEmpty) ? shift.trim() : this.shift;
     final machineId = int.tryParse('${selectedMachine?['id']}');
     final partNo = selectedPart?['part_number']?.toString().trim();
     final op = _active;
@@ -592,7 +594,7 @@ class InspectionProvider with ChangeNotifier {
     op.hourlySlot = inspectionType == 'first_piece' ? 0 : hourlySlot;
     op.inspectionType = inspectionType;
     op.parentSessionId = parentId;
-    this.shift = shift;
+    this.shift = effectiveShift;
     notifyListeners();
 
     final mId = machineId;
@@ -609,7 +611,7 @@ class InspectionProvider with ChangeNotifier {
       machineId: mId,
       templateId: tId,
       inspectionType: inspectionType,
-      shift: shift,
+      shift: effectiveShift,
       trialNumber: trial,
       hourlySlot: inspectionType == 'first_piece' ? 0 : hourlySlot,
       parentSessionId: parentId,
