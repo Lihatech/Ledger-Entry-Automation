@@ -1410,6 +1410,45 @@ class ApiService {
   }
 
   // 15. Submit Daily Production Report
+  static Future<Map<String, dynamic>?> getExistingDailyProductionReport({
+    required String date,
+    required String shift,
+    required int machineId,
+    required int partId,
+    required String operation,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/inspections/daily-production-reports/').replace(
+        queryParameters: {
+          'date': date,
+          'shift': shift,
+          'machine': machineId.toString(),
+          'part': partId.toString(),
+          'operation': operation,
+        },
+      );
+      final response = await authenticatedRequest(
+        (headers) => http.get(uri, headers: headers),
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final list = data is List ? data : (data['results'] ?? []);
+        if (list is List && list.isNotEmpty) {
+          for (final item in list) {
+            if (item is Map<String, dynamic> &&
+                (item['status'] ?? 'SUBMITTED').toString().toUpperCase() ==
+                    'SUBMITTED') {
+              return item;
+            }
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('Error checking existing daily production report: $e');
+    }
+    return null;
+  }
+
   static Future<Map<String, dynamic>> submitDailyProductionReport(
     Map<String, dynamic> reportData,
   ) async {

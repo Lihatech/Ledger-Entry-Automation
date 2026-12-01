@@ -31,6 +31,8 @@ class _DailyProductionReportScreenState
 
   bool _isSubmitting = false;
   bool _isLoadingContext = true;
+  bool _isAlreadySubmitted = false;
+  bool _isCheckingExisting = false;
   String? _validationError;
 
   // Station Context (Machine, Part, Operation)
@@ -142,9 +144,88 @@ class _DailyProductionReportScreenState
       debugPrint('[DailyProduction] Error initializing station: $e');
     } finally {
       _calculateTarget();
+      await _checkExistingReport();
       if (mounted) {
         setState(() => _isLoadingContext = false);
       }
+    }
+  }
+
+  String _effectiveDateStr() {
+    final now = DateTime.now();
+    return "${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}";
+  }
+
+  String _effectiveShift() {
+    final provider = Provider.of<InspectionProvider>(context, listen: false);
+    final auth = Provider.of<AuthProvider>(context, listen: false);
+    return provider.sessionId != null && provider.shift.isNotEmpty
+        ? provider.shift
+        : (auth.assignedShift != 'ALL' ? auth.assignedShift : provider.shift);
+  }
+
+  String _effectiveOperation() {
+    if (_selectedTemplate?['name'] != null &&
+        _selectedTemplate!['name'].toString().trim().isNotEmpty) {
+      return _selectedTemplate!['name'].toString().trim();
+    }
+    return (_selectedTemplate?['part_operation_name'] ?? '—').toString();
+  }
+
+  Future<void> _checkExistingReport() async {
+    final machineId = _selectedMachine?['id'] as int?;
+    final partId = _selectedPart?['id'] as int?;
+    if (machineId == null || partId == null) {
+      if (mounted) {
+        setState(() => _isAlreadySubmitted = false);
+      }
+      return;
+    }
+
+    if (mounted) {
+      setState(() => _isCheckingExisting = true);
+    }
+
+    final existing = await ApiService.getExistingDailyProductionReport(
+      date: _effectiveDateStr(),
+      shift: _effectiveShift(),
+      machineId: machineId,
+      partId: partId,
+      operation: _effectiveOperation(),
+    );
+
+    if (!mounted) return;
+
+    if (existing != null) {
+      _targetController.text =
+          '${existing['production_target'] ?? _targetController.text}';
+      _completedController.text = '${existing['jobs_completed'] ?? 0}';
+      _correctController.text = '${existing['correct_jobs'] ?? 0}';
+      _incorrectController.text = '${existing['incorrect_jobs'] ?? 0}';
+      _crController.text = '${existing['cr_count'] ?? 0}';
+      _mrController.text = '${existing['mr_count'] ?? 0}';
+      _rwController.text = '${existing['rw_count'] ?? 0}';
+      _remarksController.text = (existing['remarks'] ?? '').toString();
+      setState(() {
+        _isAlreadySubmitted = true;
+        _isCheckingExisting = false;
+        _validationError = null;
+      });
+    } else {
+      if (_isAlreadySubmitted) {
+        _completedController.text = '0';
+        _correctController.text = '0';
+        _incorrectController.text = '0';
+        _crController.text = '0';
+        _mrController.text = '0';
+        _rwController.text = '0';
+        _remarksController.clear();
+        _calculateTarget();
+      }
+      setState(() {
+        _isAlreadySubmitted = false;
+        _isCheckingExisting = false;
+      });
     }
   }
 
@@ -792,6 +873,7 @@ class _DailyProductionReportScreenState
                             });
                             _calculateTarget();
                             Navigator.pop(ctx);
+                            _checkExistingReport();
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 content: Text(
@@ -895,23 +977,11 @@ class _DailyProductionReportScreenState
 
     setState(() => _isSubmitting = true);
 
-    final provider = Provider.of<InspectionProvider>(context, listen: false);
-    final auth = Provider.of<AuthProvider>(context, listen: false);
-
-    final now = DateTime.now();
-    final dateStr =
-        "${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}";
-
-    final operation =
-        (_selectedTemplate?['name'] != null &&
-            _selectedTemplate!['name'].toString().trim().isNotEmpty)
-        ? _selectedTemplate!['name'].toString().trim()
-        : (_selectedTemplate?['part_operation_name'] ?? '—');
+    final dateStr = _effectiveDateStr();
+    final operation = _effectiveOperation();
     // Preserve the shift captured when the active inspection started. A later
     // profile shift change must apply only to new reports.
-    final shift = provider.sessionId != null && provider.shift.isNotEmpty
-        ? provider.shift
-        : (auth.assignedShift != 'ALL' ? auth.assignedShift : provider.shift);
+    final shift = _effectiveShift();
 
     final payload = {
       'idempotency_key': _submissionKey,
@@ -985,9 +1055,14 @@ class _DailyProductionReportScreenState
           ),
         );
       } else {
+        final msg = (res['message'] ?? '').toString();
+        if (msg.toLowerCase().contains('already submitted')) {
+          await _checkExistingReport();
+        }
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to submit: ${res['message']}'),
+            content: Text('Failed to submit: $msg'),
             backgroundColor: const Color(0xFFDC2626),
             behavior: SnackBarBehavior.floating,
           ),
@@ -1220,20 +1295,24 @@ class _DailyProductionReportScreenState
                                 vertical: 5,
                               ),
                               decoration: BoxDecoration(
-                                color: isTargetMet
+                                color: (_isAlreadySubmitted || isTargetMet)
                                     ? const Color(0xFFDCFCE7)
                                     : const Color(0xFFEFF6FF),
                                 borderRadius: BorderRadius.circular(6),
                                 border: Border.all(
-                                  color: isTargetMet
+                                  color: (_isAlreadySubmitted || isTargetMet)
                                       ? const Color(0xFF86EFAC)
                                       : const Color(0xFFBFDBFE),
                                 ),
                               ),
                               child: Text(
-                                isTargetMet ? 'TARGET MET' : 'IN PROGRESS',
+                                _isAlreadySubmitted
+                                    ? 'ALREADY SUBMITTED'
+                                    : (isTargetMet
+                                          ? 'TARGET MET'
+                                          : 'IN PROGRESS'),
                                 style: TextStyle(
-                                  color: isTargetMet
+                                  color: (_isAlreadySubmitted || isTargetMet)
                                       ? const Color(0xFF15803D)
                                       : const Color(0xFF1D4ED8),
                                   fontWeight: FontWeight.w700,
@@ -1296,7 +1375,11 @@ class _DailyProductionReportScreenState
                         ),
                       ),
                       const SizedBox(height: 14),
-                      _buildNumberInput('Jobs Completed', _completedController),
+                      _buildNumberInput(
+                        'Jobs Completed',
+                        _completedController,
+                        readOnly: _isAlreadySubmitted,
+                      ),
                       const SizedBox(height: 14),
 
                       Row(
@@ -1306,6 +1389,7 @@ class _DailyProductionReportScreenState
                               'Correct Jobs',
                               _correctController,
                               color: const Color(0xFF059669),
+                              readOnly: _isAlreadySubmitted,
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -1314,6 +1398,7 @@ class _DailyProductionReportScreenState
                               'Incorrect Jobs',
                               _incorrectController,
                               color: const Color(0xFFDC2626),
+                              readOnly: _isAlreadySubmitted,
                             ),
                           ),
                         ],
@@ -1349,6 +1434,7 @@ class _DailyProductionReportScreenState
                               'CR (Customer)',
                               _crController,
                               isCompact: true,
+                              readOnly: _isAlreadySubmitted,
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -1357,6 +1443,7 @@ class _DailyProductionReportScreenState
                               'MR (Machine)',
                               _mrController,
                               isCompact: true,
+                              readOnly: _isAlreadySubmitted,
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -1365,6 +1452,7 @@ class _DailyProductionReportScreenState
                               'RW (Rework)',
                               _rwController,
                               isCompact: true,
+                              readOnly: _isAlreadySubmitted,
                             ),
                           ),
                         ],
@@ -1384,6 +1472,7 @@ class _DailyProductionReportScreenState
                       const SizedBox(height: 8),
                       TextField(
                         controller: _remarksController,
+                        readOnly: _isAlreadySubmitted,
                         maxLines: 3,
                         style: const TextStyle(
                           color: Color(0xFF0F172A),
@@ -1423,9 +1512,18 @@ class _DailyProductionReportScreenState
 
                       // SUBMIT BUTTON
                       ElevatedButton(
-                        onPressed: _isSubmitting ? null : _submitReport,
+                        onPressed:
+                            (_isSubmitting ||
+                                _isCheckingExisting ||
+                                _isAlreadySubmitted)
+                            ? null
+                            : _submitReport,
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF2563EB),
+                          backgroundColor: _isAlreadySubmitted
+                              ? const Color(0xFF94A3B8)
+                              : const Color(0xFF2563EB),
+                          disabledBackgroundColor: const Color(0xFFCBD5E1),
+                          disabledForegroundColor: const Color(0xFF475569),
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(vertical: 16),
                           elevation: 1,
@@ -1442,9 +1540,11 @@ class _DailyProductionReportScreenState
                                   strokeWidth: 2,
                                 ),
                               )
-                            : const Text(
-                                'Submit Daily Production Report',
-                                style: TextStyle(
+                            : Text(
+                                _isAlreadySubmitted
+                                    ? 'Report Already Submitted'
+                                    : 'Submit Daily Production Report',
+                                style: const TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.bold,
                                 ),
