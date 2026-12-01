@@ -267,6 +267,20 @@ class _InspectionVoiceScreenState extends State<InspectionVoiceScreen> {
     _isSubmitModalOpen = true;
 
     final provider = Provider.of<InspectionProvider>(context, listen: false);
+
+    // Hourly operators review and submit from one dedicated screen. Keeping
+    // the voice-entry screen underneath lets "Review / Edit" return here
+    // without another confirmation dialog.
+    if (provider.inspectionType == 'hourly') {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const SummaryScreen()),
+      ).then((_) {
+        if (mounted) _isSubmitModalOpen = false;
+      });
+      return;
+    }
+
     final totalCount = provider.parameters.length;
 
     // Calculate OK & NOK counts
@@ -470,7 +484,9 @@ class _InspectionVoiceScreenState extends State<InspectionVoiceScreen> {
                           Navigator.pushReplacement(
                             context,
                             MaterialPageRoute(
-                              builder: (_) => const SummaryScreen(),
+                              builder: (_) => const SummaryScreen(
+                                measurementsSubmitted: true,
+                              ),
                             ),
                           );
                         } else {
@@ -653,7 +669,11 @@ class _InspectionVoiceScreenState extends State<InspectionVoiceScreen> {
                     Navigator.pop(ctx);
                     Navigator.pushReplacement(
                       context,
-                      MaterialPageRoute(builder: (_) => const SummaryScreen()),
+                      MaterialPageRoute(
+                        builder: (_) => const SummaryScreen(
+                          measurementsSubmitted: true,
+                        ),
+                      ),
                     );
                   },
                   style: OutlinedButton.styleFrom(

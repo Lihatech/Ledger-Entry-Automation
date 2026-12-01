@@ -8,7 +8,12 @@ import 'operation_hourly_slot_screen.dart';
 import 'operation_select_screen.dart';
 
 class SummaryScreen extends StatefulWidget {
-  const SummaryScreen({super.key});
+  const SummaryScreen({
+    super.key,
+    this.measurementsSubmitted = false,
+  });
+
+  final bool measurementsSubmitted;
 
   @override
   State<SummaryScreen> createState() => _SummaryScreenState();
@@ -16,7 +21,16 @@ class SummaryScreen extends StatefulWidget {
 
 class _SummaryScreenState extends State<SummaryScreen> {
   bool _isSubmitting = false;
+  bool _isSubmitted = false;
+  late bool _measurementsSubmitted;
+  int? _submittedSlot;
   Map<String, Map<String, dynamic>>? _displayResults;
+
+  @override
+  void initState() {
+    super.initState();
+    _measurementsSubmitted = widget.measurementsSubmitted;
+  }
 
   String _formatSpecSubtitle(Map<String, dynamic> param) {
     if (param['is_process_parameter'] == true) {
@@ -94,12 +108,121 @@ class _SummaryScreenState extends State<SummaryScreen> {
     return true;
   }
 
+  Future<void> _submitSession(
+    InspectionProvider provider,
+    bool isInspector,
+  ) async {
+    if (provider.parameters.isEmpty) {
+      _showError(
+        'Cannot submit: no inspection parameters were loaded for this session.',
+      );
+      return;
+    }
+
+    final displayResults = provider.recordedResults.map(
+      (key, value) => MapEntry(key, Map<String, dynamic>.from(value)),
+    );
+    final slotBeingSubmitted = provider.hourlySlot;
+
+    setState(() => _isSubmitting = true);
+
+    try {
+      // Voice entry keeps readings locally until the operator confirms them on
+      // this screen. Other entry flows may already have uploaded the batch.
+      if (!_measurementsSubmitted) {
+        final batchResult = await provider.submitBatchMeasurements();
+        if (batchResult == null) {
+          _showError(
+            provider.errorMessage?.isNotEmpty == true
+                ? provider.errorMessage!
+                : 'Could not save the readings. Check the connection and try again.',
+          );
+          return;
+        }
+        _measurementsSubmitted = true;
+      }
+
+      final bool submitted;
+      if (isInspector) {
+        submitted = await provider.finalizeFirstPieceSession() != null;
+      } else {
+        submitted = await provider.completeSession();
+      }
+
+      if (!mounted) return;
+      if (!submitted) {
+        _showError(
+          provider.errorMessage?.isNotEmpty == true
+              ? provider.errorMessage!
+              : 'The inspection could not be submitted. Please try again.',
+        );
+        return;
+      }
+
+      setState(() {
+        _displayResults = displayResults;
+        _submittedSlot = slotBeingSubmitted;
+        _isSubmitted = true;
+      });
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  void _showError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: const Color(0xFFDC2626),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  void _continueAfterSubmission(
+    InspectionProvider provider,
+    bool isInspector,
+  ) {
+    provider.recordedResults.clear();
+    provider.pendingBatchValues.clear();
+    provider.parameters = [];
+    provider.currentParamIndex = 0;
+
+    if (!isInspector && provider.selectedTemplate != null) {
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(
+          builder: (_) => OperationHourlySlotScreen(
+            template: provider.selectedTemplate!,
+            totalSlots: provider.shiftHours > 0 ? provider.shiftHours : 8,
+            completedSlots: provider.completedHourlySlots.toList(),
+            activeSlot: provider.hourlySlot,
+          ),
+        ),
+        (route) => route.isFirst,
+      );
+    } else {
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => const OperationSelectScreen()),
+        (route) => false,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = Provider.of<InspectionProvider>(context);
     final auth = Provider.of<AuthProvider>(context);
     final results = _displayResults ?? provider.recordedResults;
     final isInspector = auth.isInspector;
+    final displaySlot = _submittedSlot ?? provider.hourlySlot;
+    final okCount = provider.parameters.where((param) {
+      final code = param['parameter_code'];
+      return _isPass(param, results[code]);
+    }).length;
+    final nokCount = results.length - okCount;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -159,6 +282,33 @@ class _SummaryScreenState extends State<SummaryScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
+                      children: [
+                        Icon(
+                          _isSubmitted
+                              ? Icons.check_circle_rounded
+                              : Icons.fact_check_rounded,
+                          color: const Color(0xFF059669),
+                          size: 24,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            _isSubmitted
+                                ? (isInspector
+                                      ? 'First piece submitted'
+                                      : 'Hourly inspection submitted')
+                                : 'All parameters recorded',
+                            style: const TextStyle(
+                              color: Color(0xFF0F172A),
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Expanded(
@@ -192,7 +342,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
                           child: Text(
                             provider.inspectionType == 'first_piece'
                                 ? '1ST PC #${provider.trialNumber}'
-                                : 'SLOT ${provider.hourlySlot}/HR',
+                                : 'SLOT $displaySlot/HR',
                             style: TextStyle(
                               color: provider.inspectionType == 'first_piece'
                                   ? const Color(0xFF2563EB)
@@ -212,6 +362,86 @@ class _SummaryScreenState extends State<SummaryScreen> {
                         fontSize: 13,
                       ),
                     ),
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Semantics(
+                              label: '$okCount parameters within specification',
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Icon(
+                                    Icons.check_circle_rounded,
+                                    color: Color(0xFF059669),
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '$okCount OK',
+                                    style: const TextStyle(
+                                      color: Color(0xFF059669),
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Container(
+                            width: 1,
+                            height: 24,
+                            color: const Color(0xFFCBD5E1),
+                          ),
+                          Expanded(
+                            child: Semantics(
+                              label: '$nokCount parameters out of specification',
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Icon(
+                                    Icons.cancel_rounded,
+                                    color: Color(0xFFDC2626),
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '$nokCount NOK',
+                                    style: const TextStyle(
+                                      color: Color(0xFFDC2626),
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_isSubmitted) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        isInspector
+                            ? 'The first-piece result has been finalized.'
+                            : 'Hourly Slot $displaySlot/HR was recorded in the digital F02 inspection ledger.',
+                        style: const TextStyle(
+                          color: Color(0xFF475569),
+                          fontSize: 12,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -329,299 +559,120 @@ class _SummaryScreenState extends State<SummaryScreen> {
 
               const SizedBox(height: 16),
 
-              // Submit / Finalize Session Button
-              ElevatedButton(
-                onPressed: _isSubmitting
-                    ? null
-                    : () async {
-                        if (provider.parameters.isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                '❌ Cannot finalize: No inspection parameters were loaded for this session.',
-                              ),
-                              backgroundColor: Colors.redAccent,
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                          return;
-                        }
-
-                        setState(() {
-                          _isSubmitting = true;
-                        });
-
-                        Map<String, dynamic>? finalResult;
-                        final displayResults = provider.recordedResults.map(
-                          (key, value) => MapEntry(
-                            key,
-                            Map<String, dynamic>.from(value),
-                          ),
-                        );
-                        if (isInspector) {
-                          finalResult = await provider
-                              .finalizeFirstPieceSession();
-                        } else {
-                          await provider.completeSession();
-                        }
-
-                        if (!mounted) return;
-
-                        setState(() {
-                          _isSubmitting = false;
-                          _displayResults = displayResults;
-                        });
-
-                        _showCompletionDialog(provider, finalResult);
-                      },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2563EB),
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+              if (_isSubmitted)
+                ElevatedButton.icon(
+                  onPressed: () => _continueAfterSubmission(provider, isInspector),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF2563EB),
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(double.infinity, 52),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    elevation: 0,
                   ),
-                  elevation: 0,
-                ),
-                child: _isSubmitting
-                    ? const SizedBox(
-                        width: 24,
-                        height: 24,
-                        child: CircularProgressIndicator(
-                          color: Colors.white,
-                          strokeWidth: 2.5,
+                  icon: const Icon(Icons.arrow_forward_rounded),
+                  label: Text(
+                    isInspector
+                        ? 'CONTINUE TO OPERATIONS'
+                        : 'CONTINUE TO NEXT SLOT',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                )
+              else if (isInspector)
+                ElevatedButton.icon(
+                  onPressed: _isSubmitting
+                      ? null
+                      : () => _submitSession(provider, isInspector),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF2563EB),
+                    foregroundColor: Colors.white,
+                    disabledBackgroundColor: const Color(0xFF93C5FD),
+                    minimumSize: const Size(double.infinity, 52),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    elevation: 0,
+                  ),
+                  icon: _isSubmitting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2.2,
+                          ),
+                        )
+                      : const Icon(Icons.verified_rounded, size: 19),
+                  label: Text(
+                    _isSubmitting
+                        ? 'FINALIZING...'
+                        : 'FINALIZE FIRST PIECE & GENERATE REPORT',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                )
+              else
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _isSubmitting
+                            ? null
+                            : () => Navigator.maybePop(context),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF2563EB),
+                          minimumSize: const Size(0, 52),
+                          side: const BorderSide(color: Color(0xFF2563EB)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                         ),
-                      )
-                    : Text(
-                        isInspector
-                            ? 'FINALIZE FIRST PIECE & GENERATE REPORT'
-                            : 'SUBMIT HOURLY INSPECTION (SLOT ${provider.hourlySlot}/HR)',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.3,
+                        icon: const Icon(Icons.edit_rounded, size: 19),
+                        label: const Text(
+                          'REVIEW / EDIT',
+                          style: TextStyle(fontWeight: FontWeight.bold),
                         ),
                       ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _showCompletionDialog(
-    InspectionProvider provider, [
-    Map<String, dynamic>? finalResult,
-  ]) {
-    final results = _displayResults ?? provider.recordedResults;
-    final totalParams = provider.parameters.length;
-    int okCount = 0;
-    int oocCount = 0;
-
-    results.forEach((key, val) {
-      final isOk = _isPass({'parameter_code': key}, val);
-      if (isOk) {
-        okCount++;
-      } else {
-        oocCount++;
-      }
-    });
-
-    final templateName =
-        provider.selectedTemplate?['name'] ??
-        'Op ${provider.selectedTemplate?['version'] ?? 10} — Inspection';
-
-    final isInspector = Provider.of<AuthProvider>(
-      context,
-      listen: false,
-    ).isInspector;
-    final isPassed =
-        (finalResult?['status'] == 'finalized_passed') ||
-        (oocCount == 0 && totalParams > 0 && results.isNotEmpty);
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(
-            color: isPassed ? const Color(0xFF059669) : const Color(0xFFDC2626),
-            width: 1.5,
-          ),
-        ),
-        title: Column(
-          children: [
-            Icon(
-              isPassed
-                  ? Icons.check_circle_rounded
-                  : Icons.warning_amber_rounded,
-              color: isPassed
-                  ? const Color(0xFF059669)
-                  : const Color(0xFFDC2626),
-              size: 54,
-            ),
-            const SizedBox(height: 10),
-            Text(
-              isInspector
-                  ? (isPassed
-                        ? 'FIRST PIECE FINALIZED & PASSED!'
-                        : 'FIRST PIECE FINALIZED (REJECTED)')
-                  : 'HOURLY INSPECTION SUBMITTED!',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Color(0xFF0F172A),
-                fontWeight: FontWeight.bold,
-                fontSize: 17,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              templateName,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Color(0xFF2563EB),
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: isPassed
-                      ? const Color(0xFFECFDF5)
-                      : const Color(0xFFFEF2F2),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: isPassed
-                        ? const Color(0xFFA7F3D0)
-                        : const Color(0xFFFCA5A5),
-                  ),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    Column(
-                      children: [
-                        const Text(
-                          'WITHIN SPEC',
-                          style: TextStyle(
-                            color: Color(0xFF059669),
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '$okCount / $totalParams',
-                          style: const TextStyle(
-                            color: Color(0xFF059669),
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ],
                     ),
-                    Container(
-                      height: 24,
-                      width: 1,
-                      color: const Color(0xFFCBD5E1),
-                    ),
-                    Column(
-                      children: [
-                        const Text(
-                          'OUT OF SPEC',
-                          style: TextStyle(
-                            color: Color(0xFFDC2626),
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: _isSubmitting
+                            ? null
+                            : () => _submitSession(provider, isInspector),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF059669),
+                          foregroundColor: Colors.white,
+                          disabledBackgroundColor: const Color(0xFFA7F3D0),
+                          minimumSize: const Size(0, 52),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
                           ),
+                          elevation: 0,
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '$oocCount / $totalParams',
-                          style: const TextStyle(
-                            color: Color(0xFFDC2626),
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
+                        icon: _isSubmitting
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  color: Colors.white,
+                                  strokeWidth: 2.2,
+                                ),
+                              )
+                            : const Icon(Icons.send_rounded, size: 19),
+                        label: Text(
+                          _isSubmitting ? 'SUBMITTING...' : 'SUBMIT REPORT',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
-                      ],
+                      ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                isInspector
-                    ? (isPassed
-                          ? 'Production line setup is approved. Operators may proceed with hourly manufacturing.'
-                          : 'Setup parameters failed validation. Corrective trial required.')
-                    : 'Hourly Slot ${provider.completedHourlySlots.isNotEmpty ? provider.completedHourlySlots.last : provider.hourlySlot}/HR recorded successfully into the digital F02 inspection ledger.',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
-              ),
             ],
           ),
         ),
-        actions: [
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              provider.recordedResults.clear();
-              provider.pendingBatchValues.clear();
-              provider.parameters = [];
-              provider.currentParamIndex = 0;
-              if (!isInspector && provider.selectedTemplate != null) {
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => OperationHourlySlotScreen(
-                      template: provider.selectedTemplate!,
-                      totalSlots: provider.shiftHours > 0
-                          ? provider.shiftHours
-                          : 8,
-                      completedSlots: provider.completedHourlySlots.toList(),
-                      activeSlot: provider.hourlySlot,
-                    ),
-                  ),
-                  (route) => route.isFirst,
-                );
-              } else {
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const OperationSelectScreen(),
-                  ),
-                  (route) => false,
-                );
-              }
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF2563EB),
-              foregroundColor: Colors.white,
-              minimumSize: const Size(double.infinity, 44),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-              elevation: 0,
-            ),
-            child: Text(
-              isInspector ? 'CONTINUE TO OPERATIONS' : 'CONTINUE TO NEXT SLOT',
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ),
-        ],
       ),
     );
   }
+
 }
