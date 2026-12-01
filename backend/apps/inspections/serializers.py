@@ -230,10 +230,10 @@ class DailyProductionReportSerializer(serializers.ModelSerializer):
             'inventory_receipt', 'inventory_company_name',
             'operator', 'operator_name',
             'production_target', 'jobs_completed', 'correct_jobs', 'incorrect_jobs',
-            'cr_count', 'mr_count', 'rw_count', 'remarks',
+            'cr_count', 'mr_count', 'rw_count', 'remarks', 'status',
             'achievement_percentage', 'created_at', 'updated_at'
         ]
-        read_only_fields = ['id', 'report_id', 'achievement_percentage', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'report_id', 'status', 'achievement_percentage', 'created_at', 'updated_at']
         extra_kwargs = {
             'operator': {'required': False, 'allow_null': True},
             'date': {'required': False, 'allow_null': True},

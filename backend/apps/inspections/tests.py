@@ -254,3 +254,66 @@ class DowntimeReportApiTestCase(APITestCase):
             DailyProductionReport.objects.filter(idempotency_key='mobile-retry-001').count(),
             1,
         )
+
+    def test_duplicate_daily_report_same_combination_is_rejected(self):
+        base_payload = {
+            'date': '2026-08-30',
+            'machine': self.machine1.id,
+            'part': self.part.id,
+            'operation': 'Op 40 - Broaching',
+            'shift': 'I',
+            'jobs_completed': 40,
+            'correct_jobs': 35,
+            'incorrect_jobs': 5,
+            'cr_count': 2,
+            'mr_count': 2,
+            'rw_count': 1,
+        }
+        first = self.client.post(
+            '/api/inspections/daily-production-reports/',
+            {**base_payload, 'idempotency_key': 'first-submit-001'},
+            format='json',
+        )
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+
+        duplicate = self.client.post(
+            '/api/inspections/daily-production-reports/',
+            {**base_payload, 'idempotency_key': 'second-submit-002', 'jobs_completed': 10, 'correct_jobs': 10, 'incorrect_jobs': 0, 'cr_count': 0, 'mr_count': 0, 'rw_count': 0},
+            format='json',
+        )
+        self.assertEqual(duplicate.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            DailyProductionReport.objects.filter(
+                date='2026-08-30',
+                shift='I',
+                machine=self.machine1,
+                part=self.part,
+                operation='Op 40 - Broaching',
+            ).count(),
+            1,
+        )
+
+        # Different operation on the same date/shift/machine/part is allowed
+        other_op = self.client.post(
+            '/api/inspections/daily-production-reports/',
+            {**base_payload, 'operation': 'Op 20 - Turning', 'idempotency_key': 'other-op-003'},
+            format='json',
+        )
+        self.assertEqual(other_op.status_code, status.HTTP_201_CREATED)
+
+        # Operation query filter returns only the matching operation
+        filtered = self.client.get(
+            '/api/inspections/daily-production-reports/',
+            {
+                'date': '2026-08-30',
+                'shift': 'I',
+                'machine': self.machine1.id,
+                'part': self.part.id,
+                'operation': 'Op 40 - Broaching',
+            },
+        )
+        self.assertEqual(filtered.status_code, status.HTTP_200_OK)
+        results = filtered.data.get('results', filtered.data) if isinstance(filtered.data, dict) else filtered.data
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['operation'], 'Op 40 - Broaching')
+        self.assertEqual(results[0]['jobs_completed'], 40)

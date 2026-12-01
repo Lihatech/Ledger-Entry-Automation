@@ -2027,6 +2027,10 @@ class DailyProductionReportViewSet(viewsets.ModelViewSet):
         if shift:
             qs = qs.filter(shift=shift)
 
+        operation = self.request.query_params.get('operation')
+        if operation:
+            qs = qs.filter(operation__iexact=operation.strip())
+
         operator_id = self.request.query_params.get('operator') or self.request.query_params.get('operator_id')
         if operator_id:
             qs = qs.filter(operator_id=operator_id)
@@ -2049,10 +2053,32 @@ class DailyProductionReportViewSet(viewsets.ModelViewSet):
                 'shift': [context['error']],
             })
 
+        part = serializer.validated_data['part']
+        operation = (serializer.validated_data.get('operation') or '').strip()
+        effective_date = serializer.validated_data.get('date') or context['production_date']
+
+        duplicate_qs = DailyProductionReport.objects.select_for_update().filter(
+            date=effective_date,
+            shift=effective_shift,
+            machine=machine,
+            part=part,
+            status=DailyProductionReport.Status.SUBMITTED,
+        )
+        if operation:
+            duplicate_qs = duplicate_qs.filter(operation__iexact=operation)
+        else:
+            duplicate_qs = duplicate_qs.filter(operation='')
+
+        if duplicate_qs.exists():
+            raise DRFValidationError({
+                'detail': 'Daily Production Report already submitted for this date, shift, machine, part, and operation.'
+            })
+
         serializer.save(
             operator=operator,
             shift=effective_shift,
-            date=serializer.validated_data.get('date') or context['production_date'],
+            date=effective_date,
+            operation=operation,
         )
 
     def create(self, request, *args, **kwargs):
