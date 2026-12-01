@@ -317,3 +317,15 @@ class DowntimeReportApiTestCase(APITestCase):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]['operation'], 'Op 40 - Broaching')
         self.assertEqual(results[0]['jobs_completed'], 40)
+
+
+class RunChartClassifyValueTests(APITestCase):
+    def test_exact_limits_are_not_red(self):
+        from apps.inspections.run_chart_logic import classify_value
+
+        # Exact boundaries are accepted (yellow, not red); strictly outside is red
+        self.assertEqual(classify_value(10, 10, 15, 20), 'yellow')
+        self.assertEqual(classify_value(20, 10, 15, 20), 'yellow')
+        self.assertEqual(classify_value(9.99, 10, 15, 20), 'red')
+        self.assertEqual(classify_value(20.01, 10, 15, 20), 'red')
+        self.assertEqual(classify_value(15, 10, 15, 20), 'green')
