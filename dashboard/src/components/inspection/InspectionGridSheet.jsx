@@ -72,7 +72,7 @@ export default function InspectionGridSheet({ session, onUpdate }) {
             </span>
           </div>
           <p style={{ margin: '6px 0 0 0', fontSize: '13px', color: 'var(--text-muted)' }}>
-            Part: <strong style={{ color: '#fff' }}>{session.part_number} ({session.part_name || 'POLY V PULLEY'})</strong> | Machine: <strong style={{ color: '#fff' }}>{session.machine_code}</strong> | Shift: <strong>{session.shift}</strong>
+            Part: <strong style={{ color: '#fff' }}>{session.part_name ? `${session.part_number} (${session.part_name})` : session.part_number}</strong> | Machine: <strong style={{ color: '#fff' }}>{session.machine_code}</strong> | Shift: <strong>{session.shift}</strong>
           </p>
         </div>
         <div style={{ textAlign: 'right' }}>
