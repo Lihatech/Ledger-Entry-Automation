@@ -362,8 +362,20 @@ export default function DowntimeReportsPage() {
     }
   };
 
+  const selectedExportMachine = machines.find((m) => String(m.id) === String(exportMachine));
+  const selectedExportMachineCode = selectedExportMachine?.machine_code || '';
+
   // Filtered history list
   const filteredHistory = historyList.filter((item) => {
+    if (exportFromDate && item.date < exportFromDate) return false;
+    if (exportToDate && item.date > exportToDate) return false;
+    if (exportShift && item.shift !== exportShift) return false;
+    if (
+      selectedExportMachineCode &&
+      !item.machines.some((m) => m === selectedExportMachineCode)
+    ) {
+      return false;
+    }
     if (!historySearch) return true;
     const term = historySearch.toLowerCase();
     return (
@@ -908,6 +920,21 @@ export default function DowntimeReportsPage() {
                   >
                     This Month
                   </button>
+                  {(exportFromDate || exportToDate || exportShift || exportMachine || historySearch) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExportFromDate('');
+                        setExportToDate('');
+                        setExportShift('');
+                        setExportMachine('');
+                        setHistorySearch('');
+                      }}
+                      style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #FECACA', backgroundColor: '#FEF2F2', color: '#DC2626', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
+                    >
+                      Clear Filters
+                    </button>
+                  )}
                 </div>
               </div>
 
