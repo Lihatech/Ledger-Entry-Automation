@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../providers/auth_provider.dart';
 import '../providers/inspection_provider.dart';
 import 'app_home_screen.dart';
 import 'operation_hourly_slot_screen.dart';
@@ -21,9 +20,11 @@ class SummaryScreen extends StatefulWidget {
 
 class _SummaryScreenState extends State<SummaryScreen> {
   bool _isSubmitting = false;
-  bool _isSubmitted = false;
   late bool _measurementsSubmitted;
-  int? _submittedSlot;
+  bool _awaitingCorrectiveTrial = false;
+  bool _isMaxTrialFailure = false;
+  int _failedCount = 0;
+  List<String> _failedCodes = [];
   Map<String, Map<String, dynamic>>? _displayResults;
 
   @override
@@ -110,7 +111,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
 
   Future<void> _submitSession(
     InspectionProvider provider,
-    bool isInspector,
+    bool isFirstPiece,
   ) async {
     if (provider.parameters.isEmpty) {
       _showError(
@@ -119,18 +120,18 @@ class _SummaryScreenState extends State<SummaryScreen> {
       return;
     }
 
-    final displayResults = provider.recordedResults.map(
+    var displayResults = provider.recordedResults.map(
       (key, value) => MapEntry(key, Map<String, dynamic>.from(value)),
     );
-    final slotBeingSubmitted = provider.hourlySlot;
 
     setState(() => _isSubmitting = true);
 
     try {
+      Map<String, dynamic>? batchResult;
       // Voice entry keeps readings locally until the operator confirms them on
       // this screen. Other entry flows may already have uploaded the batch.
       if (!_measurementsSubmitted) {
-        final batchResult = await provider.submitBatchMeasurements();
+        batchResult = await provider.submitBatchMeasurements();
         if (batchResult == null) {
           _showError(
             provider.errorMessage?.isNotEmpty == true
@@ -140,10 +141,46 @@ class _SummaryScreenState extends State<SummaryScreen> {
           return;
         }
         _measurementsSubmitted = true;
+        displayResults = provider.recordedResults.map(
+          (key, value) => MapEntry(key, Map<String, dynamic>.from(value)),
+        );
       }
 
       final bool submitted;
-      if (isInspector) {
+      if (isFirstPiece) {
+        final failedCodes =
+            (batchResult?['failed_codes'] as List?)
+                ?.map((code) => code.toString())
+                .toList() ??
+            provider.parameters
+                .where((param) {
+                  final code = param['parameter_code'];
+                  return !_isPass(param, displayResults[code]);
+                })
+                .map((param) => param['parameter_code'].toString())
+                .toList();
+        final pieceComplete =
+            batchResult?['piece_complete'] == true || failedCodes.isEmpty;
+
+        provider.recordTrialResult(
+          provider.trialNumber,
+          pieceComplete,
+          failedCodes,
+        );
+
+        if (!pieceComplete) {
+          if (!mounted) return;
+          setState(() {
+            _displayResults = displayResults;
+            _failedCodes = failedCodes;
+            _failedCount =
+                batchResult?['failed_count'] ?? failedCodes.length;
+            _isMaxTrialFailure = provider.trialNumber >= 3;
+            _awaitingCorrectiveTrial = true;
+          });
+          return;
+        }
+
         submitted = await provider.finalizeFirstPieceSession() != null;
       } else {
         submitted = await provider.completeSession();
@@ -159,19 +196,66 @@ class _SummaryScreenState extends State<SummaryScreen> {
         return;
       }
 
-      // Hourly operators continue straight to the slot selector after a
-      // successful submission. The button loading state is the confirmation;
-      // no extra success screen or "Continue to next slot" tap is required.
-      if (!isInspector) {
-        _continueAfterSubmission(provider, false);
+      // A successful submit returns both roles directly to their next work
+      // screen. Only an out-of-spec first piece remains here for a meaningful
+      // corrective-trial decision.
+      _continueAfterSubmission(provider, isFirstPiece);
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  Future<void> _startCorrectiveTrial(InspectionProvider provider) async {
+    if (_isSubmitting || _isMaxTrialFailure) return;
+    final template = provider.selectedTemplate;
+    if (template == null) {
+      _showError('Cannot start the corrective trial: operation is missing.');
+      return;
+    }
+
+    final currentSessionId = provider.sessionId;
+    final nextTrial = provider.trialNumber + 1;
+    setState(() => _isSubmitting = true);
+
+    try {
+      await provider.loadParametersForRetrial(
+        template,
+        trial: nextTrial,
+        targetFailedCodes: _failedCodes,
+      );
+      final started = await provider.startSession(
+        shift: provider.shift,
+        trial: nextTrial,
+        inspectionType: 'first_piece',
+        parentId: currentSessionId,
+      );
+
+      if (!mounted) return;
+      if (started) {
+        Navigator.pop(context);
+      } else {
+        _showError(
+          provider.errorMessage ?? 'Could not start the corrective trial.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  Future<void> _finalizeRejectedSession(
+    InspectionProvider provider,
+  ) async {
+    if (_isSubmitting) return;
+    setState(() => _isSubmitting = true);
+    try {
+      final finalized = await provider.finalizeFirstPieceSession();
+      if (!mounted) return;
+      if (finalized == null) {
+        _showError('Could not finalize the rejected first-piece report.');
         return;
       }
-
-      setState(() {
-        _displayResults = displayResults;
-        _submittedSlot = slotBeingSubmitted;
-        _isSubmitted = true;
-      });
+      _continueAfterSubmission(provider, true);
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -190,14 +274,14 @@ class _SummaryScreenState extends State<SummaryScreen> {
 
   void _continueAfterSubmission(
     InspectionProvider provider,
-    bool isInspector,
+    bool isFirstPiece,
   ) {
     provider.recordedResults.clear();
     provider.pendingBatchValues.clear();
     provider.parameters = [];
     provider.currentParamIndex = 0;
 
-    if (!isInspector && provider.selectedTemplate != null) {
+    if (!isFirstPiece && provider.selectedTemplate != null) {
       Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(
@@ -222,10 +306,9 @@ class _SummaryScreenState extends State<SummaryScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = Provider.of<InspectionProvider>(context);
-    final auth = Provider.of<AuthProvider>(context);
     final results = _displayResults ?? provider.recordedResults;
-    final isInspector = auth.isInspector;
-    final displaySlot = _submittedSlot ?? provider.hourlySlot;
+    final isFirstPiece = provider.inspectionType == 'first_piece';
+    final displaySlot = provider.hourlySlot;
     final okCount = provider.parameters.where((param) {
       final code = param['parameter_code'];
       return _isPass(param, results[code]);
@@ -292,19 +375,25 @@ class _SummaryScreenState extends State<SummaryScreen> {
                     Row(
                       children: [
                         Icon(
-                          _isSubmitted
-                              ? Icons.check_circle_rounded
+                          _awaitingCorrectiveTrial
+                              ? (_isMaxTrialFailure
+                                    ? Icons.cancel_rounded
+                                    : Icons.warning_amber_rounded)
                               : Icons.fact_check_rounded,
-                          color: const Color(0xFF059669),
+                          color: _awaitingCorrectiveTrial
+                              ? (_isMaxTrialFailure
+                                    ? const Color(0xFFDC2626)
+                                    : const Color(0xFFD97706))
+                              : const Color(0xFF059669),
                           size: 24,
                         ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            _isSubmitted
-                                ? (isInspector
-                                      ? 'First piece submitted'
-                                      : 'Hourly inspection submitted')
+                            _awaitingCorrectiveTrial
+                                ? (_isMaxTrialFailure
+                                      ? 'Maximum trials failed'
+                                      : 'Corrective trial required')
                                 : 'All parameters recorded',
                             style: const TextStyle(
                               color: Color(0xFF0F172A),
@@ -437,16 +526,19 @@ class _SummaryScreenState extends State<SummaryScreen> {
                         ],
                       ),
                     ),
-                    if (_isSubmitted) ...[
+                    if (_awaitingCorrectiveTrial) ...[
                       const SizedBox(height: 10),
                       Text(
-                        isInspector
-                            ? 'The first-piece result has been finalized.'
-                            : 'Hourly Slot $displaySlot/HR was recorded in the digital F02 inspection ledger.',
-                        style: const TextStyle(
-                          color: Color(0xFF475569),
+                        _isMaxTrialFailure
+                            ? 'All 3 first-piece trials failed. Review the $_failedCount failed parameter(s), then finalize the rejected report for supervisor action.'
+                            : '$_failedCount parameter(s) are out of specification. The next trial will include only: ${_failedCodes.join(', ')}.',
+                        style: TextStyle(
+                          color: _isMaxTrialFailure
+                              ? const Color(0xFFB91C1C)
+                              : const Color(0xFF92400E),
                           fontSize: 12,
                           height: 1.4,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ],
@@ -567,35 +659,20 @@ class _SummaryScreenState extends State<SummaryScreen> {
 
               const SizedBox(height: 16),
 
-              if (_isSubmitted)
-                ElevatedButton.icon(
-                  onPressed: () => _continueAfterSubmission(provider, isInspector),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF2563EB),
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(double.infinity, 52),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    elevation: 0,
-                  ),
-                  icon: const Icon(Icons.arrow_forward_rounded),
-                  label: Text(
-                    isInspector
-                        ? 'CONTINUE TO OPERATIONS'
-                        : 'CONTINUE TO NEXT SLOT',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                )
-              else if (isInspector)
+              if (_awaitingCorrectiveTrial)
                 ElevatedButton.icon(
                   onPressed: _isSubmitting
                       ? null
-                      : () => _submitSession(provider, isInspector),
+                      : () => _isMaxTrialFailure
+                            ? _finalizeRejectedSession(provider)
+                            : _startCorrectiveTrial(provider),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF2563EB),
-                    foregroundColor: Colors.white,
-                    disabledBackgroundColor: const Color(0xFF93C5FD),
+                    backgroundColor: _isMaxTrialFailure
+                        ? const Color(0xFFDC2626)
+                        : const Color(0xFFD97706),
+                    foregroundColor: _isMaxTrialFailure
+                        ? Colors.white
+                        : const Color(0xFF0F172A),
                     minimumSize: const Size(double.infinity, 52),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -611,11 +688,17 @@ class _SummaryScreenState extends State<SummaryScreen> {
                             strokeWidth: 2.2,
                           ),
                         )
-                      : const Icon(Icons.verified_rounded, size: 19),
+                      : Icon(
+                          _isMaxTrialFailure
+                              ? Icons.assignment_turned_in_rounded
+                              : Icons.refresh_rounded,
+                        ),
                   label: Text(
                     _isSubmitting
-                        ? 'FINALIZING...'
-                        : 'FINALIZE FIRST PIECE & GENERATE REPORT',
+                        ? 'PLEASE WAIT...'
+                        : (_isMaxTrialFailure
+                              ? 'FINALIZE REJECTED REPORT'
+                              : 'START 1PC#${provider.trialNumber + 1}'),
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                 )
@@ -647,7 +730,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
                       child: ElevatedButton.icon(
                         onPressed: _isSubmitting
                             ? null
-                            : () => _submitSession(provider, isInspector),
+                            : () => _submitSession(provider, isFirstPiece),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF059669),
                           foregroundColor: Colors.white,
@@ -669,7 +752,11 @@ class _SummaryScreenState extends State<SummaryScreen> {
                               )
                             : const Icon(Icons.send_rounded, size: 19),
                         label: Text(
-                          _isSubmitting ? 'SUBMITTING...' : 'SUBMIT REPORT',
+                          _isSubmitting
+                              ? 'SUBMITTING...'
+                              : (isFirstPiece
+                                    ? 'SUBMIT 1ST PC'
+                                    : 'SUBMIT REPORT'),
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                       ),
