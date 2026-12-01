@@ -500,7 +500,11 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
               Navigator.pop(ctx);
               Navigator.pushReplacement(
                 context,
-                MaterialPageRoute(builder: (_) => const SummaryScreen()),
+                MaterialPageRoute(
+                  builder: (_) => const SummaryScreen(
+                    measurementsSubmitted: true,
+                  ),
+                ),
               );
             },
             style: ElevatedButton.styleFrom(
