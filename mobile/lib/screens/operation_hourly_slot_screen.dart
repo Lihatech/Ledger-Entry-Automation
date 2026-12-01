@@ -424,6 +424,9 @@ class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen> {
     provider.switchActiveOperation(key);
     
     if (provider.sessionId != null && provider.hourlySlot == slotNum) {
+      if (provider.parameters.isEmpty) {
+        await provider.loadParameters(widget.template);
+      }
       if (context.mounted) {
         await Navigator.push(
           context,
