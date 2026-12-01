@@ -324,6 +324,13 @@ class InspectionProvider with ChangeNotifier {
       op.currentParamIndex = 0;
       op.recordedResults.clear();
       op.pendingBatchValues.clear();
+    } else if (op.parameters.isNotEmpty) {
+      final firstUnrecorded = op.parameters.indexWhere(
+        (p) => !op.recordedResults.containsKey(p['parameter_code']?.toString()),
+      );
+      if (firstUnrecorded != -1) {
+        op.currentParamIndex = firstUnrecorded;
+      }
     }
 
     isLoading = false;
