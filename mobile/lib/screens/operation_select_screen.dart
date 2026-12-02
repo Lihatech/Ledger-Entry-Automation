@@ -701,29 +701,27 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                 ),
               ],
 
-              const SizedBox(height: 20),
-              Text(
-                isInspector
-                    ? 'SELECT OPERATION FOR 1ST PIECE INSPECTION'
-                    : 'SELECT PROCESS OPERATION TO INSPECT',
-                style: const TextStyle(
-                  color: Color(0xFF475569),
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1.0,
+              if (!isInspector) ...[
+                const SizedBox(height: 20),
+                const Text(
+                  'SELECT PROCESS OPERATION TO INSPECT',
+                  style: TextStyle(
+                    color: Color(0xFF475569),
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.0,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-
-              _isLoading
-                  ? const Expanded(
-                      child: Center(
-                        child: CircularProgressIndicator(
-                          color: Color(0xFF2563EB),
+                const SizedBox(height: 12),
+                _isLoading
+                    ? const Expanded(
+                        child: Center(
+                          child: CircularProgressIndicator(
+                            color: Color(0xFF2563EB),
+                          ),
                         ),
-                      ),
-                    )
-                  : Expanded(
+                      )
+                    : Expanded(
                       child: RefreshIndicator(
                         onRefresh: _loadTemplates,
                         color: const Color(0xFF2563EB),
@@ -1095,6 +1093,15 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                         ),
                       ),
                     ),
+              ] else if (_isLoading)
+                const Padding(
+                  padding: EdgeInsets.only(top: 24),
+                  child: Center(
+                    child: CircularProgressIndicator(
+                      color: Color(0xFF2563EB),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -1227,13 +1234,12 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                   );
                   return;
                 }
-                final t = _templates.isNotEmpty ? _templates.first : null;
-                if (t != null) {
-                  _startFpiTrial(t, trialNum);
+                if (_templates.isNotEmpty) {
+                  _showOperationPickerForTrial(trialNum);
                 } else {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
-                      content: Text('No active template found to start trial.'),
+                      content: Text('No active operation found for this part.'),
                       backgroundColor: Colors.orangeAccent,
                     ),
                   );
@@ -1260,6 +1266,173 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Future<void> _showOperationPickerForTrial(int trialNum) async {
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 16),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFCBD5E1),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                Text(
+                  'SELECT OPERATION FOR 1ST PC #$trialNum',
+                  style: const TextStyle(
+                    color: Color(0xFF0F172A),
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Choose the operation you want to inspect.',
+                  style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                ),
+                const SizedBox(height: 14),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.of(ctx).size.height * 0.55,
+                  ),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: _templates.length,
+                    itemBuilder: (_, index) {
+                      final t = _templates[index];
+                      final version = t['version'];
+                      final customName = t['name']?.toString().trim();
+                      final title = (customName != null && customName.isNotEmpty)
+                          ? customName
+                          : (version != null
+                                ? _getOpTitle(version)
+                                : 'Unnamed operation');
+                      final paramCount =
+                          t['configured_parameter_count'] ??
+                          t['target_parameter_count'];
+                      final tid = t['id'] as int?;
+                      final isFilled = _isFirstPieceFilledForOp(tid);
+
+                      return Card(
+                        color: Colors.white,
+                        elevation: 0,
+                        margin: const EdgeInsets.only(bottom: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: BorderSide(
+                            color: isFilled
+                                ? const Color(0xFFA7F3D0)
+                                : const Color(0xFFE2E8F0),
+                            width: 1.5,
+                          ),
+                        ),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            if (trialNum == 1) {
+                              _showInspectionTypeSelectionModal(context, t);
+                            } else {
+                              _startFpiTrial(t, trialNum);
+                            }
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 18,
+                                  backgroundColor: isFilled
+                                      ? const Color(0xFFECFDF5)
+                                      : const Color(0xFFEFF6FF),
+                                  child: Text(
+                                    '${index + 1}',
+                                    style: TextStyle(
+                                      color: isFilled
+                                          ? const Color(0xFF059669)
+                                          : const Color(0xFF2563EB),
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        title,
+                                        style: const TextStyle(
+                                          color: Color(0xFF0F172A),
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                      if (paramCount != null) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '$paramCount Params',
+                                          style: const TextStyle(
+                                            color: Color(0xFF2563EB),
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                      if (isFilled) ...[
+                                        const SizedBox(height: 4),
+                                        const Text(
+                                          '✓ 1ST #1 ALREADY FILLED (READ-ONLY)',
+                                          style: TextStyle(
+                                            color: Color(0xFF059669),
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.arrow_forward_ios_rounded,
+                                  color: Color(0xFF2563EB),
+                                  size: 16,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
