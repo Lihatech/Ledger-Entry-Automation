@@ -32,7 +32,6 @@ class _DailyProductionReportScreenState
   bool _isSubmitting = false;
   bool _isLoadingContext = true;
   bool _stationConfirmed = false;
-  bool _hasPromptedForStation = false;
   bool _isAlreadySubmitted = false;
   bool _isCheckingExisting = false;
   String? _validationError;
@@ -98,7 +97,14 @@ class _DailyProductionReportScreenState
       Map<String, dynamic>? activeMachine = provider.selectedMachine;
       // Do not invent a machine or silently choose one. The inspector/operator
       // must select a machine returned by the master-data endpoint.
-      _selectedMachine = activeMachine;
+      final matchingMachines = activeMachine == null
+          ? <dynamic>[]
+          : machines
+                .where((m) => '${m['id']}' == '${activeMachine['id']}')
+                .toList();
+      _selectedMachine = matchingMachines.isNotEmpty
+          ? matchingMachines.first as Map<String, dynamic>
+          : activeMachine;
 
       // 2. Resolve Active Part for this machine
       if (_selectedMachine != null && _selectedMachine!['id'] != null) {
@@ -106,20 +112,10 @@ class _DailyProductionReportScreenState
         final parts = await ApiService.getPartsByMachine(mId);
 
         Map<String, dynamic>? activePart = provider.selectedPart;
-        if (activePart == null ||
-            !parts.any((p) => p['id'] == activePart!['id'])) {
-          if (parts.isNotEmpty) {
-            activePart = parts.firstWhere(
-              (p) =>
-                  p['part_name']?.toString().toLowerCase().contains(
-                    'brake drum',
-                  ) ??
-                  false,
-              orElse: () => parts.first,
-            );
-          }
-        }
-        _selectedPart = activePart;
+        _selectedPart = activePart != null &&
+                parts.any((p) => p['id'] == activePart!['id'])
+            ? parts.firstWhere((p) => p['id'] == activePart!['id'])
+            : null;
 
         // 3. Resolve Active Template (Operation) for this part
         if (_selectedPart != null && _selectedPart!['part_number'] != null) {
@@ -136,9 +132,7 @@ class _DailyProductionReportScreenState
           // time updates are visible when this module opens.
           activeTemplate = matchingTemplates.isNotEmpty
               ? matchingTemplates.first as Map<String, dynamic>
-              : (templates.isNotEmpty
-                    ? templates.first as Map<String, dynamic>
-                    : null);
+              : null;
           _selectedTemplate = activeTemplate;
         }
       }
@@ -155,11 +149,6 @@ class _DailyProductionReportScreenState
       await _checkExistingReport();
       if (mounted) {
         setState(() => _isLoadingContext = false);
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || _hasPromptedForStation) return;
-          _hasPromptedForStation = true;
-          _showChangeStationModal();
-        });
       }
     }
   }
@@ -284,9 +273,35 @@ class _DailyProductionReportScreenState
       }
       return;
     }
-    // Company is inventory-specific and is not stored in the active session.
-    // Start the dependent fields clean so every value in the setup flow is
-    // valid for the company the operator selects.
+    // Company is inventory-specific and is not stored in the hourly session.
+    // Recover it from the matching receipt when possible so the operator's
+    // hourly machine/part/operation context stays prefilled in the editor.
+    if (tempCompany == null && tempMachine != null && tempPart != null) {
+      final partName =
+          (tempPart?['part_name'] ?? '').toString().trim().toLowerCase();
+      for (final receipt in modalReceipts) {
+        final steps = receipt['machine_sequence_steps'];
+        final machineMatches = steps is! List ||
+            steps.isEmpty ||
+            steps.any(
+              (step) =>
+                  step is Map &&
+                  '${step['machine_id']}' == '${tempMachine!['id']}',
+            );
+        final receiptPart =
+            (receipt['part_name'] ?? '').toString().trim().toLowerCase();
+        final receiptCompany =
+            (receipt['company_name'] ?? '').toString().trim();
+        if (machineMatches &&
+            receiptCompany.isNotEmpty &&
+            receiptPart == partName) {
+          tempCompany = receiptCompany;
+          break;
+        }
+      }
+    }
+    // If no matching receipt exists, start dependent fields clean so every
+    // value in the editor is valid for the company the operator selects.
     if (tempCompany == null) {
       tempPart = null;
       tempTemplate = null;
@@ -946,7 +961,7 @@ class _DailyProductionReportScreenState
                               _selectedPart = tempPart;
                               _selectedTemplate = tempTemplate;
                               _selectedCompany = activeCompany;
-                              _stationConfirmed = true;
+                              _stationConfirmed = false;
 
                               final provider = Provider.of<InspectionProvider>(
                                 context,
@@ -1157,7 +1172,37 @@ class _DailyProductionReportScreenState
     }
   }
 
+  Future<void> _proceedWithStation() async {
+    if (_selectedMachine == null ||
+        _selectedPart == null ||
+        _selectedTemplate == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Select a machine, part, and operation first.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final provider = Provider.of<InspectionProvider>(context, listen: false);
+    provider.selectedMachine = _selectedMachine;
+    provider.selectedPart = _selectedPart;
+    provider.selectedTemplate = _selectedTemplate;
+    _calculateTarget();
+    if (mounted) setState(() => _stationConfirmed = true);
+    await _checkExistingReport();
+  }
+
   Widget _buildStationSetupGate() {
+    final machine = _selectedMachine?['machine_code']?.toString() ?? 'Not selected';
+    final part = _selectedPart?['part_name']?.toString() ?? 'Not selected';
+    final operation = _effectiveOperation();
+    final hasStation =
+        _selectedMachine != null &&
+        _selectedPart != null &&
+        _selectedTemplate != null;
+
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -1180,22 +1225,8 @@ class _DailyProductionReportScreenState
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEFF6FF),
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: const Icon(
-                  Icons.precision_manufacturing_rounded,
-                  color: Color(0xFF2563EB),
-                  size: 34,
-                ),
-              ),
-              const SizedBox(height: 18),
               const Text(
-                'Set up the production run first',
+                'Confirm production station',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Color(0xFF0F172A),
@@ -1205,7 +1236,7 @@ class _DailyProductionReportScreenState
               ),
               const SizedBox(height: 8),
               const Text(
-                'Select the machine, company, part, and operation. The production report will open after confirmation.',
+                'These values come from the completed hourly report. Review them, change the station if needed, then proceed.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Color(0xFF64748B),
@@ -1213,24 +1244,63 @@ class _DailyProductionReportScreenState
                   height: 1.45,
                 ),
               ),
-              const SizedBox(height: 24),
-              Semantics(
-                button: true,
-                label: 'Open production run setup',
-                child: ElevatedButton.icon(
-                  onPressed: _showChangeStationModal,
-                  icon: const Icon(Icons.tune_rounded, size: 20),
-                  label: const Text(
-                    'Set up production run',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(52),
-                    backgroundColor: const Color(0xFF2563EB),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+              const SizedBox(height: 20),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Column(
+                  children: [
+                    _stationReviewRow(Icons.precision_manufacturing_rounded, 'Machine', machine),
+                    const Divider(height: 18),
+                    _stationReviewRow(Icons.category_rounded, 'Part', part),
+                    const Divider(height: 18),
+                    _stationReviewRow(Icons.settings_rounded, 'Operation', operation),
+                    const Divider(height: 18),
+                    _stationReviewRow(
+                      Icons.timer_outlined,
+                      'Cycle time',
+                      '${_currentCycleTime % 1 == 0 ? _currentCycleTime.toInt() : _currentCycleTime.toStringAsFixed(1)} min',
                     ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              OutlinedButton.icon(
+                onPressed: _showChangeStationModal,
+                icon: const Icon(Icons.tune_rounded, size: 20),
+                label: const Text(
+                  'Change station',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(50),
+                  foregroundColor: const Color(0xFF2563EB),
+                  side: const BorderSide(color: Color(0xFF93C5FD)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              ElevatedButton.icon(
+                onPressed: hasStation ? _proceedWithStation : null,
+                icon: const Icon(Icons.arrow_forward_rounded, size: 20),
+                label: const Text(
+                  'Proceed to production report',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+                style: ElevatedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                  backgroundColor: const Color(0xFF2563EB),
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: const Color(0xFFE2E8F0),
+                  disabledForegroundColor: const Color(0xFF64748B),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
               ),
@@ -1238,6 +1308,37 @@ class _DailyProductionReportScreenState
           ),
         ),
       ),
+    );
+  }
+
+  Widget _stationReviewRow(IconData icon, String label, String value) {
+    return Row(
+      children: [
+        Icon(icon, color: const Color(0xFF2563EB), size: 20),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(
+              color: Color(0xFF64748B),
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Color(0xFF0F172A),
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
     );
   }
 
