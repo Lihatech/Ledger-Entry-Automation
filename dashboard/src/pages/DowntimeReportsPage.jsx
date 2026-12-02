@@ -27,13 +27,6 @@ const getTodayLocalDate = () => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
-const getMonthStartLocalDate = () => {
-  const d = new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  return `${yyyy}-${mm}-01`;
-};
-
 export default function DowntimeReportsPage() {
   const { user } = useAuth();
   const canManageDowntime = can(user, 'production.downtime.manage');
@@ -357,7 +350,20 @@ export default function DowntimeReportsPage() {
   };
 
   // Filtered history list
+  const selectedExportMachine = exportMachine
+    ? machines.find((m) => String(m.id) === String(exportMachine))
+    : null;
+
   const filteredHistory = historyList.filter((item) => {
+    if (exportFromDate && item.date < exportFromDate) return false;
+    if (exportToDate && item.date > exportToDate) return false;
+    if (exportShift && item.shift !== exportShift) return false;
+    if (exportMachine) {
+      const machineCode = selectedExportMachine?.machine_code;
+      const matchesCode = machineCode ? (item.machines || []).includes(machineCode) : false;
+      const matchesId = Array.isArray(item.machine_ids) && item.machine_ids.some((id) => String(id) === String(exportMachine));
+      if (!matchesCode && !matchesId) return false;
+    }
     if (!historySearch) return true;
     const term = historySearch.toLowerCase();
     return (
@@ -893,32 +899,6 @@ export default function DowntimeReportsPage() {
                       <option key={m.id} value={m.id}>{m.machine_code}</option>
                     ))}
                   </select>
-                </div>
-
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const today = getTodayLocalDate();
-                      setExportFromDate(today);
-                      setExportToDate(today);
-                      setExportShift('');
-                    }}
-                    style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#334155', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
-                  >
-                    Full Day (Today)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setExportFromDate(getMonthStartLocalDate());
-                      setExportToDate(getTodayLocalDate());
-                      setExportShift('');
-                    }}
-                    style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#334155', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
-                  >
-                    This Month
-                  </button>
                 </div>
               </div>
 
