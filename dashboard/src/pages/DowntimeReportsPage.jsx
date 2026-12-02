@@ -27,13 +27,6 @@ const getTodayLocalDate = () => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
-const getMonthStartLocalDate = () => {
-  const d = new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  return `${yyyy}-${mm}-01`;
-};
-
 export default function DowntimeReportsPage() {
   const { user } = useAuth();
   const canManageDowntime = can(user, 'production.downtime.manage');
@@ -52,11 +45,6 @@ export default function DowntimeReportsPage() {
   const [savingRowKey, setSavingRowKey] = useState(null);
   const [error, setError] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
-
-  // Filters for active view
-  const [dateFilter, setDateFilter] = useState('');
-  const [shiftFilter, setShiftFilter] = useState('');
-  const [machineFilter, setMachineFilter] = useState('');
 
   // Search filter for history tab
   const [historySearch, setHistorySearch] = useState('');
@@ -85,26 +73,28 @@ export default function DowntimeReportsPage() {
     loadMachines();
   }, []);
 
-  // Fetch Downtime Reports matching active filters
+  // Fetch Downtime Reports (latest entries at the top)
   const fetchDowntimeReports = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const params = {};
-      if (dateFilter) params.date = dateFilter;
-      if (shiftFilter) params.shift = shiftFilter;
-      if (machineFilter) params.machine = machineFilter;
-
-      const res = await api.get('/api/inspections/downtime-reports/', { params });
+      const res = await api.get('/api/inspections/downtime-reports/');
       const data = Array.isArray(res.data) ? res.data : (res.data?.results || []);
-      setReports(data);
+      const sorted = [...data].sort((a, b) => {
+        const dateCmp = String(b.date || '').localeCompare(String(a.date || ''));
+        if (dateCmp !== 0) return dateCmp;
+        const bId = Number(b.production_report_id || b.id || 0);
+        const aId = Number(a.production_report_id || a.id || 0);
+        return bId - aId;
+      });
+      setReports(sorted);
     } catch (err) {
       console.error('Failed to fetch Downtime Reports', err);
       setError('Failed to load Downtime Reports. Please check server connection.');
     } finally {
       setLoading(false);
     }
-  }, [dateFilter, shiftFilter, machineFilter]);
+  }, []);
 
   // Fetch Date-Wise Downtime History
   const fetchDowntimeHistory = useCallback(async () => {
@@ -247,13 +237,12 @@ export default function DowntimeReportsPage() {
   };
 
   // Export Excel (.xlsx) for specified date & shift
-  const handleExportExcel = async (targetDate = dateFilter, targetShift = shiftFilter) => {
+  const handleExportExcel = async (targetDate = '', targetShift = '') => {
     try {
       setSaving(true);
       const params = new URLSearchParams();
       if (targetDate) params.append('date', targetDate);
       if (targetShift) params.append('shift', targetShift);
-      if (machineFilter && activeTab === 'active') params.append('machine', machineFilter);
 
       const res = await api.get(`/api/inspections/downtime-reports/export_excel/?${params.toString()}`, {
         responseType: 'blob',
@@ -265,8 +254,7 @@ export default function DowntimeReportsPage() {
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      const mcSuffix = machineFilter && machineFilter !== 'All' ? `_${machineFilter.replace(/[^a-zA-Z0-9_-]/g, '_')}` : '';
-      link.setAttribute('download', `Downtime_Report_${targetDate || 'All'}_Shift_${targetShift || 'All'}${mcSuffix}.xlsx`);
+      link.setAttribute('download', `Downtime_Report_${targetDate || 'All'}_Shift_${targetShift || 'All'}.xlsx`);
       document.body.appendChild(link);
       link.click();
       link.parentNode.removeChild(link);
@@ -280,13 +268,12 @@ export default function DowntimeReportsPage() {
   };
 
   // Export PDF for specified date & shift
-  const handleExportPDF = async (targetDate = dateFilter, targetShift = shiftFilter) => {
+  const handleExportPDF = async (targetDate = '', targetShift = '') => {
     try {
       setSaving(true);
       const params = new URLSearchParams();
       if (targetDate) params.append('date', targetDate);
       if (targetShift) params.append('shift', targetShift);
-      if (machineFilter && activeTab === 'active') params.append('machine', machineFilter);
 
       const res = await api.get(`/api/inspections/downtime-reports/export_pdf/?${params.toString()}`, {
         responseType: 'blob',
@@ -296,8 +283,7 @@ export default function DowntimeReportsPage() {
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      const mcSuffix = machineFilter && machineFilter !== 'All' ? `_${machineFilter.replace(/[^a-zA-Z0-9_-]/g, '_')}` : '';
-      link.setAttribute('download', `Downtime_Report_${targetDate || 'All'}_Shift_${targetShift || 'All'}${mcSuffix}.pdf`);
+      link.setAttribute('download', `Downtime_Report_${targetDate || 'All'}_Shift_${targetShift || 'All'}.pdf`);
       document.body.appendChild(link);
       link.click();
       link.parentNode.removeChild(link);
@@ -357,7 +343,20 @@ export default function DowntimeReportsPage() {
   };
 
   // Filtered history list
+  const selectedExportMachine = exportMachine
+    ? machines.find((m) => String(m.id) === String(exportMachine))
+    : null;
+
   const filteredHistory = historyList.filter((item) => {
+    if (exportFromDate && item.date < exportFromDate) return false;
+    if (exportToDate && item.date > exportToDate) return false;
+    if (exportShift && item.shift !== exportShift) return false;
+    if (exportMachine) {
+      const machineCode = selectedExportMachine?.machine_code;
+      const matchesCode = machineCode ? (item.machines || []).includes(machineCode) : false;
+      const matchesId = Array.isArray(item.machine_ids) && item.machine_ids.some((id) => String(id) === String(exportMachine));
+      if (!matchesCode && !matchesId) return false;
+    }
     if (!historySearch) return true;
     const term = historySearch.toLowerCase();
     return (
@@ -464,91 +463,6 @@ export default function DowntimeReportsPage() {
         {/* ── TAB 1: FILL / EDIT DOWNTIME REPORT ────────────────────── */}
         {activeTab === 'active' && (
           <>
-            {/* Header & Filter Card */}
-            <div style={{ backgroundColor: '#ffffff', borderRadius: '10px', padding: '14px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', marginBottom: '14px' }}>
-
-              {/* Filter Toolbar */}
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', justifyContent: 'space-between' }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-
-                  {/* Date Filter */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#F8FAFC', padding: '4px 8px', borderRadius: '6px', border: '1px solid #CBD5E1' }}>
-                    <Calendar size={14} color="#475569" />
-                    <span style={{ fontSize: '11px', fontWeight: '700', color: '#475569' }}>Date:</span>
-                    <input
-                      type="date"
-                      value={dateFilter}
-                      onChange={(e) => setDateFilter(e.target.value)}
-                      style={{ border: 'none', background: 'transparent', outline: 'none', fontSize: '11px', fontWeight: '600', color: '#0F172A' }}
-                    />
-                  </div>
-
-                  {/* Shift Filter */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#F8FAFC', padding: '4px 8px', borderRadius: '6px', border: '1px solid #CBD5E1' }}>
-                    <Clock size={14} color="#475569" />
-                    <span style={{ fontSize: '11px', fontWeight: '700', color: '#475569' }}>Shift:</span>
-                    <select
-                      value={shiftFilter}
-                      onChange={(e) => setShiftFilter(e.target.value)}
-                      style={{ border: 'none', background: 'transparent', outline: 'none', fontSize: '11px', fontWeight: '600', color: '#0F172A', cursor: 'pointer' }}
-                    >
-                      <option value="">All Shifts</option>
-                      <option value="A">Shift A</option>
-                      <option value="B">Shift B</option>
-                      <option value="C">Shift C</option>
-                      <option value="General">General Shift</option>
-                    </select>
-                  </div>
-
-                  {/* Machine Filter */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#F8FAFC', padding: '4px 8px', borderRadius: '6px', border: '1px solid #CBD5E1' }}>
-                    <Cog size={14} color="#475569" />
-                    <select
-                      value={machineFilter}
-                      onChange={(e) => setMachineFilter(e.target.value)}
-                      style={{ border: 'none', background: 'transparent', outline: 'none', fontSize: '11px', fontWeight: '600', color: '#0F172A', cursor: 'pointer' }}
-                    >
-                      <option value="">All Machines</option>
-                      {machines.map((m) => (
-                        <option key={m.id} value={m.id}>{m.machine_code} ({m.name})</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* Refresh Button */}
-                  <button
-                    onClick={fetchDowntimeReports}
-                    className="btn btn-ghost"
-                    style={{ padding: '4px 8px', borderRadius: '6px', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: '600', color: '#475569' }}
-                  >
-                    <RefreshCw size={13} className={loading ? 'spin' : ''} />
-                    Refresh
-                  </button>
-                </div>
-
-                {/* Main Action Buttons */}
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                  <button
-                    onClick={() => handleExportExcel()}
-                    className="btn btn-outline"
-                    style={{ padding: '6px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '4px', backgroundColor: '#F0FDF4', color: '#166534', borderColor: '#86EFAC', cursor: 'pointer' }}
-                  >
-                    <FileSpreadsheet size={14} />
-                    Export Excel (.xlsx)
-                  </button>
-
-                  <button
-                    onClick={() => handleExportPDF()}
-                    className="btn btn-outline"
-                    style={{ padding: '6px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '4px', backgroundColor: '#FEF2F2', color: '#991B1B', borderColor: '#FECACA', cursor: 'pointer' }}
-                  >
-                    <Printer size={14} />
-                    Export PDF
-                  </button>
-                </div>
-              </div>
-            </div>
-
             {/* MAIN DOWNTIME TABLE */}
             <div style={{ backgroundColor: '#ffffff', borderRadius: '10px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', width: '100%', overflow: 'hidden' }}>
 
@@ -893,32 +807,6 @@ export default function DowntimeReportsPage() {
                       <option key={m.id} value={m.id}>{m.machine_code}</option>
                     ))}
                   </select>
-                </div>
-
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const today = getTodayLocalDate();
-                      setExportFromDate(today);
-                      setExportToDate(today);
-                      setExportShift('');
-                    }}
-                    style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#334155', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
-                  >
-                    Full Day (Today)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setExportFromDate(getMonthStartLocalDate());
-                      setExportToDate(getTodayLocalDate());
-                      setExportShift('');
-                    }}
-                    style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#334155', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
-                  >
-                    This Month
-                  </button>
                 </div>
               </div>
 

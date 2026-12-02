@@ -688,6 +688,11 @@ class StartInspectionView(APIView):
                 parent_session_id = d.get('parent_session_id'),
                 hourly_slot       = d.get('hourly_slot', 1),
             )
+        except PermissionError as e:
+            return Response(
+                {'error': str(e), 'is_first_piece_finalized': True},
+                status=status.HTTP_409_CONFLICT,
+            )
         except Exception as e:
             return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -2268,28 +2273,28 @@ def generate_downtime_xlsx(qs, date_str: str, shift_str: str) -> io.BytesIO:
     ws["A3"].font = sub_font
     ws["A3"].alignment = align_left
 
-    ws.merge_cells("D1:S3")
+    ws.merge_cells("D1:T3")
     ws["D1"] = "DOWN TIME REPORT"
     ws["D1"].font = header_font
     ws["D1"].alignment = align_center
 
-    ws.merge_cells("T1:V1")
-    ws["T1"] = f"FORMAT NO. :- {fac_code}/QF/MF-06"
-    ws["T1"].font = sub_font
-    ws["T1"].alignment = align_right
+    ws.merge_cells("U1:W1")
+    ws["U1"] = f"FORMAT NO. :- {fac_code}/QF/MF-06"
+    ws["U1"].font = sub_font
+    ws["U1"].alignment = align_right
 
-    ws.merge_cells("T2:V2")
-    ws["T2"] = "REV. No./ Date :- 00 / 30.09.2026"
-    ws["T2"].font = sub_font
-    ws["T2"].alignment = align_right
+    ws.merge_cells("U2:W2")
+    ws["U2"] = "REV. No./ Date :- 00 / 30.09.2026"
+    ws["U2"].font = sub_font
+    ws["U2"].alignment = align_right
 
-    ws.merge_cells("T3:V3")
-    ws["T3"] = f"Shift: {shift_str if shift_str and shift_str != 'All' else ''}"
-    ws["T3"].font = sub_font
-    ws["T3"].alignment = align_left
+    ws.merge_cells("U3:W3")
+    ws["U3"] = f"Shift: {shift_str if shift_str and shift_str != 'All' else ''}"
+    ws["U3"].font = sub_font
+    ws["U3"].alignment = align_left
 
     for row in range(1, 4):
-        for col in range(1, 23):
+        for col in range(1, 24):
             cell = ws.cell(row=row, column=col)
             cell.fill = cyan_fill
             cell.border = thin_border
@@ -2302,52 +2307,55 @@ def generate_downtime_xlsx(qs, date_str: str, shift_str: str) -> io.BytesIO:
     ws["B4"] = "Machine\nNo."
 
     ws.merge_cells("C4:C5")
-    ws["C4"] = "Operator Name"
+    ws["C4"] = "Shift"
 
     ws.merge_cells("D4:D5")
-    ws["D4"] = "Target"
+    ws["D4"] = "Operator Name"
 
     ws.merge_cells("E4:E5")
-    ws["E4"] = "Produced"
+    ws["E4"] = "Target"
 
     ws.merge_cells("F4:F5")
-    ws["F4"] = "Accepted\n/ Actual"
+    ws["F4"] = "Produced"
 
-    ws.merge_cells("G4:I4")
-    ws["G4"] = "Rejection Summary"
-    ws["G5"] = "CR"
-    ws["H5"] = "MR"
-    ws["I5"] = "RW"
+    ws.merge_cells("G4:G5")
+    ws["G4"] = "Accepted\n/ Actual"
 
-    ws.merge_cells("J4:R4")
-    ws["J4"] = "DOWN TIME IN MINUTES"
-    ws["J5"] = "NO LOAD"
-    ws["K5"] = "NO\nOPERATOR"
-    ws["L5"] = "U/M"
-    ws["M5"] = "SETTING"
-    ws["N5"] = "INSP.\nWAIT"
-    ws["O5"] = "TOOL\nCHANGE"
-    ws["P5"] = "P/O"
-    ws["Q5"] = "R/W"
-    ws["R5"] = "TOOL\nPROB"
+    ws.merge_cells("H4:J4")
+    ws["H4"] = "Rejection Summary"
+    ws["H5"] = "CR"
+    ws["I5"] = "MR"
+    ws["J5"] = "RW"
 
-    ws.merge_cells("S4:S5")
-    ws["S4"] = "Total Down\nTime (Min.)"
+    ws.merge_cells("K4:S4")
+    ws["K4"] = "DOWN TIME IN MINUTES"
+    ws["K5"] = "NO LOAD"
+    ws["L5"] = "NO\nOPERATOR"
+    ws["M5"] = "U/M"
+    ws["N5"] = "SETTING"
+    ws["O5"] = "INSP.\nWAIT"
+    ws["P5"] = "TOOL\nCHANGE"
+    ws["Q5"] = "P/O"
+    ws["R5"] = "R/W"
+    ws["S5"] = "TOOL\nPROB"
 
-    ws.merge_cells("T4:V5")
-    ws["T4"] = "Remarks"
+    ws.merge_cells("T4:T5")
+    ws["T4"] = "Total Down\nTime (Min.)"
+
+    ws.merge_cells("U4:W5")
+    ws["U4"] = "Remarks"
 
     for row in (4, 5):
-        for col in range(1, 23):
+        for col in range(1, 24):
             cell = ws.cell(row=row, column=col)
             cell.font = bold_cell_font
             cell.alignment = align_center
             cell.border = thin_border
-            if 7 <= col <= 9:
+            if 8 <= col <= 10:
                 cell.fill = light_blue_fill
-            elif 10 <= col <= 18:
+            elif 11 <= col <= 19:
                 cell.fill = sky_fill
-            elif col == 19:
+            elif col == 20:
                 cell.fill = soft_cyan_fill
             else:
                 cell.fill = cyan_fill
@@ -2359,35 +2367,37 @@ def generate_downtime_xlsx(qs, date_str: str, shift_str: str) -> io.BytesIO:
         op_name = prod.operator.get_full_name().strip() if prod.operator else '-'
         if not op_name and prod.operator:
             op_name = prod.operator.username
+        shift_label = f"Shift {prod.shift}" if prod.shift in ('I', 'II', 'III') else (prod.shift or '-')
 
         ws.cell(row=current_row, column=1, value=idx).alignment = align_center
         ws.cell(row=current_row, column=2, value=prod.machine.machine_code).alignment = align_center
-        ws.cell(row=current_row, column=3, value=op_name).alignment = align_left
-        ws.cell(row=current_row, column=4, value=prod.production_target).alignment = align_center
-        ws.cell(row=current_row, column=5, value=prod.jobs_completed).alignment = align_center
-        ws.cell(row=current_row, column=6, value=prod.correct_jobs).alignment = align_center
+        ws.cell(row=current_row, column=3, value=shift_label).alignment = align_center
+        ws.cell(row=current_row, column=4, value=op_name).alignment = align_left
+        ws.cell(row=current_row, column=5, value=prod.production_target).alignment = align_center
+        ws.cell(row=current_row, column=6, value=prod.jobs_completed).alignment = align_center
+        ws.cell(row=current_row, column=7, value=prod.correct_jobs).alignment = align_center
 
-        ws.cell(row=current_row, column=7, value=prod.cr_count).alignment = align_center
-        ws.cell(row=current_row, column=8, value=prod.mr_count).alignment = align_center
-        ws.cell(row=current_row, column=9, value=prod.rw_count).alignment = align_center
+        ws.cell(row=current_row, column=8, value=prod.cr_count).alignment = align_center
+        ws.cell(row=current_row, column=9, value=prod.mr_count).alignment = align_center
+        ws.cell(row=current_row, column=10, value=prod.rw_count).alignment = align_center
 
-        ws.cell(row=current_row, column=10, value=obj.no_load).alignment = align_center
-        ws.cell(row=current_row, column=11, value=obj.no_operator).alignment = align_center
-        ws.cell(row=current_row, column=12, value=obj.um).alignment = align_center
-        ws.cell(row=current_row, column=13, value=obj.setting).alignment = align_center
-        ws.cell(row=current_row, column=14, value=obj.inspection_wait).alignment = align_center
-        ws.cell(row=current_row, column=15, value=obj.tool_change).alignment = align_center
-        ws.cell(row=current_row, column=16, value=obj.power_off).alignment = align_center
-        ws.cell(row=current_row, column=17, value=obj.rework).alignment = align_center
-        ws.cell(row=current_row, column=18, value=obj.tool_problem).alignment = align_center
+        ws.cell(row=current_row, column=11, value=obj.no_load).alignment = align_center
+        ws.cell(row=current_row, column=12, value=obj.no_operator).alignment = align_center
+        ws.cell(row=current_row, column=13, value=obj.um).alignment = align_center
+        ws.cell(row=current_row, column=14, value=obj.setting).alignment = align_center
+        ws.cell(row=current_row, column=15, value=obj.inspection_wait).alignment = align_center
+        ws.cell(row=current_row, column=16, value=obj.tool_change).alignment = align_center
+        ws.cell(row=current_row, column=17, value=obj.power_off).alignment = align_center
+        ws.cell(row=current_row, column=18, value=obj.rework).alignment = align_center
+        ws.cell(row=current_row, column=19, value=obj.tool_problem).alignment = align_center
 
-        ws.cell(row=current_row, column=19, value=f"=SUM(J{current_row}:R{current_row})").alignment = align_center
-        ws.cell(row=current_row, column=19).font = bold_cell_font
+        ws.cell(row=current_row, column=20, value=f"=SUM(K{current_row}:S{current_row})").alignment = align_center
+        ws.cell(row=current_row, column=20).font = bold_cell_font
 
-        ws.merge_cells(start_row=current_row, start_column=20, end_row=current_row, end_column=22)
-        ws.cell(row=current_row, column=20, value=obj.remarks or '').alignment = align_left
+        ws.merge_cells(start_row=current_row, start_column=21, end_row=current_row, end_column=23)
+        ws.cell(row=current_row, column=21, value=obj.remarks or '').alignment = align_left
 
-        for col in range(1, 23):
+        for col in range(1, 24):
             c = ws.cell(row=current_row, column=col)
             c.border = thin_border
             if not c.font.bold:
@@ -2398,51 +2408,78 @@ def generate_downtime_xlsx(qs, date_str: str, shift_str: str) -> io.BytesIO:
     # Empty grid rows up to row 19 matching template layout
     while current_row < 20:
         ws.cell(row=current_row, column=1, value=current_row - 5).alignment = align_center
-        ws.cell(row=current_row, column=19, value=f"=SUM(J{current_row}:R{current_row})").alignment = align_center
-        ws.cell(row=current_row, column=19).font = bold_cell_font
-        ws.merge_cells(start_row=current_row, start_column=20, end_row=current_row, end_column=22)
+        ws.cell(row=current_row, column=20, value=f"=SUM(K{current_row}:S{current_row})").alignment = align_center
+        ws.cell(row=current_row, column=20).font = bold_cell_font
+        ws.merge_cells(start_row=current_row, start_column=21, end_row=current_row, end_column=23)
 
-        for col in range(1, 23):
+        for col in range(1, 24):
             c = ws.cell(row=current_row, column=col)
             c.border = thin_border
             if not c.font.bold:
                 c.font = regular_font
         current_row += 1
 
-    # 4. Total Breakdown Row (Row 20)
+    # 4. Total Breakdown & Production Totals Row (Row 20)
     total_row = current_row
-    ws.merge_cells(start_row=total_row, start_column=1, end_row=total_row, end_column=18)
-    ws.cell(row=total_row, column=1, value="Total breakdown Time(Min.)").alignment = align_right
+    ws.merge_cells(start_row=total_row, start_column=1, end_row=total_row, end_column=4)
+    ws.cell(row=total_row, column=1, value="TOTAL").alignment = align_center
     ws.cell(row=total_row, column=1).font = bold_cell_font
 
-    ws.cell(row=total_row, column=19, value=f"=SUM(S6:S{total_row-1})").alignment = align_center
-    ws.cell(row=total_row, column=19).font = bold_cell_font
-    ws.cell(row=total_row, column=19).fill = soft_cyan_fill
+    ws.cell(row=total_row, column=5, value=f"=SUM(E6:E{total_row-1})").alignment = align_center
+    ws.cell(row=total_row, column=5).font = bold_cell_font
+    ws.cell(row=total_row, column=6, value=f"=SUM(F6:F{total_row-1})").alignment = align_center
+    ws.cell(row=total_row, column=6).font = bold_cell_font
+    ws.cell(row=total_row, column=7, value=f"=SUM(G6:G{total_row-1})").alignment = align_center
+    ws.cell(row=total_row, column=7).font = bold_cell_font
 
-    ws.merge_cells(start_row=total_row, start_column=20, end_row=total_row, end_column=22)
-    for col in range(1, 23):
+    ws.merge_cells(start_row=total_row, start_column=8, end_row=total_row, end_column=19)
+    ws.cell(row=total_row, column=8, value="Total breakdown Time(Min.)").alignment = align_right
+    ws.cell(row=total_row, column=8).font = bold_cell_font
+
+    ws.cell(row=total_row, column=20, value=f"=SUM(T6:T{total_row-1})").alignment = align_center
+    ws.cell(row=total_row, column=20).font = bold_cell_font
+    ws.cell(row=total_row, column=20).fill = soft_cyan_fill
+
+    ws.merge_cells(start_row=total_row, start_column=21, end_row=total_row, end_column=23)
+    for col in range(1, 24):
         ws.cell(row=total_row, column=col).border = thin_border
 
-    # 5. Supervisor Sign Row (Row 21)
-    sig_row = total_row + 1
-    ws.merge_cells(start_row=sig_row, start_column=1, end_row=sig_row + 1, end_column=22)
+    # 4b. Efficiency Summary Row
+    eff_row = total_row + 1
+    total_target_val = sum(obj.production_report.production_target for obj in qs)
+    total_accepted_val = sum(obj.production_report.correct_jobs for obj in qs)
+    efficiency_pct = round((total_accepted_val / total_target_val) * 100, 1) if total_target_val > 0 else 0.0
+    ws.merge_cells(start_row=eff_row, start_column=1, end_row=eff_row, end_column=23)
+    ws.cell(
+        row=eff_row,
+        column=1,
+        value=f"EFFICIENCY ({date_str}): {efficiency_pct:.1f}%  (Accepted: {total_accepted_val} / Target: {total_target_val})",
+    ).alignment = align_left
+    ws.cell(row=eff_row, column=1).font = bold_cell_font
+    for col in range(1, 24):
+        ws.cell(row=eff_row, column=col).fill = PatternFill(start_color="ECFDF5", end_color="ECFDF5", fill_type="solid")
+        ws.cell(row=eff_row, column=col).border = thin_border
+
+    # 5. Supervisor Sign Row
+    sig_row = eff_row + 1
+    ws.merge_cells(start_row=sig_row, start_column=1, end_row=sig_row + 1, end_column=23)
     ws.cell(row=sig_row, column=1, value="Supervisor Sign").alignment = Alignment(horizontal="left", vertical="top")
     ws.cell(row=sig_row, column=1).font = Font(name="Arial", size=11, bold=True)
     for r in range(sig_row, sig_row + 2):
-        for c in range(1, 23):
+        for c in range(1, 24):
             ws.cell(row=r, column=c).border = thin_border
 
-    # 6. Footer Note (Row 23)
+    # 6. Footer Note
     note_row = sig_row + 2
-    ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=18)
+    ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=19)
     ws.cell(row=note_row, column=1, value="Note: Actual Time to be Recorded in time (minutes)").alignment = align_left
     ws.cell(row=note_row, column=1).font = note_font
 
-    ws.merge_cells(start_row=note_row, start_column=19, end_row=note_row, end_column=22)
-    ws.cell(row=note_row, column=19, value="Checked By").alignment = align_right
-    ws.cell(row=note_row, column=19).font = bold_cell_font
+    ws.merge_cells(start_row=note_row, start_column=20, end_row=note_row, end_column=23)
+    ws.cell(row=note_row, column=20, value="Checked By").alignment = align_right
+    ws.cell(row=note_row, column=20).font = bold_cell_font
 
-    for col in range(1, 23):
+    for col in range(1, 24):
         ws.cell(row=note_row, column=col).border = thin_border
 
     # L8 FIX: Auto-adjust column widths dynamically based on actual cell content.

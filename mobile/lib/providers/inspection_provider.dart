@@ -168,6 +168,13 @@ class InspectionProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  void setShift(String newShift) {
+    final trimmed = newShift.trim();
+    if (trimmed.isEmpty || shift == trimmed) return;
+    shift = trimmed;
+    notifyListeners();
+  }
+
   Future<void> resetSessionState() async {
     _sessions.clear();
     _activeOperationKey = null;
@@ -631,7 +638,25 @@ class InspectionProvider with ChangeNotifier {
     isLoading = false;
     if (result != null &&
         (result.containsKey('session_id') || result.containsKey('id'))) {
+      final statusStr = (result['status'] ?? '').toString().toLowerCase();
+      final isFinalized =
+          result['is_first_piece_finalized'] == true ||
+          statusStr == 'finalized_passed' ||
+          statusStr == 'finalized_failed' ||
+          statusStr == 'completed' ||
+          statusStr == 'approved';
+      if (inspectionType == 'first_piece' && isFinalized) {
+        errorMessage =
+            '1st Piece #$trial is already finalized and locked for Shift $effectiveShift.';
+        notifyListeners();
+        return false;
+      }
+
       final newSessionId = result['session_id'] ?? result['id'];
+      final serverShift = result['shift']?.toString().trim();
+      if (serverShift != null && serverShift.isNotEmpty) {
+        this.shift = serverShift;
+      }
 
       // If the session ID is different, we are starting a completely new session.
       // Clear out any old measurements that were stored locally.
@@ -649,7 +674,8 @@ class InspectionProvider with ChangeNotifier {
       notifyListeners();
       return true;
     } else {
-      errorMessage = 'Failed to start inspection session';
+      errorMessage =
+          result?['error']?.toString() ?? 'Failed to start inspection session';
       notifyListeners();
       return false;
     }
