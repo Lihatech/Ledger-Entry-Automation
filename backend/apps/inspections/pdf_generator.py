@@ -698,6 +698,7 @@ def generate_downtime_pdf(qs, date_str: str, shift_str: str) -> str:
         [
             Paragraph("<b>Sr. No.</b>", bold_cell),
             Paragraph("<b>Machine No.</b>", bold_cell),
+            Paragraph("<b>Shift</b>", bold_cell),
             Paragraph("<b>Operator Name</b>", bold_cell),
             Paragraph("<b>Target</b>", bold_cell),
             Paragraph("<b>Produced</b>", bold_cell),
@@ -708,7 +709,7 @@ def generate_downtime_pdf(qs, date_str: str, shift_str: str) -> str:
             Paragraph("<b>Remarks</b>", bold_cell)
         ],
         [
-            "", "", "", "", "", "",
+            "", "", "", "", "", "", "",
             Paragraph("<b>CR</b>", bold_cell), Paragraph("<b>MR</b>", bold_cell), Paragraph("<b>RW</b>", bold_cell),
             Paragraph("<b>NO LOAD</b>", bold_cell), Paragraph("<b>NO OPERATOR</b>", bold_cell), Paragraph("<b>U/M</b>", bold_cell),
             Paragraph("<b>SETTING</b>", bold_cell), Paragraph("<b>INSP. WAIT</b>", bold_cell), Paragraph("<b>TOOL CHANGE</b>", bold_cell),
@@ -718,6 +719,7 @@ def generate_downtime_pdf(qs, date_str: str, shift_str: str) -> str:
     ]
 
     total_downtime_sum = 0
+    total_target_sum = 0
     total_produced_sum = 0
     total_accepted_sum = 0
 
@@ -727,13 +729,16 @@ def generate_downtime_pdf(qs, date_str: str, shift_str: str) -> str:
         if not op_name and prod.operator:
             op_name = prod.operator.username
 
+        shift_label = f"Shift {prod.shift}" if prod.shift in ('I', 'II', 'III') else (prod.shift or '-')
         total_downtime_sum += obj.total_downtime
+        total_target_sum += prod.production_target
         total_produced_sum += prod.jobs_completed
         total_accepted_sum += prod.correct_jobs
 
         table_data.append([
             Paragraph(str(idx), cell_style),
             Paragraph(prod.machine.machine_code, bold_cell),
+            Paragraph(shift_label, cell_style),
             Paragraph(op_name, cell_style),
             Paragraph(str(prod.production_target), cell_style),
             Paragraph(str(prod.jobs_completed), cell_style),
@@ -758,6 +763,7 @@ def generate_downtime_pdf(qs, date_str: str, shift_str: str) -> str:
     if len(qs) > 0:
         table_data.append([
             Paragraph("<b>TOTAL</b>", bold_cell), "", "", "",
+            Paragraph(f"<b>{total_target_sum}</b>", bold_cell),
             Paragraph(f"<b>{total_produced_sum}</b>", bold_cell),
             Paragraph(f"<b>{total_accepted_sum}</b>", bold_cell),
             "", "", "", "", "", "", "", "", "", "", "", "",
@@ -765,7 +771,7 @@ def generate_downtime_pdf(qs, date_str: str, shift_str: str) -> str:
             ""
         ])
 
-    col_widths = [25, 50, 65, 35, 40, 50, 25, 25, 25, 35, 45, 30, 40, 40, 45, 30, 30, 35, 55, 75]
+    col_widths = [25, 50, 34, 62, 34, 38, 48, 24, 24, 24, 34, 44, 29, 38, 38, 44, 29, 29, 34, 52, 76]
     main_table = Table(table_data, colWidths=col_widths, repeatRows=2)
 
     ts = [
@@ -778,10 +784,11 @@ def generate_downtime_pdf(qs, date_str: str, shift_str: str) -> str:
         ('SPAN', (3, 0), (3, 1)),
         ('SPAN', (4, 0), (4, 1)),
         ('SPAN', (5, 0), (5, 1)),
-        ('SPAN', (6, 0), (8, 0)),   # Rejection Summary span
-        ('SPAN', (9, 0), (17, 0)),  # DOWN TIME IN MINUTES span
-        ('SPAN', (18, 0), (18, 1)), # Total Down Time span
-        ('SPAN', (19, 0), (19, 1)), # Remarks span
+        ('SPAN', (6, 0), (6, 1)),
+        ('SPAN', (7, 0), (9, 0)),   # Rejection Summary span
+        ('SPAN', (10, 0), (18, 0)), # DOWN TIME IN MINUTES span
+        ('SPAN', (19, 0), (19, 1)), # Total Down Time span
+        ('SPAN', (20, 0), (20, 1)), # Remarks span
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
         ('PADDING', (0, 0), (-1, -1), 3),
     ]
@@ -795,6 +802,28 @@ def generate_downtime_pdf(qs, date_str: str, shift_str: str) -> str:
 
     main_table.setStyle(TableStyle(ts))
     elements.append(main_table)
+
+    if len(qs) > 0:
+        efficiency_pct = round((total_accepted_sum / total_target_sum) * 100, 1) if total_target_sum > 0 else 0.0
+        elements.append(Spacer(1, 8))
+        eff_table = Table(
+            [[
+                Paragraph(
+                    f"<b>EFFICIENCY ({date_str}): {efficiency_pct:.1f}%</b> &nbsp;&nbsp;|&nbsp;&nbsp; "
+                    f"Accepted: {total_accepted_sum} / Target: {total_target_sum} &nbsp;&nbsp;|&nbsp;&nbsp; "
+                    f"Produced: {total_produced_sum} &nbsp;&nbsp;|&nbsp;&nbsp; "
+                    f"Total Down Time: {total_downtime_sum} Min.",
+                    ParagraphStyle('EffSummary', fontName='Helvetica-Bold', fontSize=9, alignment=0),
+                )
+            ]],
+            colWidths=[810],
+        )
+        eff_table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#ECFDF5')),
+            ('BOX', (0, 0), (-1, -1), 1, colors.black),
+            ('PADDING', (0, 0), (-1, -1), 6),
+        ]))
+        elements.append(eff_table)
 
     doc.build(elements)
     return f"media/pdf_reports/{file_name}"
