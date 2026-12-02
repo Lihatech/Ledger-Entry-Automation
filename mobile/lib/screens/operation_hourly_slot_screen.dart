@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/inspection_provider.dart';
 import '../services/api_service.dart';
+import 'daily_production_report_screen.dart';
 import 'inspection_voice_screen.dart';
 import 'operation_select_screen.dart';
 
@@ -381,6 +382,69 @@ class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen> {
                 ),
               );
             }),
+            const SizedBox(height: 12),
+            Builder(
+              builder: (context) {
+                final bool allSlotsCompleted =
+                    widget.totalSlots > 0 &&
+                    _completedSlots.length >= widget.totalSlots;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ElevatedButton.icon(
+                      onPressed: allSlotsCompleted
+                          ? () {
+                              provider.selectedTemplate = widget.template;
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      const DailyProductionReportScreen(),
+                                ),
+                              );
+                            }
+                          : null,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF059669),
+                        foregroundColor: Colors.white,
+                        disabledBackgroundColor: const Color(0xFFE2E8F0),
+                        disabledForegroundColor: const Color(0xFF64748B),
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        elevation: allSlotsCompleted ? 1 : 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      icon: Icon(
+                        allSlotsCompleted
+                            ? Icons.assignment_turned_in_rounded
+                            : Icons.lock_outline_rounded,
+                        size: 20,
+                      ),
+                      label: const Text(
+                        'Fill Daily Production Report',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    if (!allSlotsCompleted) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Complete all ${widget.totalSlots} hourly slots to unlock Daily Production Report (${_completedSlots.length}/${widget.totalSlots} done).',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Color(0xFF64748B),
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 16),
           ],
         ),
       ),
