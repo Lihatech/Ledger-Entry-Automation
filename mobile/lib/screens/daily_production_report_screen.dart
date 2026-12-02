@@ -42,6 +42,10 @@ class _DailyProductionReportScreenState
   Map<String, dynamic>? _selectedTemplate;
   String? _selectedCompany;
   List<dynamic> _allMachines = [];
+  List<dynamic> _stationParts = [];
+  List<dynamic> _stationTemplates = [];
+  bool _isLoadingParts = false;
+  bool _isLoadingTemplates = false;
 
   double _currentCycleTime = 10.0;
   int _currentAvailableTime = 420;
@@ -110,6 +114,7 @@ class _DailyProductionReportScreenState
       if (_selectedMachine != null && _selectedMachine!['id'] != null) {
         final mId = _selectedMachine!['id'] as int;
         final parts = await ApiService.getPartsByMachine(mId);
+        _stationParts = parts;
 
         Map<String, dynamic>? activePart = provider.selectedPart;
         _selectedPart = activePart != null &&
@@ -121,6 +126,7 @@ class _DailyProductionReportScreenState
         if (_selectedPart != null && _selectedPart!['part_number'] != null) {
           final pNum = _selectedPart!['part_number'].toString();
           final templates = await ApiService.getTemplatesByPart(pNum);
+          _stationTemplates = templates;
 
           Map<String, dynamic>? activeTemplate = provider.selectedTemplate;
           final matchingTemplates = activeTemplate == null
@@ -151,6 +157,59 @@ class _DailyProductionReportScreenState
         setState(() => _isLoadingContext = false);
       }
     }
+  }
+
+  Future<void> _onStationMachineChanged(int? machineId) async {
+    if (machineId == null) return;
+    final selected = _allMachines.firstWhere(
+      (machine) => machine['id'] == machineId,
+    );
+    setState(() {
+      _selectedMachine = selected;
+      _selectedPart = null;
+      _selectedTemplate = null;
+      _stationParts = [];
+      _stationTemplates = [];
+      _isLoadingParts = true;
+    });
+    final parts = await ApiService.getPartsByMachine(machineId);
+    if (!mounted) return;
+    setState(() {
+      _stationParts = parts;
+      _isLoadingParts = false;
+    });
+    _calculateTarget();
+  }
+
+  Future<void> _onStationPartChanged(int? partId) async {
+    if (partId == null) return;
+    final selected = _stationParts.firstWhere((part) => part['id'] == partId);
+    setState(() {
+      _selectedPart = selected;
+      _selectedTemplate = null;
+      _stationTemplates = [];
+      _isLoadingTemplates = true;
+    });
+    final templates = await ApiService.getTemplatesByPart(
+      selected['part_number'].toString(),
+    );
+    if (!mounted) return;
+    setState(() {
+      _stationTemplates = templates;
+      _isLoadingTemplates = false;
+    });
+    _calculateTarget();
+  }
+
+  void _onStationTemplateChanged(int? templateId) {
+    if (templateId == null) return;
+    final selected = _stationTemplates.firstWhere(
+      (template) => template['id'] == templateId,
+    );
+    setState(() {
+      _selectedTemplate = selected;
+    });
+    _calculateTarget();
   }
 
   String _effectiveDateStr() {
@@ -251,764 +310,6 @@ class _DailyProductionReportScreenState
     if (mounted) {
       setState(() {});
     }
-  }
-
-  /// 3. Change Station Modal with Cascading Dropdowns
-  Future<void> _showChangeStationModal() async {
-    Map<String, dynamic>? tempMachine = _selectedMachine;
-    Map<String, dynamic>? tempPart = _selectedPart;
-    Map<String, dynamic>? tempTemplate = _selectedTemplate;
-    String? tempCompany = _selectedCompany;
-
-    List<dynamic> modalParts = [];
-    List<dynamic> modalTemplates = [];
-    List<dynamic> modalReceipts;
-    try {
-      modalReceipts = await ApiService.getInventoryReceipts();
-    } on InventoryReceiptFetchException catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.message)));
-      }
-      return;
-    }
-    // Company is inventory-specific and is not stored in the hourly session.
-    // Recover it from the matching receipt when possible so the operator's
-    // hourly machine/part/operation context stays prefilled in the editor.
-    if (tempCompany == null && tempMachine != null && tempPart != null) {
-      final partName =
-          (tempPart?['part_name'] ?? '').toString().trim().toLowerCase();
-      for (final receipt in modalReceipts) {
-        final steps = receipt['machine_sequence_steps'];
-        final machineMatches = steps is! List ||
-            steps.isEmpty ||
-            steps.any(
-              (step) =>
-                  step is Map &&
-                  '${step['machine_id']}' == '${tempMachine!['id']}',
-            );
-        final receiptPart =
-            (receipt['part_name'] ?? '').toString().trim().toLowerCase();
-        final receiptCompany =
-            (receipt['company_name'] ?? '').toString().trim();
-        if (machineMatches &&
-            receiptCompany.isNotEmpty &&
-            receiptPart == partName) {
-          tempCompany = receiptCompany;
-          break;
-        }
-      }
-    }
-    // If no matching receipt exists, start dependent fields clean so every
-    // value in the editor is valid for the company the operator selects.
-    if (tempCompany == null) {
-      tempPart = null;
-      tempTemplate = null;
-    }
-    bool isFetchingParts = false;
-    bool isFetchingTemplates = false;
-
-    // Pre-load parts for current machine
-    if (tempMachine != null && tempMachine['id'] != null) {
-      isFetchingParts = true;
-      modalParts = await ApiService.getPartsByMachine(tempMachine['id'] as int);
-      isFetchingParts = false;
-    }
-
-    // Pre-load templates for current part
-    if (tempPart != null && tempPart['part_number'] != null) {
-      isFetchingTemplates = true;
-      modalTemplates = await ApiService.getTemplatesByPart(
-        tempPart['part_number'].toString(),
-      );
-      isFetchingTemplates = false;
-    }
-
-    if (!mounted) return;
-
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      isDismissible: true,
-      enableDrag: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) {
-          final eligibleReceipts = tempMachine == null
-              ? <dynamic>[]
-              : modalReceipts.where((receipt) {
-                  final remaining =
-                      ((receipt['received_quantity'] as num?)?.toInt() ?? 0) -
-                      ((receipt['dispatched_quantity'] as num?)?.toInt() ?? 0);
-                  if (remaining <= 0) return false;
-                  final steps = receipt['machine_sequence_steps'];
-                  if (steps is! List || steps.isEmpty) return true;
-                  return steps.any(
-                    (step) =>
-                        step is Map &&
-                        '${step['machine_id']}' == '${tempMachine!['id']}',
-                  );
-                }).toList();
-          final companies =
-              eligibleReceipts
-                  .map(
-                    (receipt) =>
-                        (receipt['company_name'] ?? '').toString().trim(),
-                  )
-                  .where((company) => company.isNotEmpty)
-                  .toSet()
-                  .toList()
-                ..sort();
-          final activeCompany = companies.contains(tempCompany)
-              ? tempCompany
-              : null;
-          final companyParts = activeCompany == null
-              ? <dynamic>[]
-              : modalParts.where((part) {
-                  final partName = (part['part_name'] ?? '')
-                      .toString()
-                      .trim()
-                      .toLowerCase();
-                  return eligibleReceipts.any(
-                    (receipt) =>
-                        (receipt['company_name'] ?? '').toString().trim() ==
-                            activeCompany &&
-                        (receipt['part_name'] ?? '')
-                                .toString()
-                                .trim()
-                                .toLowerCase() ==
-                            partName,
-                  );
-                }).toList();
-          final modalShiftHours =
-              (tempMachine?['shift_duration_hours'] as num?)?.toInt() ?? 8;
-          final modalBreakMins =
-              (tempMachine?['total_break_mins'] as num?)?.toInt() ?? 60;
-          final modalAvailableTime =
-              (modalShiftHours * 60) - modalBreakMins;
-          double modalCycleTime =
-              (tempTemplate?['cycle_time_mins'] as num?)?.toDouble() ?? 10.0;
-          if (modalCycleTime <= 0) modalCycleTime = 10.0;
-          final modalTarget = (modalAvailableTime / modalCycleTime).toInt();
-
-          return Container(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.92,
-            ),
-            padding: EdgeInsets.only(
-              top: 20,
-              left: 20,
-              right: 20,
-              bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-            ),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Container(
-                    width: 44,
-                    height: 5,
-                    margin: const EdgeInsets.only(bottom: 18),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFCBD5E1),
-                      borderRadius: BorderRadius.circular(99),
-                    ),
-                  ),
-                  // Header
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEFF6FF),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: const Icon(
-                          Icons.precision_manufacturing_rounded,
-                          color: Color(0xFF2563EB),
-                          size: 26,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Set up production run',
-                              style: TextStyle(
-                                color: Color(0xFF0F172A),
-                                fontSize: 19,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            SizedBox(height: 4),
-                            Text(
-                              'Complete these 4 selections to open the report.',
-                              style: TextStyle(
-                                color: Color(0xFF64748B),
-                                fontSize: 13,
-                                height: 1.35,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Close setup',
-                        icon: const Icon(
-                          Icons.close_rounded,
-                          color: Color(0xFF64748B),
-                        ),
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: const Row(
-                      children: [
-                        Icon(
-                          Icons.route_rounded,
-                          color: Color(0xFF2563EB),
-                          size: 20,
-                        ),
-                        SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Machine  →  Company  →  Part  →  Operation',
-                            style: TextStyle(
-                              color: Color(0xFF334155),
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-
-                  // 1. Machine Dropdown
-                  const Text(
-                    '1. Machine',
-                    style: TextStyle(
-                      color: Color(0xFF334155),
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  DropdownButtonFormField<int>(
-                    key: ValueKey('machine_${tempMachine?['id']}'),
-                    initialValue: tempMachine?['id'] as int?,
-                    dropdownColor: Colors.white,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: Color(0xFF0F172A),
-                    ),
-                    icon: const Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      color: Color(0xFF2563EB),
-                    ),
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 12,
-                      ),
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(
-                          color: Color(0xFF2563EB),
-                          width: 2,
-                        ),
-                      ),
-                    ),
-                    items: _allMachines.map<DropdownMenuItem<int>>((m) {
-                      final code = m['machine_code'] ?? 'Machine';
-                      final name = m['name'] ?? '';
-                      return DropdownMenuItem<int>(
-                        value: m['id'] as int,
-                        child: Text(
-                          '$code — $name',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: Color(0xFF0F172A),
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                    onChanged: (newMachineId) async {
-                      if (newMachineId == null) return;
-                      final selected = _allMachines.firstWhere(
-                        (m) => m['id'] == newMachineId,
-                      );
-                      setModalState(() {
-                        tempMachine = selected;
-                        tempCompany = null;
-                        tempPart = null;
-                        tempTemplate = null;
-                        isFetchingParts = true;
-                        modalParts = [];
-                        modalTemplates = [];
-                      });
-
-                      final fetchedParts = await ApiService.getPartsByMachine(
-                        newMachineId,
-                      );
-                      setModalState(() {
-                        modalParts = fetchedParts;
-                        isFetchingParts = false;
-                      });
-                    },
-                  ),
-
-                  const SizedBox(height: 14),
-
-                  // 2. Company Dropdown — sourced only from active inventory.
-                  const Text(
-                    '2. Company',
-                    style: TextStyle(
-                      color: Color(0xFF334155),
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey('company_$tempCompany'),
-                    initialValue: activeCompany,
-                    dropdownColor: Colors.white,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: Color(0xFF0F172A),
-                    ),
-                    icon: const Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      color: Color(0xFF2563EB),
-                    ),
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 12,
-                      ),
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
-                      ),
-                    ),
-                    hint: Text(
-                      tempMachine == null
-                          ? 'Select machine first'
-                          : companies.isEmpty
-                          ? 'No inventory available for this machine'
-                          : 'Select company',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: Color(0xFF94A3B8),
-                      ),
-                    ),
-                    items: companies.map<DropdownMenuItem<String>>((company) {
-                      return DropdownMenuItem<String>(
-                        value: company,
-                        child: Text(
-                          company,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: Color(0xFF0F172A),
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                    onChanged: tempMachine == null
-                        ? null
-                        : (company) {
-                            if (company == null) return;
-                            setModalState(() {
-                              tempCompany = company;
-                              tempPart = null;
-                              tempTemplate = null;
-                              modalTemplates = [];
-                            });
-                        },
-                  ),
-
-                  const SizedBox(height: 14),
-
-                  // 3. Part Dropdown (Filtered by Company and Machine)
-                  const Text(
-                    '3. Part',
-                    style: TextStyle(
-                      color: Color(0xFF334155),
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  if (isFetchingParts)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Center(
-                        child: SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      ),
-                    )
-                  else
-                    DropdownButtonFormField<int>(
-                      key: ValueKey('part_${tempPart?['id']}'),
-                      initialValue: tempPart?['id'] as int?,
-                      dropdownColor: Colors.white,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: Color(0xFF0F172A),
-                      ),
-                      icon: const Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        color: Color(0xFF2563EB),
-                      ),
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 12,
-                        ),
-                        filled: true,
-                        fillColor: Colors.white,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(
-                            color: Color(0xFFCBD5E1),
-                          ),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(
-                            color: Color(0xFFCBD5E1),
-                          ),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(
-                            color: Color(0xFF2563EB),
-                            width: 2,
-                          ),
-                        ),
-                      ),
-                      hint: Text(
-                        tempCompany == null
-                            ? 'Select company first'
-                            : companyParts.isEmpty
-                            ? 'No inventory part available'
-                            : 'Select part',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: Color(0xFF94A3B8),
-                        ),
-                      ),
-                      items: companyParts.map<DropdownMenuItem<int>>((p) {
-                        final pName = p['part_name'] ?? 'Part';
-                        final pNum = p['part_number'] ?? '';
-                        return DropdownMenuItem<int>(
-                          value: p['id'] as int,
-                          child: Text(
-                            '$pName ($pNum)',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: Color(0xFF0F172A),
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: tempCompany == null
-                          ? null
-                          : (newPartId) async {
-                              if (newPartId == null) return;
-                              final selected = companyParts.firstWhere(
-                                (p) => p['id'] == newPartId,
-                              );
-                              setModalState(() {
-                                tempPart = selected;
-                                tempTemplate = null;
-                                isFetchingTemplates = true;
-                                modalTemplates = [];
-                              });
-
-                              final fetchedTemplates =
-                                  await ApiService.getTemplatesByPart(
-                                    selected['part_number'].toString(),
-                                  );
-                              setModalState(() {
-                                modalTemplates = fetchedTemplates;
-                                isFetchingTemplates = false;
-                                if (fetchedTemplates.isNotEmpty) {
-                                  tempTemplate = fetchedTemplates.first;
-                                }
-                              });
-                            },
-                    ),
-
-                  const SizedBox(height: 14),
-
-                  // 4. Operation Dropdown (Filtered by Part)
-                  const Text(
-                    '4. Operation',
-                    style: TextStyle(
-                      color: Color(0xFF334155),
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  if (isFetchingTemplates)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Center(
-                        child: SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      ),
-                    )
-                  else
-                    DropdownButtonFormField<int>(
-                      key: ValueKey('template_${tempTemplate?['id']}'),
-                      initialValue: tempTemplate?['id'] as int?,
-                      dropdownColor: Colors.white,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: Color(0xFF0F172A),
-                      ),
-                      icon: const Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        color: Color(0xFF2563EB),
-                      ),
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 12,
-                        ),
-                        filled: true,
-                        fillColor: Colors.white,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(
-                            color: Color(0xFFCBD5E1),
-                          ),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(
-                            color: Color(0xFFCBD5E1),
-                          ),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(
-                            color: Color(0xFF2563EB),
-                            width: 2,
-                          ),
-                        ),
-                      ),
-                      hint: Text(
-                        modalTemplates.isEmpty
-                            ? 'No operations configured'
-                            : 'Select Operation',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: Color(0xFF94A3B8),
-                        ),
-                      ),
-                      items: modalTemplates.map<DropdownMenuItem<int>>((t) {
-                        final opName =
-                            (t['name'] != null &&
-                                t['name'].toString().trim().isNotEmpty)
-                            ? t['name'].toString()
-                            : (t['part_operation_name'] ??
-                                  'Operation ${t['version'] ?? ''}');
-                        final ct =
-                            (t['cycle_time_mins'] as num?)?.toDouble() ?? 10.0;
-                        final ctDisplay = ct % 1 == 0
-                            ? '${ct.toInt()} min'
-                            : '${ct.toStringAsFixed(1)} min';
-                        return DropdownMenuItem<int>(
-                          value: t['id'] as int,
-                          child: Text(
-                            '$opName ($ctDisplay)',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: Color(0xFF0F172A),
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: tempPart == null
-                          ? null
-                          : (newTemplateId) {
-                              if (newTemplateId == null) return;
-                              final selected = modalTemplates.firstWhere(
-                                (t) => t['id'] == newTemplateId,
-                              );
-                              setModalState(() {
-                                tempTemplate = selected;
-                              });
-                            },
-                    ),
-
-                  const SizedBox(height: 16),
-
-                  // Dynamic Target Preview Box
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Shift Production Target',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: Color(0xFF475569),
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '$modalAvailableTime min shift / ${modalCycleTime % 1 == 0 ? modalCycleTime.toInt() : modalCycleTime.toStringAsFixed(1)} min cycle',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: Color(0xFF64748B),
-                              ),
-                            ),
-                          ],
-                        ),
-                        Text(
-                          '$modalTarget pcs',
-                          style: const TextStyle(
-                            color: Color(0xFF0F172A),
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 20),
-
-                  // Apply Button
-                  ElevatedButton(
-                    onPressed:
-                        (tempMachine != null &&
-                            activeCompany != null &&
-                            tempPart != null &&
-                            tempTemplate != null)
-                        ? () {
-                            setState(() {
-                              _selectedMachine = tempMachine;
-                              _selectedPart = tempPart;
-                              _selectedTemplate = tempTemplate;
-                              _selectedCompany = activeCompany;
-                              _stationConfirmed = false;
-
-                              final provider = Provider.of<InspectionProvider>(
-                                context,
-                                listen: false,
-                              );
-                              provider.selectedMachine = tempMachine;
-                              provider.selectedPart = tempPart;
-                              provider.selectedTemplate = tempTemplate;
-                            });
-                            _calculateTarget();
-                            Navigator.pop(ctx);
-                            _checkExistingReport();
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'Station updated: ${_selectedMachine?['machine_code']} | ${_selectedPart?['part_name']}',
-                                ),
-                                backgroundColor: const Color(0xFF059669),
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            );
-                          }
-                        : null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF2563EB),
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size.fromHeight(52),
-                      padding: const EdgeInsets.symmetric(vertical: 15),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    child: const Text(
-                      'Continue to production report',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
   }
 
   void _validateInputs() {
@@ -1195,150 +496,174 @@ class _DailyProductionReportScreenState
   }
 
   Widget _buildStationSetupGate() {
-    final machine = _selectedMachine?['machine_code']?.toString() ?? 'Not selected';
-    final part = _selectedPart?['part_name']?.toString() ?? 'Not selected';
-    final operation = _effectiveOperation();
     final hasStation =
         _selectedMachine != null &&
         _selectedPart != null &&
         _selectedTemplate != null;
 
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Container(
-          width: double.infinity,
-          constraints: const BoxConstraints(maxWidth: 460),
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x0F0F172A),
-                blurRadius: 24,
-                offset: Offset(0, 8),
-              ),
-            ],
+    final fieldBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+    );
+    final fieldDecoration = InputDecoration(
+      filled: true,
+      fillColor: Colors.white,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      border: fieldBorder,
+      enabledBorder: fieldBorder,
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFF2563EB), width: 2),
+      ),
+    );
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Production station',
+            style: TextStyle(
+              color: Color(0xFF0F172A),
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+            ),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Confirm production station',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Color(0xFF0F172A),
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
+          const SizedBox(height: 6),
+          const Text(
+            'Values are prefilled from the hourly report. Edit them here if needed, then proceed.',
+            style: TextStyle(color: Color(0xFF64748B), fontSize: 14, height: 1.4),
+          ),
+          const SizedBox(height: 20),
+          _stationFieldLabel('Machine'),
+          DropdownButtonFormField<int>(
+            key: ValueKey('edit_machine_${_selectedMachine?['id']}'),
+            initialValue: _selectedMachine?['id'] as int?,
+            isExpanded: true,
+            decoration: fieldDecoration,
+            hint: const Text('Select machine'),
+            items: _allMachines.map<DropdownMenuItem<int>>((machine) {
+              return DropdownMenuItem<int>(
+                value: machine['id'] as int,
+                child: Text(
+                  '${machine['machine_code'] ?? 'Machine'} — ${machine['name'] ?? ''}',
+                  overflow: TextOverflow.ellipsis,
                 ),
+              );
+            }).toList(),
+            onChanged: _onStationMachineChanged,
+          ),
+          const SizedBox(height: 16),
+          _stationFieldLabel('Part'),
+          if (_isLoadingParts)
+            const LinearProgressIndicator(minHeight: 3)
+          else
+            DropdownButtonFormField<int>(
+              key: ValueKey('edit_part_${_selectedPart?['id']}'),
+              initialValue: _selectedPart?['id'] as int?,
+              isExpanded: true,
+              decoration: fieldDecoration,
+              hint: Text(
+                _selectedMachine == null ? 'Select machine first' : 'Select part',
               ),
-              const SizedBox(height: 8),
-              const Text(
-                'These values come from the completed hourly report. Review them, change the station if needed, then proceed.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Color(0xFF64748B),
-                  fontSize: 14,
-                  height: 1.45,
-                ),
+              items: _stationParts.map<DropdownMenuItem<int>>((part) {
+                return DropdownMenuItem<int>(
+                  value: part['id'] as int,
+                  child: Text(
+                    '${part['part_name'] ?? 'Part'} (${part['part_number'] ?? ''})',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                );
+              }).toList(),
+              onChanged: _selectedMachine == null ? null : _onStationPartChanged,
+            ),
+          const SizedBox(height: 16),
+          _stationFieldLabel('Operation'),
+          if (_isLoadingTemplates)
+            const LinearProgressIndicator(minHeight: 3)
+          else
+            DropdownButtonFormField<int>(
+              key: ValueKey('edit_template_${_selectedTemplate?['id']}'),
+              initialValue: _selectedTemplate?['id'] as int?,
+              isExpanded: true,
+              decoration: fieldDecoration,
+              hint: Text(
+                _selectedPart == null ? 'Select part first' : 'Select operation',
               ),
-              const SizedBox(height: 20),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Column(
-                  children: [
-                    _stationReviewRow(Icons.precision_manufacturing_rounded, 'Machine', machine),
-                    const Divider(height: 18),
-                    _stationReviewRow(Icons.category_rounded, 'Part', part),
-                    const Divider(height: 18),
-                    _stationReviewRow(Icons.settings_rounded, 'Operation', operation),
-                    const Divider(height: 18),
-                    _stationReviewRow(
-                      Icons.timer_outlined,
-                      'Cycle time',
-                      '${_currentCycleTime % 1 == 0 ? _currentCycleTime.toInt() : _currentCycleTime.toStringAsFixed(1)} min',
+              items: _stationTemplates.map<DropdownMenuItem<int>>((template) {
+                final name = template['name']?.toString().trim().isNotEmpty == true
+                    ? template['name'].toString()
+                    : (template['part_operation_name'] ?? 'Operation').toString();
+                final cycle = (template['cycle_time_mins'] as num?)?.toDouble() ?? 10;
+                return DropdownMenuItem<int>(
+                  value: template['id'] as int,
+                  child: Text(
+                    '$name (${cycle % 1 == 0 ? cycle.toInt() : cycle.toStringAsFixed(1)} min)',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                );
+              }).toList(),
+              onChanged: _selectedPart == null ? null : _onStationTemplateChanged,
+            ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFBFDBFE)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.timer_outlined, color: Color(0xFF2563EB), size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Cycle time: ${_currentCycleTime % 1 == 0 ? _currentCycleTime.toInt() : _currentCycleTime.toStringAsFixed(1)} min  •  Target: ${_targetController.text}',
+                    style: const TextStyle(
+                      color: Color(0xFF1E3A8A),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 18),
-              OutlinedButton.icon(
-                onPressed: _showChangeStationModal,
-                icon: const Icon(Icons.tune_rounded, size: 20),
-                label: const Text(
-                  'Change station',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                ),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(50),
-                  foregroundColor: const Color(0xFF2563EB),
-                  side: const BorderSide(color: Color(0xFF93C5FD)),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              ElevatedButton.icon(
-                onPressed: hasStation ? _proceedWithStation : null,
-                icon: const Icon(Icons.arrow_forward_rounded, size: 20),
-                label: const Text(
-                  'Proceed to production report',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                ),
-                style: ElevatedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(52),
-                  backgroundColor: const Color(0xFF2563EB),
-                  foregroundColor: Colors.white,
-                  disabledBackgroundColor: const Color(0xFFE2E8F0),
-                  disabledForegroundColor: const Color(0xFF64748B),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+          const SizedBox(height: 22),
+          ElevatedButton.icon(
+            onPressed: hasStation ? _proceedWithStation : null,
+            icon: const Icon(Icons.arrow_forward_rounded, size: 20),
+            label: const Text(
+              'Proceed to fill report',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+            ),
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size.fromHeight(54),
+              backgroundColor: const Color(0xFF2563EB),
+              foregroundColor: Colors.white,
+              disabledBackgroundColor: const Color(0xFFE2E8F0),
+              disabledForegroundColor: const Color(0xFF64748B),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _stationReviewRow(IconData icon, String label, String value) {
-    return Row(
-      children: [
-        Icon(icon, color: const Color(0xFF2563EB), size: 20),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            label,
-            style: const TextStyle(
-              color: Color(0xFF64748B),
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+  Widget _stationFieldLabel(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 7),
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: Color(0xFF334155),
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
         ),
-        Flexible(
-          child: Text(
-            value,
-            textAlign: TextAlign.right,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Color(0xFF0F172A),
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 
@@ -1433,55 +758,17 @@ class _DailyProductionReportScreenState
                         ),
                         child: Column(
                           children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                const Text(
-                                  'STATION DETAILS',
-                                  style: TextStyle(
-                                    color: Color(0xFF64748B),
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    letterSpacing: 0.5,
-                                  ),
+                            const Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                'STATION DETAILS',
+                                style: TextStyle(
+                                  color: Color(0xFF64748B),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 0.5,
                                 ),
-                                InkWell(
-                                  onTap: _showChangeStationModal,
-                                  borderRadius: BorderRadius.circular(6),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFF1F5F9),
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                        color: const Color(0xFFCBD5E1),
-                                      ),
-                                    ),
-                                    child: const Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.tune_rounded,
-                                          size: 13,
-                                          color: Color(0xFF2563EB),
-                                        ),
-                                        SizedBox(width: 5),
-                                        Text(
-                                          'Change Station',
-                                          style: TextStyle(
-                                            color: Color(0xFF2563EB),
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
                             const Divider(height: 20, color: Color(0xFFF1F5F9)),
                             _metaRow(
