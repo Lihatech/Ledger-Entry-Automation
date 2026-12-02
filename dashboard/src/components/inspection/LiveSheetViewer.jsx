@@ -6,6 +6,7 @@ import { getSessionDetail, reviewSession } from '../../api/inspections';
 import { useWebSocket } from '../../context/WebSocketContext';
 import { formatDateTime, formatDate, fmt } from '../../utils/formatters';
 import { useCompany } from '../../context/CompanyContext';
+import { getInspectionMeta } from '../../utils/inspectionMeta';
 
 const PROCESS_10_SPECS = {
   'TL-01':   { no: '01', name: 'TOTAL LENGTH',           spec: '105.1 ±0.2',    method: 'DEPTH VERNIER',      sample: '5NOS/SHIFT',        critical: false },
@@ -71,7 +72,7 @@ export default function LiveSheetViewer({ sessionId, onClose }) {
     setApproving(true);
     try {
       await reviewSession(sessionId, 'approve', supervisorRemark);
-      alert('✓ Process No. 10 1st Piece Inspection Checked & Approved! Hourly Measurements Unlocked for Operator.');
+      alert('✓ 1st Piece Inspection Checked & Approved! Hourly Measurements Unlocked for Operator.');
       await fetchSession();
     } catch (err) {
       alert(err.response?.data?.error || 'Failed to approve 1st Piece inspection.');
@@ -84,7 +85,7 @@ export default function LiveSheetViewer({ sessionId, onClose }) {
     setApproving(true);
     try {
       await reviewSession(sessionId, 'reject', supervisorRemark || 'Out-of-spec dimensions detected in 1ST PC #1. Corrective retrial 1ST PC #2 requested.');
-      alert('Process No. 10 Flagged for 1ST PC #2 Correction! A targeted re-entry request has been sent to the inspector/operator terminal.');
+      alert('Flagged for 1ST PC #2 Correction! A targeted re-entry request has been sent to the inspector/operator terminal.');
       await fetchSession();
     } catch (err) {
       alert(err.response?.data?.error || 'Failed to flag session for retrial.');
@@ -181,9 +182,9 @@ export default function LiveSheetViewer({ sessionId, onClose }) {
 
   if (loading) {
     return (
-      <Modal title="Process No. 10 : Inspection Sheet (Form F02)" onClose={onClose}>
+      <Modal title="Inspection Sheet (Form F02)" onClose={onClose}>
         <div style={{ padding: 40 }}>
-          <LoadingSpinner message="Loading Process No. 10 live sheet..." />
+          <LoadingSpinner message="Loading live inspection sheet..." />
         </div>
       </Modal>
     );
@@ -311,17 +312,33 @@ export default function LiveSheetViewer({ sessionId, onClose }) {
   });
 
   const groupedParams = Object.values(paramMap);
+  const { partDisplay, opName, processNo, machineCode } = getInspectionMeta(session);
+  const operationDisplay = opName || (processNo !== '-' ? `Process No. ${processNo}` : 'Inspection');
+  const shiftHours = session.shift_hours || session.total_hourly_slots || 8;
+  const hasReading = (v) => v !== undefined && v !== null && v !== '';
+  let filledCells = 0;
+  groupedParams.forEach((p) => {
+    if (hasReading(p.trials?.[1])) filledCells += 1;
+    for (let s = 1; s <= shiftHours; s += 1) {
+      if (hasReading(p.hourly?.[s])) filledCells += 1;
+    }
+  });
+  const totalExpectedCells = groupedParams.length * (1 + shiftHours);
+  const progressPercent =
+    totalExpectedCells > 0
+      ? Math.min(100, Math.round((filledCells / totalExpectedCells) * 100))
+      : (session.progress ?? session.progress_percent ?? 0);
 
   return (
     <Modal
       size="xl"
-      title={`PROCESS NO. 10 LIVE INSPECTION SHEET : Machine ${session.machine_code}`}
+      title={`PROCESS NO. ${processNo} LIVE INSPECTION SHEET : Machine ${machineCode}`}
       onClose={onClose}
       footer={
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text-muted)' }}>
             <span className="ws-dot" />
-            <span>Process No. 10 · Live Stream Active</span>
+            <span>Process No. {processNo} · Live Stream Active</span>
           </div>
           <button className="btn btn-ghost" onClick={onClose}>Close Live Sheet</button>
         </div>
@@ -343,37 +360,17 @@ export default function LiveSheetViewer({ sessionId, onClose }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <div>
             <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>
-              Process No. 10 : 1st Side Finish Turning (Operator: {session.operator_name || `Operator #${session.operator_id}`})
+              Process No. {processNo} : {operationDisplay} (Operator: {session.operator_name || `Operator #${session.operator_id}`})
             </strong>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              Part: <strong>{session.part_number}</strong> (POLY V PULLEY) · Shift {session.shift}
+              Part: <strong>{partDisplay}</strong> · Machine: <strong>{machineCode}</strong> · Shift {session.shift}
             </div>
           </div>
         </div>
         <div style={{ textAlign: 'right' }}>
           <Badge type={session.status} />
           <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-            Progress: {session.progress ?? 0}%
-          </div>
-        </div>
-      </div>
-
-      {/* READ-ONLY MONITORING BANNER (NO SUPERVISOR APPROVAL REQUIRED) */}
-      <div
-        style={{
-          background: 'rgba(59, 130, 246, 0.12)',
-          border: '1px solid rgba(59, 130, 246, 0.35)',
-          borderRadius: 'var(--radius-md)',
-          padding: '12px 16px',
-          marginBottom: 16,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--accent-blue)' }}>
-          <div>
-            <strong style={{ fontSize: 14 }}>Process No. 10 : Real-Time Live Inspection Sheet</strong>
-            <div style={{ fontSize: 12, opacity: 0.9 }}>
-              Quality Inspectors finalize First Piece inspections independently. Supervisors monitor live readings and download official PDF reports.
-            </div>
+            Progress: {progressPercent}%
           </div>
         </div>
       </div>
@@ -401,7 +398,7 @@ export default function LiveSheetViewer({ sessionId, onClose }) {
               </td>
               <td style={{ width: '73%', padding: '4px 10px', borderRight: '1.5px solid #000000', textAlign: 'center' }}>
                 <div style={{ fontSize: 14, fontWeight: 'bold', letterSpacing: '0.5px', color: '#000000' }}>{companyName.toUpperCase()}</div>
-                <div style={{ fontSize: 11, fontWeight: 'bold', marginTop: 1, color: '#000000' }}>1ST PIECE CUM IN-PROCESS INSPECTION REPORT : PROCESS NO. 10</div>
+                <div style={{ fontSize: 11, fontWeight: 'bold', marginTop: 1, color: '#000000' }}>1ST PIECE CUM IN-PROCESS INSPECTION REPORT : PROCESS NO. {processNo}</div>
               </td>
               <td style={{ width: '15%', padding: '4px 6px', textAlign: 'right', fontSize: 8.5, color: '#000000' }}>
                 <div><strong>DOC REF:</strong> {companyCode}/PRD/F02</div>
@@ -417,13 +414,16 @@ export default function LiveSheetViewer({ sessionId, onClose }) {
             <tr style={{ background: '#f8fafc' }}>
               <td style={{ padding: '3px 6px', borderRight: '1px solid #000000' }}>
                 <span style={{ fontSize: 8, color: '#555555' }}>PROCESS NO:</span>{' '}
-                <strong style={{ fontSize: 10, color: '#000000', fontFamily: 'Consolas, monospace' }}>10.</strong>
+                <strong style={{ fontSize: 10, color: '#000000', fontFamily: 'Consolas, monospace' }}>{processNo}.</strong>
               </td>
               <td style={{ padding: '3px 6px', borderRight: '1px solid #000000' }}>
                 <span style={{ fontSize: 8, color: '#555555' }}>PART NO:</span>{' '}
-                <strong style={{ fontSize: 10, color: '#000000', fontFamily: 'Consolas, monospace' }}>{session.part_number} (POLY V PULLEY)</strong>
+                <strong style={{ fontSize: 10, color: '#000000', fontFamily: 'Consolas, monospace' }}>{partDisplay}</strong>
               </td>
               <td style={{ padding: '3px 6px' }}>
+                <span style={{ fontSize: 8, color: '#555555' }}>MACHINE:</span>{' '}
+                <strong style={{ fontSize: 10, color: '#000000', fontFamily: 'Consolas, monospace' }}>{machineCode}</strong>
+                {' · '}
                 <span style={{ fontSize: 8, color: '#555555' }}>OPERATOR:</span>{' '}
                 <strong style={{ fontSize: 10, color: '#000000' }}>{session.operator_name || `Operator #${session.operator_id}`}</strong>
               </td>
@@ -488,7 +488,7 @@ export default function LiveSheetViewer({ sessionId, onClose }) {
                   }}
                 >
                   {/* Process No */}
-                  <td style={{ border: '1px solid #000000', padding: '2px 1px', fontWeight: 'bold' }}>10.</td>
+                  <td style={{ border: '1px solid #000000', padding: '2px 1px', fontWeight: 'bold' }}>{processNo}.</td>
                   
                   {/* Characteristic No */}
                   <td style={{ border: '1px solid #000000', padding: '2px 1px', fontWeight: 'bold', fontFamily: 'Consolas, monospace' }}>

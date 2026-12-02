@@ -9,6 +9,7 @@ import 'inspection_voice_screen.dart';
 import 'machine_select_screen.dart';
 import 'operation_hourly_slot_screen.dart';
 import 'parameter_list_screen.dart';
+import 'piece_entry_form_screen.dart';
 
 class OperationSelectScreen extends StatefulWidget {
   const OperationSelectScreen({super.key});
@@ -23,6 +24,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
   bool _isRefreshing = false;
   Map<int, List<int>> _opCompletedSlots = {};
   Map<int, int> _opActiveSlots = {};
+  Map<int, Map<String, dynamic>> _opFirstPieceInfo = {};
 
   @override
   void initState() {
@@ -94,6 +96,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
 
       Map<int, List<int>> opCompletedSlots = {};
       Map<int, int> opActiveSlots = {};
+      Map<int, Map<String, dynamic>> opFirstPieceInfo = {};
       try {
         final selectedShift = auth.assignedShift == 'ALL'
             ? provider.shift
@@ -115,6 +118,11 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
           if (tid != null) {
             opCompletedSlots[tid] = List<int>.from(op['completed_slots'] ?? []);
             opActiveSlots[tid] = (op['active_slot'] ?? 1) as int;
+            opFirstPieceInfo[tid] = {
+              'session_id': op['first_piece_session_id'],
+              'is_finalized': op['is_first_piece_finalized'] == true,
+              'status': (op['first_piece_status'] ?? 'not_started').toString(),
+            };
           }
         }
       } catch (_) {}
@@ -145,6 +153,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
           _templates = sorted;
           _opCompletedSlots = opCompletedSlots;
           _opActiveSlots = opActiveSlots;
+          _opFirstPieceInfo = opFirstPieceInfo;
           _isLoading = false;
         });
       }
@@ -162,6 +171,72 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
     return 'Operation $version';
   }
 
+  bool _isFirstPieceFilledForOp(int? tid) {
+    if (tid == null) return false;
+    final info = _opFirstPieceInfo[tid];
+    if (info == null) return false;
+    final sid = info['session_id']?.toString() ?? '';
+    if (sid.isEmpty) return false;
+    final st = (info['status'] ?? '').toString().toLowerCase();
+    return info['is_finalized'] == true ||
+        st == 'finalized_passed' ||
+        st == 'finalized_failed' ||
+        st == 'completed' ||
+        st == 'approved';
+  }
+
+  Future<void> _openReadOnlyFirstPiece(
+    Map<String, dynamic> template,
+    String fpSessionId,
+  ) async {
+    final provider = Provider.of<InspectionProvider>(context, listen: false);
+    final key = InspectionProvider.operationKey(template, 'first_piece');
+    provider.switchActiveOperation(key);
+    provider.sessionId = fpSessionId;
+    provider.selectedTemplate = template;
+
+    await provider.loadParameters(template, isFirstPiece: true);
+
+    final doc = await ApiService.getSessionDetail(fpSessionId);
+    if (doc != null) {
+      provider.recordedResults.clear();
+      if (doc['measurements'] is List) {
+        for (final m in doc['measurements'] as List) {
+          if (m is Map) {
+            final code = m['parameter_code']?.toString();
+            if (code != null && code.isNotEmpty) {
+              provider.recordedResults[code] = Map<String, dynamic>.from(m);
+            }
+          }
+        }
+      }
+      if (doc['process_param_entries'] is List) {
+        for (final entry in doc['process_param_entries'] as List) {
+          if (entry is Map) {
+            final code = entry['parameter_code']?.toString();
+            if (code != null && code.isNotEmpty) {
+              provider.recordedResults[code] = Map<String, dynamic>.from(entry);
+            }
+          }
+        }
+      }
+    }
+
+    if (mounted) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const PieceEntryFormScreen(
+            pieceNumber: 1,
+            attemptNumber: 1,
+            isReadOnly: true,
+          ),
+        ),
+      );
+      if (mounted) _loadTemplates();
+    }
+  }
+
   Future<void> _startFpiTrial(
     Map<String, dynamic> template,
     int trialNumber,
@@ -169,6 +244,13 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
     final provider = Provider.of<InspectionProvider>(context, listen: false);
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final isInspector = auth.isInspector;
+    final tid = int.tryParse('${template['id']}');
+
+    if (isInspector && trialNumber == 1 && _isFirstPieceFilledForOp(tid)) {
+      final fpSid = _opFirstPieceInfo[tid!]!['session_id'].toString();
+      await _openReadOnlyFirstPiece(template, fpSid);
+      return;
+    }
     final inspType = isInspector ? 'first_piece' : 'hourly';
     final selectedShift = auth.assignedShift == 'ALL'
         ? provider.shift
@@ -586,62 +668,55 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                Row(
+                const SizedBox(height: 12),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: _buildTrialLaunchCard(
-                        1,
-                        '1ST PC #1',
-                        'Initial Setup',
-                        const Color(0xFF2563EB),
-                      ),
+                    _buildTrialLaunchCard(
+                      1,
+                      '1ST PC #1',
+                      'Initial Setup Inspection',
+                      const Color(0xFF2563EB),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _buildTrialLaunchCard(
-                        2,
-                        '1ST PC #2',
-                        'Corrective',
-                        const Color(0xFFD97706),
-                      ),
+                    const SizedBox(height: 12),
+                    _buildTrialLaunchCard(
+                      2,
+                      '1ST PC #2',
+                      'Corrective Trial (If #1 Fails)',
+                      const Color(0xFFD97706),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _buildTrialLaunchCard(
-                        3,
-                        '1ST PC #3',
-                        'Final Check',
-                        const Color(0xFF059669),
-                      ),
+                    const SizedBox(height: 12),
+                    _buildTrialLaunchCard(
+                      3,
+                      '1ST PC #3',
+                      'Final Check (If #2 Fails)',
+                      const Color(0xFF059669),
                     ),
                   ],
                 ),
               ],
 
-              const SizedBox(height: 20),
-              Text(
-                isInspector
-                    ? 'SELECT OPERATION FOR 1ST PIECE INSPECTION'
-                    : 'SELECT PROCESS OPERATION TO INSPECT',
-                style: const TextStyle(
-                  color: Color(0xFF475569),
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1.0,
+              if (!isInspector) ...[
+                const SizedBox(height: 20),
+                const Text(
+                  'SELECT PROCESS OPERATION TO INSPECT',
+                  style: TextStyle(
+                    color: Color(0xFF475569),
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.0,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-
-              _isLoading
-                  ? const Expanded(
-                      child: Center(
-                        child: CircularProgressIndicator(
-                          color: Color(0xFF2563EB),
+                const SizedBox(height: 12),
+                _isLoading
+                    ? const Expanded(
+                        child: Center(
+                          child: CircularProgressIndicator(
+                            color: Color(0xFF2563EB),
+                          ),
                         ),
-                      ),
-                    )
-                  : Expanded(
+                      )
+                    : Expanded(
                       child: RefreshIndicator(
                         onRefresh: _loadTemplates,
                         color: const Color(0xFF2563EB),
@@ -968,6 +1043,33 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                                                 },
                                               ),
                                             ],
+                                            if (isInspector &&
+                                                _isFirstPieceFilledForOp(
+                                                  t['id'] as int?,
+                                                )) ...[
+                                              const SizedBox(height: 6),
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(
+                                                  horizontal: 8,
+                                                  vertical: 3,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFFECFDF5),
+                                                  borderRadius: BorderRadius.circular(6),
+                                                  border: Border.all(
+                                                    color: const Color(0xFFA7F3D0),
+                                                  ),
+                                                ),
+                                                child: const Text(
+                                                  '✓ 1ST #1 ALREADY FILLED (READ-ONLY)',
+                                                  style: TextStyle(
+                                                    color: Color(0xFF059669),
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
                                           ],
                                         ),
                                       ),
@@ -986,6 +1088,15 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                         ),
                       ),
                     ),
+              ] else if (_isLoading)
+                const Padding(
+                  padding: EdgeInsets.only(top: 24),
+                  child: Center(
+                    child: CircularProgressIndicator(
+                      color: Color(0xFF2563EB),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -1052,105 +1163,289 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: cardBorderColor,
           width: isActionable ? 1.5 : 1,
         ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
-      child: Column(
+      child: Row(
         children: [
-          Icon(icon, color: iconColor, size: 20),
-          const SizedBox(height: 4),
-          Text(
-            title,
-            style: TextStyle(
-              color: isActionable ? color : const Color(0xFF64748B),
-              fontWeight: FontWeight.bold,
-              fontSize: 11,
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: iconColor.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: iconColor, size: 22),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: isActionable ? color : const Color(0xFF475569),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                ),
+              ],
             ),
           ),
-          Text(
-            subtitle,
-            style: const TextStyle(color: Color(0xFF64748B), fontSize: 9),
-          ),
-          const SizedBox(height: 6),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () {
-                if (isLocked) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        '🔒 1ST PC #$trialNum is only unlocked if 1ST PC #${trialNum - 1} has out-of-spec readings.',
-                      ),
-                      backgroundColor: const Color(0xFFD97706),
-                      behavior: SnackBarBehavior.floating,
+          const SizedBox(width: 12),
+          ElevatedButton(
+            onPressed: () {
+              if (isLocked) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      '🔒 1ST PC #$trialNum is only unlocked if 1ST PC #${trialNum - 1} has out-of-spec readings.',
                     ),
-                  );
-                  return;
-                }
-                if (isPassed) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        '✅ 1ST PC #$trialNum is already completed and passed.',
-                      ),
-                      backgroundColor: const Color(0xFF059669),
-                      behavior: SnackBarBehavior.floating,
+                    backgroundColor: const Color(0xFFD97706),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+                return;
+              }
+              if (isPassed) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      '✅ 1ST PC #$trialNum is already completed and passed.',
                     ),
-                  );
-                  return;
-                }
-                if (isNotNeeded) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'ℹ️ Setup is already passed. Corrective trial is not needed.',
-                      ),
-                      backgroundColor: Color(0xFF2563EB),
-                      behavior: SnackBarBehavior.floating,
+                    backgroundColor: const Color(0xFF059669),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+                return;
+              }
+              if (isNotNeeded) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'ℹ️ Setup is already passed. Corrective trial is not needed.',
                     ),
-                  );
-                  return;
-                }
-                final t = _templates.isNotEmpty ? _templates.first : null;
-                if (t != null) {
-                  _startFpiTrial(t, trialNum);
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('No active template found to start trial.'),
-                      backgroundColor: Colors.orangeAccent,
-                    ),
-                  );
-                }
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: btnColor,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                minimumSize: Size.zero,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                elevation: 0,
+                    backgroundColor: Color(0xFF2563EB),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+                return;
+              }
+              if (_templates.isNotEmpty) {
+                _showOperationPickerForTrial(trialNum);
+              } else {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('No active operation found for this part.'),
+                    backgroundColor: Colors.orangeAccent,
+                  ),
+                );
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: btnColor,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
               ),
-              child: Text(
-                btnText,
-                style: const TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                ),
+              elevation: 0,
+            ),
+            child: Text(
+              btnText,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Future<void> _showOperationPickerForTrial(int trialNum) async {
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 16),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFCBD5E1),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                Text(
+                  'SELECT OPERATION FOR 1ST PC #$trialNum',
+                  style: const TextStyle(
+                    color: Color(0xFF0F172A),
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Choose the operation you want to inspect.',
+                  style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                ),
+                const SizedBox(height: 14),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.of(ctx).size.height * 0.55,
+                  ),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: _templates.length,
+                    itemBuilder: (_, index) {
+                      final t = _templates[index];
+                      final version = t['version'];
+                      final customName = t['name']?.toString().trim();
+                      final title = (customName != null && customName.isNotEmpty)
+                          ? customName
+                          : (version != null
+                                ? _getOpTitle(version)
+                                : 'Unnamed operation');
+                      final paramCount =
+                          t['configured_parameter_count'] ??
+                          t['target_parameter_count'];
+                      final tid = t['id'] as int?;
+                      final isFilled = _isFirstPieceFilledForOp(tid);
+
+                      return Card(
+                        color: Colors.white,
+                        elevation: 0,
+                        margin: const EdgeInsets.only(bottom: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: BorderSide(
+                            color: isFilled
+                                ? const Color(0xFFA7F3D0)
+                                : const Color(0xFFE2E8F0),
+                            width: 1.5,
+                          ),
+                        ),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            if (trialNum == 1) {
+                              _showInspectionTypeSelectionModal(context, t);
+                            } else {
+                              _startFpiTrial(t, trialNum);
+                            }
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 18,
+                                  backgroundColor: isFilled
+                                      ? const Color(0xFFECFDF5)
+                                      : const Color(0xFFEFF6FF),
+                                  child: Text(
+                                    '${index + 1}',
+                                    style: TextStyle(
+                                      color: isFilled
+                                          ? const Color(0xFF059669)
+                                          : const Color(0xFF2563EB),
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        title,
+                                        style: const TextStyle(
+                                          color: Color(0xFF0F172A),
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                      if (paramCount != null) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '$paramCount Params',
+                                          style: const TextStyle(
+                                            color: Color(0xFF2563EB),
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                      if (isFilled) ...[
+                                        const SizedBox(height: 4),
+                                        const Text(
+                                          '✓ 1ST #1 ALREADY FILLED (READ-ONLY)',
+                                          style: TextStyle(
+                                            color: Color(0xFF059669),
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.arrow_forward_ios_rounded,
+                                  color: Color(0xFF2563EB),
+                                  size: 16,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -1210,8 +1505,14 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
               // 1) PRODUCT PARAMETERS BUTTON
               InkWell(
                 borderRadius: BorderRadius.circular(14),
-                onTap: () {
+                onTap: () async {
                   Navigator.pop(ctx);
+                  final tid = int.tryParse('${template['id']}');
+                  if (_isFirstPieceFilledForOp(tid)) {
+                    final fpSid = _opFirstPieceInfo[tid!]!['session_id'].toString();
+                    await _openReadOnlyFirstPiece(template, fpSid);
+                    return;
+                  }
                   final provider = Provider.of<InspectionProvider>(
                     context,
                     listen: false,

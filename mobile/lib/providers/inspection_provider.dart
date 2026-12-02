@@ -124,6 +124,7 @@ class InspectionProvider with ChangeNotifier {
     selectedPart = null;
     _sessions.clear();
     _activeOperationKey = null;
+    _resetTrialTracking();
     saveCurrentState();
     notifyListeners();
   }
@@ -141,6 +142,7 @@ class InspectionProvider with ChangeNotifier {
       _sessions.clear();
       _activeOperationKey = null;
       activeRejectionNotice = null;
+      _resetTrialTracking();
     }
     selectedPart = part;
     saveCurrentState();
@@ -160,6 +162,7 @@ class InspectionProvider with ChangeNotifier {
     _sessions.clear();
     _activeOperationKey = null;
     activeRejectionNotice = null;
+    _resetTrialTracking();
     isLoading = false;
     errorMessage = null;
     notifyListeners();
@@ -169,9 +172,16 @@ class InspectionProvider with ChangeNotifier {
     _sessions.clear();
     _activeOperationKey = null;
     activeRejectionNotice = null;
+    _resetTrialTracking();
     shiftHours = 8;
     await PersistenceService.clearState();
     notifyListeners();
+  }
+
+  void _resetTrialTracking() {
+    trialStatuses = {1: 'pending', 2: 'locked', 3: 'locked'};
+    trialFailedCodes.clear();
+    trialSessionIds.clear();
   }
 
   // ── Trial tracking ────────────────────────────────────────────────────────
@@ -324,6 +334,13 @@ class InspectionProvider with ChangeNotifier {
       op.currentParamIndex = 0;
       op.recordedResults.clear();
       op.pendingBatchValues.clear();
+    } else if (op.parameters.isNotEmpty) {
+      final firstUnrecorded = op.parameters.indexWhere(
+        (p) => !op.recordedResults.containsKey(p['parameter_code']?.toString()),
+      );
+      if (firstUnrecorded != -1) {
+        op.currentParamIndex = firstUnrecorded;
+      }
     }
 
     isLoading = false;
@@ -469,6 +486,7 @@ class InspectionProvider with ChangeNotifier {
   Future<void> restoreActiveReportState(
     Map<String, dynamic> setupStatus,
   ) async {
+    _resetTrialTracking();
     if (setupStatus['shift_hours'] is int) {
       shiftHours = setupStatus['shift_hours'];
     } else if (setupStatus['total_hourly_slots'] is int) {
@@ -555,12 +573,14 @@ class InspectionProvider with ChangeNotifier {
 
   // ── Start Session ─────────────────────────────────────────────────────────
   Future<bool> startSession({
-    String shift = 'I',
+    String? shift,
     String inspectionType = 'first_piece',
     int trial = 1,
     int hourlySlot = 1,
     String? parentId,
   }) async {
+    final effectiveShift =
+        (shift != null && shift.trim().isNotEmpty) ? shift.trim() : this.shift;
     final machineId = int.tryParse('${selectedMachine?['id']}');
     final partNo = selectedPart?['part_number']?.toString().trim();
     final op = _active;
@@ -585,7 +605,7 @@ class InspectionProvider with ChangeNotifier {
     op.hourlySlot = inspectionType == 'first_piece' ? 0 : hourlySlot;
     op.inspectionType = inspectionType;
     op.parentSessionId = parentId;
-    this.shift = shift;
+    this.shift = effectiveShift;
     notifyListeners();
 
     final mId = machineId;
@@ -602,7 +622,7 @@ class InspectionProvider with ChangeNotifier {
       machineId: mId,
       templateId: tId,
       inspectionType: inspectionType,
-      shift: shift,
+      shift: effectiveShift,
       trialNumber: trial,
       hourlySlot: inspectionType == 'first_piece' ? 0 : hourlySlot,
       parentSessionId: parentId,

@@ -5,6 +5,7 @@ import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../providers/auth_provider.dart';
 import '../providers/inspection_provider.dart';
 import '../services/api_service.dart';
 import 'app_home_screen.dart';
@@ -13,11 +14,13 @@ import 'summary_screen.dart';
 class PieceEntryFormScreen extends StatefulWidget {
   final int pieceNumber;
   final int attemptNumber;
+  final bool isReadOnly;
 
   const PieceEntryFormScreen({
     super.key,
     this.pieceNumber = 1,
     this.attemptNumber = 1,
+    this.isReadOnly = false,
   });
 
   @override
@@ -464,11 +467,19 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
                   context,
                   listen: false,
                 );
+                final auth = Provider.of<AuthProvider>(
+                  context,
+                  listen: false,
+                );
+                final selectedShift = auth.assignedShift == 'ALL'
+                    ? provider.shift
+                    : auth.assignedShift;
                 final nextPiece = widget.pieceNumber + 1;
                 final template = provider.selectedTemplate;
                 if (template != null) {
                   await provider.loadParameters(template);
                   final started = await provider.startSession(
+                    shift: selectedShift,
                     trial: nextPiece,
                     inspectionType: 'first_piece',
                   );
@@ -632,6 +643,13 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
                 context,
                 listen: false,
               );
+              final auth = Provider.of<AuthProvider>(
+                context,
+                listen: false,
+              );
+              final selectedShift = auth.assignedShift == 'ALL'
+                  ? provider.shift
+                  : auth.assignedShift;
               final currentSessionId = provider.sessionId;
               final template = provider.selectedTemplate;
               if (template != null) {
@@ -640,6 +658,7 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
                   trial: widget.pieceNumber,
                 );
                 final started = await provider.startSession(
+                  shift: selectedShift,
                   trial: widget.pieceNumber,
                   inspectionType: 'first_piece',
                   parentId: currentSessionId,
@@ -723,24 +742,32 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
           // Banner
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            color: const Color(0xFF1E293B),
+            color: widget.isReadOnly
+                ? const Color(0xFF064E3B)
+                : const Color(0xFF1E293B),
             child: Row(
               children: [
                 Icon(
-                  widget.attemptNumber > 1
-                      ? Icons.build_circle_rounded
-                      : Icons.assignment_turned_in_rounded,
-                  color: widget.attemptNumber > 1
-                      ? const Color(0xFFF59E0B)
-                      : const Color(0xFF10B981),
+                  widget.isReadOnly
+                      ? Icons.lock_rounded
+                      : (widget.attemptNumber > 1
+                            ? Icons.build_circle_rounded
+                            : Icons.assignment_turned_in_rounded),
+                  color: widget.isReadOnly
+                      ? const Color(0xFF34D399)
+                      : (widget.attemptNumber > 1
+                            ? const Color(0xFFF59E0B)
+                            : const Color(0xFF10B981)),
                   size: 20,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    widget.attemptNumber == 1
-                        ? 'Fill all Product & Process parameters for PC #${widget.pieceNumber} and tap Submit.'
-                        : 'Attempt #${widget.attemptNumber}: Re-entering ${provider.parameters.length} failed field(s). Passed fields locked.',
+                    widget.isReadOnly
+                        ? '#${widget.pieceNumber} Inspection already filled for this shift (Read-Only).'
+                        : (widget.attemptNumber == 1
+                              ? 'Fill all Product & Process parameters for PC #${widget.pieceNumber} and tap Submit.'
+                              : 'Attempt #${widget.attemptNumber}: Re-entering ${provider.parameters.length} failed field(s). Passed fields locked.'),
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 12,
@@ -793,9 +820,12 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
             ),
             child: SafeArea(
               child: ElevatedButton.icon(
-                onPressed: _isSubmitting ? null : _submitPieceForm,
+                onPressed:
+                    (_isSubmitting || widget.isReadOnly) ? null : _submitPieceForm,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF10B981),
+                  disabledBackgroundColor: const Color(0xFF334155),
+                  disabledForegroundColor: const Color(0xFFCBD5E1),
                   foregroundColor: Colors.white,
                   minimumSize: const Size(double.infinity, 52),
                   shape: RoundedRectangleBorder(
@@ -811,11 +841,16 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
                           strokeWidth: 2,
                         ),
                       )
-                    : const Icon(Icons.send_rounded, size: 20),
+                    : Icon(
+                        widget.isReadOnly ? Icons.lock_rounded : Icons.send_rounded,
+                        size: 20,
+                      ),
                 label: Text(
-                  _isSubmitting
-                      ? 'VALIDATING PIECE...'
-                      : 'SUBMIT PC #${widget.pieceNumber} (ATTEMPT #${widget.attemptNumber})',
+                  widget.isReadOnly
+                      ? 'REPORT ALREADY SUBMITTED'
+                      : (_isSubmitting
+                            ? 'VALIDATING PIECE...'
+                            : 'SUBMIT PC #${widget.pieceNumber} (ATTEMPT #${widget.attemptNumber})'),
                   style: const TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 15,
@@ -857,6 +892,7 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
     final bool isCarriedForward =
         existingResult?['carried_forward'] == true ||
         (existingResult?['status'] == 'ok' && widget.attemptNumber > 1);
+    final bool isFieldLocked = widget.isReadOnly || isCarriedForward;
     final bool isFailedFromPrev = existingResult?['status'] == 'out_of_spec';
 
     final controller = _controllers[code] ?? TextEditingController();
@@ -870,6 +906,14 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
       borderColor = const Color(0xFF10B981).withValues(alpha: 0.5);
       statusColor = const Color(0xFF10B981);
       statusText = 'PASSED (LOCKED)';
+    } else if (widget.isReadOnly) {
+      borderColor = isFailedFromPrev
+          ? const Color(0xFFEF4444).withValues(alpha: 0.6)
+          : const Color(0xFF10B981).withValues(alpha: 0.5);
+      statusColor = isFailedFromPrev
+          ? const Color(0xFFEF4444)
+          : const Color(0xFF10B981);
+      statusText = isFailedFromPrev ? 'OUT OF SPEC (LOCKED)' : 'SUBMITTED (LOCKED)';
     } else if (isFailedFromPrev) {
       borderColor = const Color(0xFFEF4444);
       statusColor = const Color(0xFFEF4444);
@@ -953,26 +997,26 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
               Expanded(
                 child: TextField(
                   controller: controller,
-                  enabled: !isCarriedForward && !_isProcessingVoice,
+                  enabled: !isFieldLocked && !_isProcessingVoice,
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
                   style: TextStyle(
-                    color: isCarriedForward
+                    color: isFieldLocked
                         ? const Color(0xFF10B981)
                         : Colors.white,
                     fontWeight: FontWeight.bold,
                   ),
                   decoration: InputDecoration(
-                    hintText: isCarriedForward
-                        ? 'Passed'
+                    hintText: isFieldLocked
+                        ? 'Submitted'
                         : 'Enter value (e.g. 25.02)',
                     hintStyle: const TextStyle(
                       color: Color(0xFF64748B),
                       fontSize: 13,
                     ),
                     filled: true,
-                    fillColor: isCarriedForward
+                    fillColor: isFieldLocked
                         ? const Color(0xFF1E293B).withValues(alpha: 0.5)
                         : const Color(0xFF1E293B),
                     contentPadding: const EdgeInsets.symmetric(
@@ -995,13 +1039,13 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
               ),
               const SizedBox(width: 10),
               IconButton.filled(
-                onPressed: isCarriedForward || _isProcessingVoice
+                onPressed: isFieldLocked || _isProcessingVoice
                     ? null
                     : () => _recordVoiceForField(code, param),
                 style: IconButton.styleFrom(
                   backgroundColor: isRecording
                       ? const Color(0xFFEF4444)
-                      : (isCarriedForward
+                      : (isFieldLocked
                             ? const Color(0xFF334155)
                             : const Color(0xFF2563EB)),
                   padding: const EdgeInsets.all(12),

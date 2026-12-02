@@ -8,6 +8,7 @@ import Modal from '../components/common/Modal';
 import { getSessionDetail, reviewSession } from '../api/inspections';
 import { formatDate, formatDateTime, fmt } from '../utils/formatters';
 import OfficialFormF02Modal from '../components/reports/OfficialFormF02Modal';
+import { getInspectionMeta } from '../utils/inspectionMeta';
 
 const isValOOC = (val, lower, upper) => {
   if (val === undefined || val === null || val === '') return false;
@@ -163,11 +164,11 @@ export default function SessionDetailPage() {
           <div className="info-row">
             <div className="info-item">
               <span className="info-label">Process No</span>
-              <span className="info-value font-bold">10.</span>
+              <span className="info-value font-bold">{getInspectionMeta(session).processNo}.</span>
             </div>
             <div className="info-item">
               <span className="info-label">Part Number</span>
-              <span className="info-value font-bold">{session.part_number} (POLY V PULLEY)</span>
+              <span className="info-value font-bold">{getInspectionMeta(session).partDisplay}</span>
             </div>
             <div className="info-item">
               <span className="info-label">Machine Code</span>

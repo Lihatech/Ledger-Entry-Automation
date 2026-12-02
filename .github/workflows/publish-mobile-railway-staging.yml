@@ -1,6 +1,17 @@
 name: Publish Railway Staging Mobile Update
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'mobile/lib/**'
+      - 'mobile/pubspec.yaml'
+      - 'mobile/pubspec.lock'
+      - 'mobile/android/**'
+      - 'mobile/assets/**'
+      - 'scripts/publish_mobile_release.py'
+      - '.github/workflows/publish-mobile-railway-staging.yml'
   workflow_dispatch:
     inputs:
       api_base_url:
@@ -96,10 +107,12 @@ jobs:
 
       - name: Build signed Railway APK
         working-directory: mobile
+        env:
+          API_BASE_URL: ${{ inputs.api_base_url || 'https://ledger-entry-automation-production-57f6bc6c.up.railway.app/api' }}
         run: |
           flutter build apk --release \
             --build-number "${{ steps.version.outputs.version_code }}" \
-            --dart-define=API_BASE_URL="${{ inputs.api_base_url }}"
+            --dart-define=API_BASE_URL="$API_BASE_URL"
 
       - name: Publish APK and manifest to Railway bucket
         env:
@@ -109,13 +122,20 @@ jobs:
           MOBILE_RELEASES_ADDRESSING_STYLE: path
           MOBILE_RELEASES_ACCESS_KEY_ID: ${{ secrets.RAILWAY_MOBILE_RELEASES_ACCESS_KEY_ID }}
           MOBILE_RELEASES_SECRET_ACCESS_KEY: ${{ secrets.RAILWAY_MOBILE_RELEASES_SECRET_ACCESS_KEY }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+          MANDATORY: ${{ inputs.mandatory || false }}
         run: |
           pip install boto3
+          if [ -z "$RELEASE_NOTES" ]; then
+            RELEASE_NOTES="Automated Railway mobile update from ${GITHUB_SHA::7}."
+          fi
+          EXTRA_ARGS=()
+          if [ "$MANDATORY" = "true" ]; then EXTRA_ARGS+=(--mandatory); fi
           python scripts/publish_mobile_release.py \
             mobile/build/app/outputs/flutter-apk/app-release.apk \
             --version-code "${{ steps.version.outputs.version_code }}" \
-            --release-notes "${{ inputs.release_notes }}" \
-            ${{ inputs.mandatory == true && '--mandatory' || '' }}
+            --release-notes "$RELEASE_NOTES" \
+            "${EXTRA_ARGS[@]}"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

@@ -3,6 +3,7 @@ import Modal from '../common/Modal';
 import { formatDate, fmt } from '../../utils/formatters';
 import { useCompany } from '../../context/CompanyContext';
 import api from '../../api/axios';
+import { getInspectionMeta } from '../../utils/inspectionMeta';
 
 const isValOOC = (val, lower, upper, status) => {
   if (status === 'out_of_spec' || status === 'rejected' || status === 'ooc') return true;
@@ -23,6 +24,7 @@ export default function OfficialFormF02Modal({ session, onClose, autoDownload = 
   const cleanPart = (session?.part_number || 'PART').replace(/[^a-zA-Z0-9_-]/g, '_');
   const shiftStr = session?.shift || 'A';
   const isSetupReport = session?.is_setup_approval_only === true;
+  const { partDisplay, processNo } = getInspectionMeta(session);
   const shiftHours = session?.factory_shift_hours || session?.shift_hours || session?.shift_duration_hours || session?.total_hourly_slots || 8;
   const shiftSlots = Array.from({ length: shiftHours }, (_, i) => i + 1);
 
@@ -217,7 +219,7 @@ export default function OfficialFormF02Modal({ session, onClose, autoDownload = 
               <td style={{ width: '73%', padding: '4px 10px', borderRight: '1.5px solid #000000', textAlign: 'center' }}>
                 <div style={{ fontSize: 14, fontWeight: 'bold', letterSpacing: '0.5px', color: '#000000' }}>{companyName.toUpperCase()}</div>
                 <div style={{ fontSize: 11, fontWeight: 'bold', marginTop: 1, color: '#000000' }}>
-                  {isSetupReport ? 'SETUP APPROVAL REPORT : PROCESS NO. 10' : '1ST PIECE CUM IN-PROCESS INSPECTION REPORT : PROCESS NO. 10'}
+                  {isSetupReport ? `SETUP APPROVAL REPORT : PROCESS NO. ${processNo}` : `1ST PIECE CUM IN-PROCESS INSPECTION REPORT : PROCESS NO. ${processNo}`}
                 </div>
               </td>
               <td style={{ width: '15%', padding: '4px 6px', textAlign: 'right', fontSize: 8.5, color: '#000000' }}>
@@ -229,11 +231,11 @@ export default function OfficialFormF02Modal({ session, onClose, autoDownload = 
             <tr style={{ borderBottom: '1px solid #000000', background: '#ffffff' }}>
               <td style={{ padding: '3px 6px', borderRight: '1px solid #000000' }}>
                 <span style={{ fontSize: 8, color: '#555555', textTransform: 'uppercase' }}>PROCESS NO:</span>{' '}
-                <strong style={{ fontSize: 10, color: '#000000' }}>10.</strong>
+                <strong style={{ fontSize: 10, color: '#000000' }}>{processNo}.</strong>
               </td>
               <td style={{ padding: '3px 6px', borderRight: '1px solid #000000' }}>
                 <span style={{ fontSize: 8, color: '#555555', textTransform: 'uppercase' }}>PART NAME & NO:</span>{' '}
-                <strong style={{ fontSize: 10, color: '#000000' }}>{session?.part_number} ({session?.part_name || 'POLY V PULLEY'})</strong>
+                <strong style={{ fontSize: 10, color: '#000000' }}>{partDisplay}</strong>
               </td>
               <td style={{ padding: '3px 6px' }}>
                 <span style={{ fontSize: 8, color: '#555555', textTransform: 'uppercase' }}>INSPECTOR / OPERATOR:</span>{' '}
@@ -310,7 +312,7 @@ export default function OfficialFormF02Modal({ session, onClose, autoDownload = 
 
                 return (
                   <tr key={`prod-${i}`} style={{ borderBottom: '1px solid #000000', background: isAltRow ? '#f8fafc' : '#ffffff' }}>
-                    <td style={{ border: '1px solid #000000', padding: '2px 1px', fontWeight: 'bold' }}>10.</td>
+                    <td style={{ border: '1px solid #000000', padding: '2px 1px', fontWeight: 'bold' }}>{processNo}.</td>
                     <td style={{ border: '1px solid #000000', padding: '2px 1px', fontWeight: 'bold', fontFamily: 'Consolas, monospace' }}>{p.no}</td>
                     <td style={{ border: '1px solid #000000', padding: '2px 4px', textAlign: 'left', fontWeight: 'bold' }}>{p.name}</td>
                     <td style={{ border: '1px solid #000000', padding: '2px 1px' }}>{p.critical ? <span style={{ color: '#dc2626', fontSize: 8, fontWeight: 'bold' }}>CRITICAL</span> : '-'}</td>
@@ -357,7 +359,7 @@ export default function OfficialFormF02Modal({ session, onClose, autoDownload = 
 
                     return (
                       <tr key={`proc-${i}`} style={{ borderBottom: '1px solid #000000', background: isAltRow ? '#f8fafc' : '#ffffff' }}>
-                        <td style={{ border: '1px solid #000000', padding: '2px 1px', fontWeight: 'bold' }}>10.</td>
+                        <td style={{ border: '1px solid #000000', padding: '2px 1px', fontWeight: 'bold' }}>{processNo}.</td>
                         <td style={{ border: '1px solid #000000', padding: '2px 1px', fontWeight: 'bold', fontFamily: 'Consolas, monospace' }}>{pp.no}</td>
                         <td style={{ border: '1px solid #000000', padding: '2px 4px', textAlign: 'left', fontWeight: 'bold' }}>{pp.name}</td>
                         <td style={{ border: '1px solid #000000', padding: '2px 1px' }}>-</td>
