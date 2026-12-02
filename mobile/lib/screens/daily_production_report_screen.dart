@@ -31,6 +31,8 @@ class _DailyProductionReportScreenState
 
   bool _isSubmitting = false;
   bool _isLoadingContext = true;
+  bool _stationConfirmed = false;
+  bool _hasPromptedForStation = false;
   bool _isAlreadySubmitted = false;
   bool _isCheckingExisting = false;
   String? _validationError;
@@ -125,12 +127,18 @@ class _DailyProductionReportScreenState
           final templates = await ApiService.getTemplatesByPart(pNum);
 
           Map<String, dynamic>? activeTemplate = provider.selectedTemplate;
-          if (activeTemplate == null ||
-              !templates.any((t) => t['id'] == activeTemplate!['id'])) {
-            if (templates.isNotEmpty) {
-              activeTemplate = templates.first;
-            }
-          }
+          final matchingTemplates = activeTemplate == null
+              ? <dynamic>[]
+              : templates
+                    .where((t) => t['id'] == activeTemplate!['id'])
+                    .toList();
+          // Always use the freshly fetched template so changes such as cycle
+          // time updates are visible when this module opens.
+          activeTemplate = matchingTemplates.isNotEmpty
+              ? matchingTemplates.first as Map<String, dynamic>
+              : (templates.isNotEmpty
+                    ? templates.first as Map<String, dynamic>
+                    : null);
           _selectedTemplate = activeTemplate;
         }
       }
@@ -147,6 +155,11 @@ class _DailyProductionReportScreenState
       await _checkExistingReport();
       if (mounted) {
         setState(() => _isLoadingContext = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _hasPromptedForStation) return;
+          _hasPromptedForStation = true;
+          _showChangeStationModal();
+        });
       }
     }
   }
@@ -271,6 +284,13 @@ class _DailyProductionReportScreenState
       }
       return;
     }
+    // Company is inventory-specific and is not stored in the active session.
+    // Start the dependent fields clean so every value in the setup flow is
+    // valid for the company the operator selects.
+    if (tempCompany == null) {
+      tempPart = null;
+      tempTemplate = null;
+    }
     bool isFetchingParts = false;
     bool isFetchingTemplates = false;
 
@@ -295,6 +315,9 @@ class _DailyProductionReportScreenState
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      isDismissible: true,
+      enableDrag: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModalState) {
@@ -344,14 +367,20 @@ class _DailyProductionReportScreenState
                             partName,
                   );
                 }).toList();
+          final modalShiftHours =
+              (tempMachine?['shift_duration_hours'] as num?)?.toInt() ?? 8;
+          final modalBreakMins =
+              (tempMachine?['total_break_mins'] as num?)?.toInt() ?? 60;
+          final modalAvailableTime =
+              (modalShiftHours * 60) - modalBreakMins;
           double modalCycleTime =
               (tempTemplate?['cycle_time_mins'] as num?)?.toDouble() ?? 10.0;
           if (modalCycleTime <= 0) modalCycleTime = 10.0;
-          final modalTarget = (_currentAvailableTime / modalCycleTime).toInt();
+          final modalTarget = (modalAvailableTime / modalCycleTime).toInt();
 
           return Container(
             constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.85,
+              maxHeight: MediaQuery.of(context).size.height * 0.92,
             ),
             padding: EdgeInsets.only(
               top: 20,
@@ -368,19 +397,59 @@ class _DailyProductionReportScreenState
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Container(
+                    width: 44,
+                    height: 5,
+                    margin: const EdgeInsets.only(bottom: 18),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFCBD5E1),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  ),
                   // Header
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Change Station & Operation',
-                        style: TextStyle(
-                          color: Color(0xFF0F172A),
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEFF6FF),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: const Icon(
+                          Icons.precision_manufacturing_rounded,
+                          color: Color(0xFF2563EB),
+                          size: 26,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Set up production run',
+                              style: TextStyle(
+                                color: Color(0xFF0F172A),
+                                fontSize: 19,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            SizedBox(height: 4),
+                            Text(
+                              'Complete these 4 selections to open the report.',
+                              style: TextStyle(
+                                color: Color(0xFF64748B),
+                                fontSize: 13,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       IconButton(
+                        tooltip: 'Close setup',
                         icon: const Icon(
                           Icons.close_rounded,
                           color: Color(0xFF64748B),
@@ -389,15 +458,43 @@ class _DailyProductionReportScreenState
                       ),
                     ],
                   ),
-                  const Text(
-                    'Select machine, part, and operation for this shift.',
-                    style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(
+                          Icons.route_rounded,
+                          color: Color(0xFF2563EB),
+                          size: 20,
+                        ),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Machine  →  Company  →  Part  →  Operation',
+                            style: TextStyle(
+                              color: Color(0xFF334155),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 18),
 
                   // 1. Machine Dropdown
                   const Text(
-                    'Machine',
+                    '1. Machine',
                     style: TextStyle(
                       color: Color(0xFF334155),
                       fontSize: 12,
@@ -477,26 +574,7 @@ class _DailyProductionReportScreenState
                       setModalState(() {
                         modalParts = fetchedParts;
                         isFetchingParts = false;
-                        if (fetchedParts.isNotEmpty) {
-                          tempPart = fetchedParts.first;
-                        }
                       });
-
-                      if (tempPart != null &&
-                          tempPart!['part_number'] != null) {
-                        setModalState(() => isFetchingTemplates = true);
-                        final fetchedTemplates =
-                            await ApiService.getTemplatesByPart(
-                              tempPart!['part_number'].toString(),
-                            );
-                        setModalState(() {
-                          modalTemplates = fetchedTemplates;
-                          isFetchingTemplates = false;
-                          if (fetchedTemplates.isNotEmpty) {
-                            tempTemplate = fetchedTemplates.first;
-                          }
-                        });
-                      }
                     },
                   ),
 
@@ -504,7 +582,7 @@ class _DailyProductionReportScreenState
 
                   // 2. Company Dropdown — sourced only from active inventory.
                   const Text(
-                    'Company',
+                    '2. Company',
                     style: TextStyle(
                       color: Color(0xFF334155),
                       fontSize: 12,
@@ -566,22 +644,24 @@ class _DailyProductionReportScreenState
                         ),
                       );
                     }).toList(),
-                    onChanged: (company) {
-                      if (company == null) return;
-                      setModalState(() {
-                        tempCompany = company;
-                        tempPart = null;
-                        tempTemplate = null;
-                        modalTemplates = [];
-                      });
-                    },
+                    onChanged: tempMachine == null
+                        ? null
+                        : (company) {
+                            if (company == null) return;
+                            setModalState(() {
+                              tempCompany = company;
+                              tempPart = null;
+                              tempTemplate = null;
+                              modalTemplates = [];
+                            });
+                        },
                   ),
 
                   const SizedBox(height: 14),
 
                   // 3. Part Dropdown (Filtered by Company and Machine)
                   const Text(
-                    'Part (Filtered to Company & Machine)',
+                    '3. Part',
                     style: TextStyle(
                       color: Color(0xFF334155),
                       fontSize: 12,
@@ -667,37 +747,39 @@ class _DailyProductionReportScreenState
                           ),
                         );
                       }).toList(),
-                      onChanged: (newPartId) async {
-                        if (newPartId == null) return;
-                        final selected = companyParts.firstWhere(
-                          (p) => p['id'] == newPartId,
-                        );
-                        setModalState(() {
-                          tempPart = selected;
-                          tempTemplate = null;
-                          isFetchingTemplates = true;
-                          modalTemplates = [];
-                        });
+                      onChanged: tempCompany == null
+                          ? null
+                          : (newPartId) async {
+                              if (newPartId == null) return;
+                              final selected = companyParts.firstWhere(
+                                (p) => p['id'] == newPartId,
+                              );
+                              setModalState(() {
+                                tempPart = selected;
+                                tempTemplate = null;
+                                isFetchingTemplates = true;
+                                modalTemplates = [];
+                              });
 
-                        final fetchedTemplates =
-                            await ApiService.getTemplatesByPart(
-                              selected['part_number'].toString(),
-                            );
-                        setModalState(() {
-                          modalTemplates = fetchedTemplates;
-                          isFetchingTemplates = false;
-                          if (fetchedTemplates.isNotEmpty) {
-                            tempTemplate = fetchedTemplates.first;
-                          }
-                        });
-                      },
+                              final fetchedTemplates =
+                                  await ApiService.getTemplatesByPart(
+                                    selected['part_number'].toString(),
+                                  );
+                              setModalState(() {
+                                modalTemplates = fetchedTemplates;
+                                isFetchingTemplates = false;
+                                if (fetchedTemplates.isNotEmpty) {
+                                  tempTemplate = fetchedTemplates.first;
+                                }
+                              });
+                            },
                     ),
 
                   const SizedBox(height: 14),
 
                   // 4. Operation Dropdown (Filtered by Part)
                   const Text(
-                    'Operation / Template',
+                    '4. Operation',
                     style: TextStyle(
                       color: Color(0xFF334155),
                       fontSize: 12,
@@ -790,15 +872,17 @@ class _DailyProductionReportScreenState
                           ),
                         );
                       }).toList(),
-                      onChanged: (newTemplateId) {
-                        if (newTemplateId == null) return;
-                        final selected = modalTemplates.firstWhere(
-                          (t) => t['id'] == newTemplateId,
-                        );
-                        setModalState(() {
-                          tempTemplate = selected;
-                        });
-                      },
+                      onChanged: tempPart == null
+                          ? null
+                          : (newTemplateId) {
+                              if (newTemplateId == null) return;
+                              final selected = modalTemplates.firstWhere(
+                                (t) => t['id'] == newTemplateId,
+                              );
+                              setModalState(() {
+                                tempTemplate = selected;
+                              });
+                            },
                     ),
 
                   const SizedBox(height: 16),
@@ -827,7 +911,7 @@ class _DailyProductionReportScreenState
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '420 min shift / ${modalCycleTime % 1 == 0 ? modalCycleTime.toInt() : modalCycleTime.toStringAsFixed(1)} min cycle',
+                              '$modalAvailableTime min shift / ${modalCycleTime % 1 == 0 ? modalCycleTime.toInt() : modalCycleTime.toStringAsFixed(1)} min cycle',
                               style: const TextStyle(
                                 fontSize: 11,
                                 color: Color(0xFF64748B),
@@ -862,6 +946,7 @@ class _DailyProductionReportScreenState
                               _selectedPart = tempPart;
                               _selectedTemplate = tempTemplate;
                               _selectedCompany = activeCompany;
+                              _stationConfirmed = true;
 
                               final provider = Provider.of<InspectionProvider>(
                                 context,
@@ -888,13 +973,14 @@ class _DailyProductionReportScreenState
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF2563EB),
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      minimumSize: const Size.fromHeight(52),
+                      padding: const EdgeInsets.symmetric(vertical: 15),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
                       ),
                     ),
                     child: const Text(
-                      'Apply Station & Update Target',
+                      'Continue to production report',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 14,
@@ -1071,6 +1157,90 @@ class _DailyProductionReportScreenState
     }
   }
 
+  Widget _buildStationSetupGate() {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(maxWidth: 460),
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x0F0F172A),
+                blurRadius: 24,
+                offset: Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEFF6FF),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: const Icon(
+                  Icons.precision_manufacturing_rounded,
+                  color: Color(0xFF2563EB),
+                  size: 34,
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Set up the production run first',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Color(0xFF0F172A),
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Select the machine, company, part, and operation. The production report will open after confirmation.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Color(0xFF64748B),
+                  fontSize: 14,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 24),
+              Semantics(
+                button: true,
+                label: 'Open production run setup',
+                child: ElevatedButton.icon(
+                  onPressed: _showChangeStationModal,
+                  icon: const Icon(Icons.tune_rounded, size: 20),
+                  label: const Text(
+                    'Set up production run',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                    backgroundColor: const Color(0xFF2563EB),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = Provider.of<InspectionProvider>(context);
@@ -1136,6 +1306,8 @@ class _DailyProductionReportScreenState
             ? const Center(
                 child: CircularProgressIndicator(color: Color(0xFF2563EB)),
               )
+            : !_stationConfirmed
+            ? _buildStationSetupGate()
             : SingleChildScrollView(
                 padding: const EdgeInsets.all(20.0),
                 child: Form(
