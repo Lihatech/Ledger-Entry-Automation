@@ -49,6 +49,7 @@ export default function DowntimeReportsPage() {
   const [loading, setLoading] = useState(true);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savingRowKey, setSavingRowKey] = useState(null);
   const [error, setError] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
 
@@ -178,77 +179,70 @@ export default function DowntimeReportsPage() {
     return diff > 0 ? `Excess ${diff} mins` : `Missing ${Math.abs(diff)} mins`;
   };
 
-  // SUBMIT & Save Date-Wise Downtime Report
-  const handleSubmitDowntimeReport = async () => {
+  // Submit / Save a single Downtime Report row independently
+  const handleSubmitSingleRow = async (r, idx) => {
     if (!canManageDowntime) {
       setError('You have view access only. Manage access is required to submit downtime reports.');
       return;
     }
-    if (reports.length === 0) {
-      setError('No downtime entries available to submit.');
-      return;
-    }
+
     const downtimeFields = ['no_load', 'no_operator', 'um', 'setting', 'inspection_wait', 'tool_change', 'power_off', 'rework', 'tool_problem'];
-    const invalidRow = reports.findIndex((r) => downtimeFields.some((field) => {
+    const hasInvalid = downtimeFields.some((field) => {
       const value = Number(r[field] ?? 0);
       return !Number.isInteger(value) || value < 0;
-    }));
-    if (invalidRow !== -1) {
-      setError(`Row ${invalidRow + 1}: Downtime minutes must be non-negative whole numbers.`);
+    });
+    if (hasInvalid) {
+      setError(`Row ${idx + 1}: Downtime minutes must be non-negative whole numbers.`);
       return;
     }
-    setSaving(true);
+
+    const expected = getExpectedTotal(r);
+    const accounted = getAccountedTotal(r);
+    if (expected !== accounted) {
+      alert(
+        `Mismatch Detected (Row ${idx + 1} - ${r.machine_code || r.machine}):\n\nTotal Down Time is ${expected} mins, but justified reasons sum to ${accounted} mins.\n\nPlease adjust to match.`
+      );
+      return;
+    }
+
+    const rowKey = r.id || r.production_report_id || r.production_report || idx;
+    setSavingRowKey(rowKey);
     setError(null);
     setSuccessMsg(null);
 
-    // Validation Check for mismatches
-    const mismatches = [];
-    reports.forEach((r, idx) => {
-      const expected = getExpectedTotal(r);
-      const accounted = getAccountedTotal(r);
-      if (expected !== accounted) {
-        mismatches.push(`Row ${idx + 1} (${r.machine_code || r.machine}): Total Down Time is ${expected} mins, but justified reasons sum to ${accounted} mins.`);
-      }
-    });
-
-    if (mismatches.length > 0) {
-      setSaving(false);
-      alert(`Mismatch Detected:\n\n${mismatches.join('\n')}\n\nPlease adjust to match.`);
-      return;
-    }
-
     try {
-      const payload = reports.map((r) => ({
-        id: r.id,
-        production_report_id: r.production_report_id || r.production_report,
-        no_load: Number(r.no_load) || 0,
-        no_operator: Number(r.no_operator) || 0,
-        um: Number(r.um) || 0,
-        setting: Number(r.setting) || 0,
-        inspection_wait: Number(r.inspection_wait) || 0,
-        tool_change: Number(r.tool_change) || 0,
-        power_off: Number(r.power_off) || 0,
-        rework: Number(r.rework) || 0,
-        tool_problem: Number(r.tool_problem) || 0,
-        expected_downtime: getExpectedTotal(r),
-        total_downtime: getAccountedTotal(r),
-        remarks: r.remarks || '',
-        mark_completed: true,
-      }));
+      const payload = [
+        {
+          id: r.id,
+          production_report_id: r.production_report_id || r.production_report,
+          no_load: Number(r.no_load) || 0,
+          no_operator: Number(r.no_operator) || 0,
+          um: Number(r.um) || 0,
+          setting: Number(r.setting) || 0,
+          inspection_wait: Number(r.inspection_wait) || 0,
+          tool_change: Number(r.tool_change) || 0,
+          power_off: Number(r.power_off) || 0,
+          rework: Number(r.rework) || 0,
+          tool_problem: Number(r.tool_problem) || 0,
+          expected_downtime: expected,
+          total_downtime: accounted,
+          remarks: r.remarks || '',
+          mark_completed: true,
+        },
+      ];
 
       await api.post('/api/inspections/downtime-reports/bulk_save/', payload);
 
-      setSuccessMsg(`Downtime Report for ${dateFilter || 'selected entries'} successfully SUBMITTED! Saved to Date-Wise History.`);
-      fetchDowntimeReports();
+      setSuccessMsg(
+        `Downtime entry for ${r.machine_code || r.machine}${r.operator_name ? ` (${r.operator_name})` : ''} submitted!`
+      );
+      await fetchDowntimeReports();
       await fetchDowntimeHistory();
-
-      // Auto-switch to History tab
-      setActiveTab('history');
     } catch (err) {
-      console.error('Failed to submit Downtime Report', err);
-      setError('Failed to submit downtime report. Please verify all entries.');
+      console.error('Failed to submit Downtime Report row', err);
+      setError('Failed to submit downtime entry. Please verify the values.');
     } finally {
-      setSaving(false);
+      setSavingRowKey(null);
     }
   };
 
@@ -602,6 +596,11 @@ export default function DowntimeReportsPage() {
                         <th rowSpan={2} style={{ padding: '5px 2px', border: '1px solid #94A3B8', width: '75px' }}>
                           STATUS
                         </th>
+                        {canManageDowntime && (
+                          <th rowSpan={2} style={{ padding: '5px 4px', border: '1px solid #94A3B8', width: '74px' }}>
+                            ACTION
+                          </th>
+                        )}
                       </tr>
 
                       <tr>
@@ -747,6 +746,45 @@ export default function DowntimeReportsPage() {
                                 {isSubmitted ? 'Submitted' : 'Pending'}
                               </span>
                             </td>
+
+                            {/* INDIVIDUAL SUBMIT ACTION */}
+                            {canManageDowntime && (
+                              <td style={{ padding: '4px 4px', border: '1px solid #CBD5E1', textAlign: 'center' }}>
+                                {(() => {
+                                  const rowKey = r.id || r.production_report_id || r.production_report || idx;
+                                  const isRowSaving = savingRowKey === rowKey;
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSubmitSingleRow(r, idx)}
+                                      disabled={isRowSaving}
+                                      style={{
+                                        padding: '4px 10px',
+                                        borderRadius: '5px',
+                                        fontSize: '10.5px',
+                                        fontWeight: '800',
+                                        border: 'none',
+                                        cursor: isRowSaving ? 'not-allowed' : 'pointer',
+                                        backgroundColor: isRowSaving
+                                          ? '#64748B'
+                                          : isSubmitted
+                                          ? '#2563EB'
+                                          : '#16A34A',
+                                        color: '#FFFFFF',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        gap: '4px',
+                                        whiteSpace: 'nowrap',
+                                      }}
+                                    >
+                                      <CheckCircle2 size={11} />
+                                      {isRowSaving ? 'Saving...' : isSubmitted ? 'Update' : 'Submit'}
+                                    </button>
+                                  );
+                                })()}
+                              </td>
+                            )}
                           </tr>
                         );
                       })}
@@ -755,33 +793,6 @@ export default function DowntimeReportsPage() {
                 </div>
               )}
             </div>
-
-            {/* Bottom Submit Action Bar */}
-            {canManageDowntime && reports.length > 0 && (
-              <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
-                <button
-                  onClick={handleSubmitDowntimeReport}
-                  disabled={saving}
-                  style={{
-                    padding: '10px 24px',
-                    borderRadius: '6px',
-                    fontSize: '13px',
-                    fontWeight: '900',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    backgroundColor: saving ? '#64748B' : '#16A34A',
-                    color: '#FFFFFF',
-                    border: 'none',
-                    cursor: saving ? 'not-allowed' : 'pointer',
-                    boxShadow: saving ? 'none' : '0 3px 8px rgba(22, 163, 74, 0.3)',
-                  }}
-                >
-                  <CheckCircle2 size={16} />
-                  {saving ? 'Saving Report...' : (allCompleted ? 'SAVE DOWNTIME CHANGES' : 'SUBMIT DOWNTIME REPORT')}
-                </button>
-              </div>
-            )}
           </>
         )}
 
