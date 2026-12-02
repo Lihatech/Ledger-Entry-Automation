@@ -5,6 +5,7 @@ import '../providers/auth_provider.dart';
 import '../providers/inspection_provider.dart';
 import '../services/api_service.dart';
 import 'app_home_screen.dart';
+import 'first_piece_trial_select_screen.dart';
 import 'inspection_voice_screen.dart';
 import 'machine_select_screen.dart';
 import 'operation_hourly_slot_screen.dart';
@@ -633,90 +634,28 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                 }),
               ],
 
-              if (isInspector) ...[
-                const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'FIRST PIECE INSPECTION TRIALS',
-                      style: TextStyle(
-                        color: Color(0xFF475569),
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.0,
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6FF),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: const Color(0xFFDBEAFE)),
-                      ),
-                      child: const Text(
-                        '1PC ONLY',
-                        style: TextStyle(
+              const SizedBox(height: 20),
+              Text(
+                isInspector
+                    ? 'SELECT OPERATION FOR 1ST PIECE INSPECTION'
+                    : 'SELECT PROCESS OPERATION TO INSPECT',
+                style: const TextStyle(
+                  color: Color(0xFF475569),
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1.0,
+                ),
+              ),
+              const SizedBox(height: 12),
+              _isLoading
+                  ? const Expanded(
+                      child: Center(
+                        child: CircularProgressIndicator(
                           color: Color(0xFF2563EB),
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
                         ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildTrialLaunchCard(
-                      1,
-                      '1ST PC #1',
-                      'Initial Setup Inspection',
-                      const Color(0xFF2563EB),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildTrialLaunchCard(
-                      2,
-                      '1ST PC #2',
-                      'Corrective Trial (If #1 Fails)',
-                      const Color(0xFFD97706),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildTrialLaunchCard(
-                      3,
-                      '1ST PC #3',
-                      'Final Check (If #2 Fails)',
-                      const Color(0xFF059669),
-                    ),
-                  ],
-                ),
-              ],
-
-              if (!isInspector) ...[
-                const SizedBox(height: 20),
-                const Text(
-                  'SELECT PROCESS OPERATION TO INSPECT',
-                  style: TextStyle(
-                    color: Color(0xFF475569),
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.0,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                _isLoading
-                    ? const Expanded(
-                        child: Center(
-                          child: CircularProgressIndicator(
-                            color: Color(0xFF2563EB),
-                          ),
-                        ),
-                      )
-                    : Expanded(
+                    )
+                  : Expanded(
                       child: RefreshIndicator(
                         onRefresh: _loadTemplates,
                         color: const Color(0xFF2563EB),
@@ -759,13 +698,26 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(14),
                                 onTap: () {
+                                  final tid = t['id'] as int? ?? 0;
                                   if (isInspector) {
-                                    _showInspectionTypeSelectionModal(
+                                    provider.selectedTemplate = t;
+                                    Navigator.push(
                                       context,
-                                      t,
-                                    );
+                                      MaterialPageRoute(
+                                        builder: (_) =>
+                                            FirstPieceTrialSelectScreen(
+                                              template: t,
+                                              isFirstPieceFilled:
+                                                  _isFirstPieceFilledForOp(tid),
+                                              firstPieceSessionId:
+                                                  _opFirstPieceInfo[tid]?['session_id']
+                                                      ?.toString(),
+                                            ),
+                                      ),
+                                    ).then((_) {
+                                      _loadTemplates();
+                                    });
                                   } else {
-                                    final tid = t['id'] as int? ?? 0;
                                     final List<int> completedSlotsForOp =
                                         _opCompletedSlots[tid] ?? [];
                                     final int activeSlotForOp =
@@ -1088,15 +1040,6 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                         ),
                       ),
                     ),
-              ] else if (_isLoading)
-                const Padding(
-                  padding: EdgeInsets.only(top: 24),
-                  child: Center(
-                    child: CircularProgressIndicator(
-                      color: Color(0xFF2563EB),
-                    ),
-                  ),
-                ),
             ],
           ),
         ),
