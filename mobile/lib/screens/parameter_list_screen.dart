@@ -104,14 +104,32 @@ class _ParameterListScreenState extends State<ParameterListScreen> {
       categoryFilter: categoryFilter,
     );
 
-    // Ensure inspection session is properly initialized with correct type
+    // Ensure inspection session is properly initialized with correct type & homepage shift
     final String type = isInspector ? 'first_piece' : 'hourly';
+    final selectedShift = auth.assignedShift == 'ALL'
+        ? provider.shift
+        : auth.assignedShift;
     if (provider.sessionId == null || provider.inspectionType != type) {
-      await provider.startSession(
+      final started = await provider.startSession(
+        shift: selectedShift,
         trial: isInspector ? 1 : 0,
         inspectionType: type,
         hourlySlot: provider.hourlySlot,
       );
+      if (!started) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                provider.errorMessage ?? 'Unable to start inspection session.',
+              ),
+              backgroundColor: const Color(0xFFDC2626),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+        return;
+      }
     }
 
     // Jump to requested parameter index

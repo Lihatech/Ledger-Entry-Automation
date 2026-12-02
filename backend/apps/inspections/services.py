@@ -395,6 +395,17 @@ class InspectionService:
             )
 
             if existing_session and not (actual_inspection_type == 'first_piece' and trial_number > 1 and not parent_session_id):
+                if actual_inspection_type == 'first_piece' and (
+                    existing_session.is_first_piece_finalized
+                    or existing_session.status in [
+                        InspectionSession.Status.FINALIZED_PASSED,
+                        InspectionSession.Status.FINALIZED_FAILED,
+                    ]
+                ):
+                    op_name = template.name if template and template.name else 'Inspection'
+                    raise PermissionError(
+                        f"1st Piece #{trial_number} for Operation '{op_name}' in Shift {shift} is already finalized and locked."
+                    )
                 return existing_session
 
             # No existing session : safe to create now (lock still held)

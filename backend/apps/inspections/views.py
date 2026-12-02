@@ -688,6 +688,11 @@ class StartInspectionView(APIView):
                 parent_session_id = d.get('parent_session_id'),
                 hourly_slot       = d.get('hourly_slot', 1),
             )
+        except PermissionError as e:
+            return Response(
+                {'error': str(e), 'is_first_piece_finalized': True},
+                status=status.HTTP_409_CONFLICT,
+            )
         except Exception as e:
             return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 

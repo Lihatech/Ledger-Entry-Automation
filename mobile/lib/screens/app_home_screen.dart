@@ -220,8 +220,9 @@ class _AppHomeScreenState extends State<AppHomeScreen>
     if (result['success'] == true) {
       // Keep server-side reports intact, but do not reuse a local session from
       // the previous shift when the next inspection screen is opened.
-      await Provider.of<InspectionProvider>(context, listen: false)
-          .resetSessionState();
+      final inspProvider = Provider.of<InspectionProvider>(context, listen: false);
+      await inspProvider.resetSessionState();
+      inspProvider.setShift(selected);
     }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
