@@ -668,34 +668,29 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                Row(
+                const SizedBox(height: 12),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: _buildTrialLaunchCard(
-                        1,
-                        '1ST PC #1',
-                        'Initial Setup',
-                        const Color(0xFF2563EB),
-                      ),
+                    _buildTrialLaunchCard(
+                      1,
+                      '1ST PC #1',
+                      'Initial Setup Inspection',
+                      const Color(0xFF2563EB),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _buildTrialLaunchCard(
-                        2,
-                        '1ST PC #2',
-                        'Corrective',
-                        const Color(0xFFD97706),
-                      ),
+                    const SizedBox(height: 12),
+                    _buildTrialLaunchCard(
+                      2,
+                      '1ST PC #2',
+                      'Corrective Trial (If #1 Fails)',
+                      const Color(0xFFD97706),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _buildTrialLaunchCard(
-                        3,
-                        '1ST PC #3',
-                        'Final Check',
-                        const Color(0xFF059669),
-                      ),
+                    const SizedBox(height: 12),
+                    _buildTrialLaunchCard(
+                      3,
+                      '1ST PC #3',
+                      'Final Check (If #2 Fails)',
+                      const Color(0xFF059669),
                     ),
                   ],
                 ),
@@ -1168,99 +1163,117 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: cardBorderColor,
           width: isActionable ? 1.5 : 1,
         ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
-      child: Column(
+      child: Row(
         children: [
-          Icon(icon, color: iconColor, size: 20),
-          const SizedBox(height: 4),
-          Text(
-            title,
-            style: TextStyle(
-              color: isActionable ? color : const Color(0xFF64748B),
-              fontWeight: FontWeight.bold,
-              fontSize: 11,
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: iconColor.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: iconColor, size: 22),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: isActionable ? color : const Color(0xFF475569),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                ),
+              ],
             ),
           ),
-          Text(
-            subtitle,
-            style: const TextStyle(color: Color(0xFF64748B), fontSize: 9),
-          ),
-          const SizedBox(height: 6),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () {
-                if (isLocked) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        '🔒 1ST PC #$trialNum is only unlocked if 1ST PC #${trialNum - 1} has out-of-spec readings.',
-                      ),
-                      backgroundColor: const Color(0xFFD97706),
-                      behavior: SnackBarBehavior.floating,
+          const SizedBox(width: 12),
+          ElevatedButton(
+            onPressed: () {
+              if (isLocked) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      '🔒 1ST PC #$trialNum is only unlocked if 1ST PC #${trialNum - 1} has out-of-spec readings.',
                     ),
-                  );
-                  return;
-                }
-                if (isPassed) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        '✅ 1ST PC #$trialNum is already completed and passed.',
-                      ),
-                      backgroundColor: const Color(0xFF059669),
-                      behavior: SnackBarBehavior.floating,
+                    backgroundColor: const Color(0xFFD97706),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+                return;
+              }
+              if (isPassed) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      '✅ 1ST PC #$trialNum is already completed and passed.',
                     ),
-                  );
-                  return;
-                }
-                if (isNotNeeded) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'ℹ️ Setup is already passed. Corrective trial is not needed.',
-                      ),
-                      backgroundColor: Color(0xFF2563EB),
-                      behavior: SnackBarBehavior.floating,
+                    backgroundColor: const Color(0xFF059669),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+                return;
+              }
+              if (isNotNeeded) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'ℹ️ Setup is already passed. Corrective trial is not needed.',
                     ),
-                  );
-                  return;
-                }
-                if (_templates.isNotEmpty) {
-                  _showOperationPickerForTrial(trialNum);
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('No active operation found for this part.'),
-                      backgroundColor: Colors.orangeAccent,
-                    ),
-                  );
-                }
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: btnColor,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                minimumSize: Size.zero,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                elevation: 0,
+                    backgroundColor: Color(0xFF2563EB),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+                return;
+              }
+              if (_templates.isNotEmpty) {
+                _showOperationPickerForTrial(trialNum);
+              } else {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('No active operation found for this part.'),
+                    backgroundColor: Colors.orangeAccent,
+                  ),
+                );
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: btnColor,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
               ),
-              child: Text(
-                btnText,
-                style: const TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                ),
+              elevation: 0,
+            ),
+            child: Text(
+              btnText,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
               ),
             ),
           ),
