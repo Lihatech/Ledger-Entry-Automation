@@ -29,11 +29,8 @@ class AuthProvider with ChangeNotifier {
   String? get userId => _userId?.toString();
   String? get userRole => _userRole;
   String get assignedShift => _assignedShift ?? 'ALL';
-  bool get isShiftLocked => _assignedShift != null && _assignedShift != 'ALL';
-  bool canAccessShift(String shift) =>
-      _assignedShift == null ||
-      _assignedShift == 'ALL' ||
-      _assignedShift == shift;
+  bool get isShiftLocked => false;
+  bool canAccessShift(String shift) => true;
   String? get fullName => _fullName;
   String? get firstName => _firstName;
   String? get lastName => _lastName;
