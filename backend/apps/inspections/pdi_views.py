@@ -142,7 +142,7 @@ class PDIReportOperationsView(APIView):
                 'part_id': template.part_id,
                 'part_number': template.part.part_number,
                 'part_name': template.part.part_name,
-                'parameter_count': template.parameters.count(),
+                'parameter_count': len(template.parameters.all()),
             })
         return Response(operations)
 
