@@ -22,7 +22,8 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
   String? _error;
   final Map<String, TextEditingController> _controllers = {};
   final Map<String, String> _visualJudgements = {};
-  final Map<String, Future<void>> _saveChains = {};
+  final Map<int, List<dynamic>> _operationsCache = {};
+  final ScrollController _scrollController = ScrollController();
   int _selectionRequest = 0;
 
   @override
@@ -33,6 +34,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
 
   @override
   void dispose() {
+    _scrollController.dispose();
     for (final controller in _controllers.values) controller.dispose();
     super.dispose();
   }
@@ -57,17 +59,21 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
   Future<void> _selectMachine(int? id) async {
     if (id == null) return;
     final request = ++_selectionRequest;
+    final cachedOps = _operationsCache[id];
     setState(() {
       _machineId = id;
       _templateId = null;
       _parameters = [];
-      _operations = [];
+      _operations = cachedOps ?? [];
       _reportId = null;
-      _loading = true;
+      _sample = 1;
+      _loading = cachedOps == null;
       _error = null;
     });
+    if (cachedOps != null) return;
     try {
       final operations = await ApiService.getPdiOperations(id);
+      _operationsCache[id] = operations;
       if (!mounted) return;
       if (request != _selectionRequest || _machineId != id) return;
       setState(() {
@@ -92,18 +98,17 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
       _templateId = id;
       _parameters = [];
       _reportId = null;
+      _sample = 1;
       _loading = true;
       _error = null;
     });
     try {
-      final result = await Future.wait([
-        ApiService.getPdiParameters(id),
-        ApiService.createPdiReport(machineId: machineId, templateId: id),
-      ]);
+      // createPdiReport already returns parameter_snapshot + existing readings in 1 call
+      final report = await ApiService.createPdiReport(machineId: machineId, templateId: id);
       if (!mounted) return;
       if (request != _selectionRequest || _machineId != machineId || _templateId != id) return;
-      final parameters = result[0] as List<dynamic>;
-      final report = result[1] as Map<String, dynamic>;
+      final parameters = (report['parameter_snapshot'] as List<dynamic>?) ??
+          await ApiService.getPdiParameters(id);
       _restoreReadings(parameters, report['readings'] as List<dynamic>? ?? const []);
       setState(() {
         _parameters = parameters;
@@ -139,40 +144,85 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
     }
   }
 
-  Future<void> _save(int parameterId, Map<String, dynamic> parameter) async {
-    if (_reportId == null) return;
-    final key = '${parameterId}_$_sample';
-    final isVisual = parameter['measurement_type'] == 'visual';
-    final value = isVisual ? null : _controllers[key]?.text.trim();
-    if (!isVisual && (value == null || value.isEmpty)) return;
+  Future<bool> _saveCurrentJobReadings() async {
+    if (_reportId == null) return false;
     final reportId = _reportId!;
     final sampleNumber = _sample;
-    final judgement = isVisual ? _visualJudgements[key] : null;
-    final previous = _saveChains[key] ?? Future<void>.value();
-    final save = previous.then((_) async {
-      await ApiService.savePdiReading(
-          reportId: reportId, parameterId: parameterId, sampleNumber: sampleNumber,
-          numericValue: value, judgement: judgement);
-    });
-    _saveChains[key] = save.catchError((_) {});
-    try {
-      await save;
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('PDI reading saved')));
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    final tasks = <Future<dynamic>>[];
+
+    for (final raw in _parameters) {
+      final parameter = Map<String, dynamic>.from(raw as Map);
+      final parameterId = parameter['id'] as int;
+      final key = '${parameterId}_$sampleNumber';
+      final isVisual = parameter['measurement_type'] == 'visual';
+
+      if (isVisual) {
+        final judgement = _visualJudgements[key];
+        if (judgement == null || judgement.isEmpty) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Select judgement for ${parameter['parameter_code']} (X$sampleNumber)')),
+            );
+          }
+          return false;
+        }
+        tasks.add(ApiService.savePdiReading(
+          reportId: reportId,
+          parameterId: parameterId,
+          sampleNumber: sampleNumber,
+          judgement: judgement,
+        ));
+      } else {
+        final value = _controllers[key]?.text.trim() ?? '';
+        if (value.isEmpty) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Enter value for ${parameter['parameter_code']} (X$sampleNumber)')),
+            );
+          }
+          return false;
+        }
+        tasks.add(ApiService.savePdiReading(
+          reportId: reportId,
+          parameterId: parameterId,
+          sampleNumber: sampleNumber,
+          numericValue: value,
+        ));
+      }
     }
+
+    await Future.wait(tasks);
+    return true;
   }
 
-  Future<void> _submit() async {
-    if (_reportId == null) return;
+  Future<void> _nextOrSubmit() async {
+    if (_reportId == null || _saving) return;
     setState(() => _saving = true);
     try {
-      await ApiService.submitPdiReport(_reportId!);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('PDI report submitted for review')));
-      Navigator.pop(context);
+      final saved = await _saveCurrentJobReadings();
+      if (!saved || !mounted) return;
+
+      if (_sample < 5) {
+        setState(() => _sample += 1);
+        if (_scrollController.hasClients) {
+          _scrollController.animateTo(
+            0,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOut,
+          );
+        }
+      } else {
+        await ApiService.submitPdiReport(_reportId!);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Complete PDI report (X1–X5) submitted for review')),
+        );
+        Navigator.pop(context);
+      }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -187,6 +237,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
           : RefreshIndicator(
               onRefresh: _loadMachines,
               child: ListView(
+                controller: _scrollController,
                 padding: const EdgeInsets.all(16),
                 children: [
                   const Text('Pre-Dispatch Inspection', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
@@ -213,6 +264,10 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
                     )).toList(),
                     onChanged: _selectOperation,
                   ),
+                  if (_loading && _machines.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    const LinearProgressIndicator(),
+                  ],
                   if (_parameters.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     SegmentedButton<int>(
@@ -237,6 +292,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
                             const SizedBox(height: 8),
                             visual
                                 ? DropdownButtonFormField<String>(
+                                    key: ValueKey('pdi_visual_${id}_$_sample'),
                                     value: _visualJudgements[key],
                                     decoration: const InputDecoration(labelText: 'Judgement', border: OutlineInputBorder()),
                                     items: const [
@@ -251,13 +307,22 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
                                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                                     decoration: InputDecoration(labelText: 'X$_sample value (${parameter['unit'] ?? ''})', border: const OutlineInputBorder()),
                                   ),
-                            Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => _save(id, parameter), child: const Text('Save reading'))),
                           ]),
                         ),
                       );
                     }),
                     const SizedBox(height: 8),
-                    FilledButton.icon(onPressed: _saving ? null : _submit, icon: const Icon(Icons.send), label: const Text('Submit PDI Report')),
+                    FilledButton.icon(
+                      onPressed: _saving ? null : _nextOrSubmit,
+                      icon: Icon(_sample < 5 ? Icons.arrow_forward : Icons.send),
+                      label: Text(
+                        _saving
+                            ? 'Saving...'
+                            : _sample < 5
+                                ? 'Go to Next Report (X${_sample + 1})'
+                                : 'Submit Complete Report',
+                      ),
+                    ),
                   ],
                 ],
               ),
