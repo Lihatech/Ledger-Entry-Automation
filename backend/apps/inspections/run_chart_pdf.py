@@ -90,6 +90,17 @@ def _chart_drawing(report, readings):
     return drawing
 
 
+def _fit_text(pdf, text, font_name, font_size, max_width):
+    """Truncate text with ellipsis if it exceeds max_width."""
+    text = str(text or '')
+    if pdf.stringWidth(text, font_name, font_size) <= max_width:
+        return text
+    ellipsis = '...'
+    while text and pdf.stringWidth(text + ellipsis, font_name, font_size) > max_width:
+        text = text[:-1]
+    return text + ellipsis
+
+
 def generate_run_chart_pdf(report):
     buffer = BytesIO()
     readings = list(report.readings.select_related('recorded_by').order_by('piece_number'))
@@ -99,44 +110,98 @@ def generate_run_chart_pdf(report):
     pdf = canvas.Canvas(buffer, pagesize=page_size)
     pdf.setTitle(f'Run Chart - {report.parameter_name}')
 
+    factory = getattr(getattr(getattr(report.machine, 'plant', None), 'factory', None), 'name', None)
+    company_name = (factory or 'SAPOTECH COMPONENTS PVT. LTD.').strip().upper()
+
     for page_index in range(page_count):
         page_readings = readings[page_index * 33:(page_index + 1) * 33]
         left, right = 24, page_width - 24
-        plot_left, plot_right = 54, right - 30
+        plot_left, plot_right = left + 34, right - 52
         header_top = page_height - 24
-        header_bottom = page_height - 110
-        grid_top, grid_bottom = page_height - 118, 125
+        row_h = 22
+        title_h = 24
+        header_bottom = header_top - title_h - (3 * row_h)  # 4 clean rows total
+        grid_top = header_bottom - 8
+        job_row_h = 20
+        grid_bottom = 126
         plot_width, plot_height = plot_right - plot_left, grid_top - grid_bottom
-        thin = colors.HexColor('#111827')
+        border_color = colors.HexColor('#111827')
 
-        pdf.setStrokeColor(thin)
-        pdf.setLineWidth(0.6)
+        # ── 1. Header Table (4 rows: Title + 3 metadata rows) ───────────────
+        pdf.setStrokeColor(border_color)
+        pdf.setLineWidth(0.8)
         pdf.rect(left, header_bottom, right - left, header_top - header_bottom)
-        for y_line in (header_top - 20, header_top - 43, header_top - 66, header_top - 89):
+
+        y_title_bottom = header_top - title_h
+        y_row2_bottom = y_title_bottom - row_h
+        y_row3_bottom = y_row2_bottom - row_h
+
+        pdf.setLineWidth(0.6)
+        for y_line in (y_title_bottom, y_row2_bottom, y_row3_bottom):
             pdf.line(left, y_line, right, y_line)
-        header_cols = [left, 220, 330, 440, 565, 690, right]
-        for x_line in header_cols[1:-1]:
-            pdf.line(x_line, header_bottom, x_line, header_top)
 
-        pdf.setFont('Helvetica-Bold', 9)
-        pdf.drawString(left + 4, header_top - 14, 'SAPOTECH COMPONENTS PVT.')
-        pdf.drawString(left + 4, header_top - 25, 'LTD.')
-        pdf.setFont('Helvetica-Bold', 11)
-        pdf.drawCentredString(385, header_top - 14, 'Run Chart (Stop Light Control Chart)')
-        pdf.setFont('Helvetica', 7)
-        pdf.drawString(575, header_top - 14, f'Page: {page_index + 1}/{page_count}')
-        pdf.drawString(left + 4, header_top - 35, f'Part Name: {report.part.part_number} - {report.part.part_name}')
-        pdf.drawString(225, header_top - 35, f'Characteristic: {report.parameter_name}')
-        pdf.drawString(445, header_top - 35, f'Machine: {report.machine.machine_code} - {report.machine.name}')
-        pdf.drawString(695, header_top - 35, 'Sample Freq: 100%')
-        pdf.drawString(left + 4, header_top - 58, f'Operation: {report.template.name}')
-        pdf.drawString(225, header_top - 58, f'Specification: {report.lower_limit} to {report.upper_limit} {report.unit}')
-        pdf.drawString(445, header_top - 58, f'Date/Shift: {report.report_date} / {report.shift}')
-        pdf.drawString(695, header_top - 58, f'Operator Name: {report.operator.display_name}')
-        pdf.drawString(left + 4, header_bottom + 8, f'Lower Limit: {report.lower_limit} {report.unit}')
-        pdf.drawString(225, header_bottom + 8, f'Mean Size: {report.nominal_value} {report.unit}')
-        pdf.drawString(445, header_bottom + 8, f'Upper Limit: {report.upper_limit} {report.unit}')
+        # Row 1 (Title row): [Company | Run Chart Title | Page]
+        col1_x = left + 196
+        col3_x = right - 120
+        pdf.line(col1_x, y_title_bottom, col1_x, header_top)
+        pdf.line(col3_x, y_title_bottom, col3_x, header_top)
 
+        # Rows 2-4 (4 equal-ish metadata columns)
+        meta_cols = [left, left + 196, left + 406, left + 616, right]
+        for x_line in meta_cols[1:-1]:
+            pdf.line(x_line, header_bottom, x_line, y_title_bottom)
+
+        # Title row text
+        pdf.setFillColor(border_color)
+        comp_font_size = 8.5 if pdf.stringWidth(company_name, 'Helvetica-Bold', 8.5) <= 186 else 7.5
+        pdf.setFont('Helvetica-Bold', comp_font_size)
+        pdf.drawCentredString((left + col1_x) / 2, y_title_bottom + 8, _fit_text(pdf, company_name, 'Helvetica-Bold', comp_font_size, 188))
+
+        pdf.setFont('Helvetica-Bold', 12)
+        pdf.drawCentredString((col1_x + col3_x) / 2, y_title_bottom + 7, 'Run Chart (Stop Light Control Chart)')
+
+        pdf.setFont('Helvetica-Bold', 8)
+        pdf.drawCentredString((col3_x + right) / 2, y_title_bottom + 8, f'Page: {page_index + 1} / {page_count}')
+
+        # Metadata rows text
+        op_display = report.operator.display_name if report.operator else '-'
+        meta_rows = [
+            (
+                y_row2_bottom + 7,
+                [
+                    f'Part: {report.part.part_number} - {report.part.part_name}',
+                    f'Characteristic: {report.parameter_name}',
+                    f'Machine: {report.machine.machine_code} - {report.machine.name}',
+                    'Sample Freq: 100%',
+                ],
+            ),
+            (
+                y_row3_bottom + 7,
+                [
+                    f'Operation: {report.template.name}',
+                    f'Spec: {report.lower_limit} to {report.upper_limit} {report.unit}',
+                    f'Date / Shift: {report.report_date} / Shift {report.shift}',
+                    f'Operator: {op_display}',
+                ],
+            ),
+            (
+                header_bottom + 7,
+                [
+                    f'Lower Limit: {report.lower_limit} {report.unit}',
+                    f'Mean Size: {report.nominal_value} {report.unit}',
+                    f'Upper Limit: {report.upper_limit} {report.unit}',
+                    f'Total Readings: {len(readings)}',
+                ],
+            ),
+        ]
+        pdf.setFont('Helvetica', 7.5)
+        for y_text, cells in meta_rows:
+            for col_idx, cell_text in enumerate(cells):
+                x0 = meta_cols[col_idx] + 5
+                max_w = (meta_cols[col_idx + 1] - meta_cols[col_idx]) - 10
+                pdf.drawString(x0, y_text, _fit_text(pdf, cell_text, 'Helvetica', 7.5, max_w))
+
+        # ── 2. Stop-Light Bands & Grid ──────────────────────────────────────
         lower, nominal, upper = map(float, (report.lower_limit, report.nominal_value, report.upper_limit))
         span = max(upper - lower, 0.001)
         graph_min, graph_max = lower - span * 0.15, upper + span * 0.15
@@ -144,19 +209,23 @@ def generate_run_chart_pdf(report):
             report.lower_limit, report.nominal_value, report.upper_limit,
             getattr(report.parameter, 'measurement_type', 'dimensional'),
         ))
+
         def y(value):
             value = max(graph_min, min(graph_max, float(value)))
             return grid_bottom + ((value - graph_min) / (graph_max - graph_min)) * plot_height
 
-        for low, high, fill in (
-            (graph_min, lower, '#EF4444'), (lower, warning_low, '#FEF08A'),
-            (warning_low, warning_high, '#A3D63F'), (warning_high, upper, '#FEF08A'),
+        bands = (
+            (graph_min, lower, '#EF4444'),
+            (lower, warning_low, '#FEF08A'),
+            (warning_low, warning_high, '#A3D63F'),
+            (warning_high, upper, '#FEF08A'),
             (upper, graph_max, '#EF4444'),
-        ):
+        )
+        for low, high, fill in bands:
             pdf.setFillColor(colors.HexColor(fill))
             pdf.rect(plot_left, y(low), plot_width, y(high) - y(low), stroke=0, fill=1)
 
-        pdf.setStrokeColor(thin)
+        pdf.setStrokeColor(colors.HexColor('#334155'))
         pdf.setLineWidth(0.35)
         for row in range(31):
             gy = grid_bottom + row * plot_height / 30
@@ -164,77 +233,133 @@ def generate_run_chart_pdf(report):
         for column in range(34):
             gx = plot_left + column * plot_width / 33
             pdf.line(gx, grid_bottom, gx, grid_top)
-        pdf.setLineWidth(1.2)
+
+        # Limit & Nominal lines
+        pdf.setLineWidth(1.3)
         for value, color in ((lower, '#DC2626'), (nominal, '#111827'), (upper, '#DC2626')):
             pdf.setStrokeColor(colors.HexColor(color))
             pdf.line(plot_left, y(value), plot_right, y(value))
-        pdf.setFillColor(colors.HexColor('#111827'))
-        pdf.setFont('Helvetica', 6)
-        pdf.drawCentredString(plot_left - 20, grid_bottom + plot_height / 2, 'IN MICRONS')
 
-        pdf.setFillColor(colors.HexColor('#111827'))
-        pdf.setFont('Helvetica-Bold', 7)
-        pdf.setStrokeColor(colors.HexColor('#0F766E'))
-        pdf.setLineWidth(1.1)
-        for index, reading in enumerate(page_readings):
-            px = plot_left + ((index + 0.5) / 33) * plot_width
-            py = y(reading.measured_value)
-            if index:
-                pdf.line(previous_x, previous_y, px, py)
-            zone_color = {'green': '#0F766E', 'yellow': '#D97706', 'red': '#B91C1C'}.get(reading.zone, '#0F766E')
-            pdf.setStrokeColor(colors.HexColor(zone_color))
-            pdf.setFillColor(colors.white)
-            pdf.circle(px, py, 2.8, stroke=1, fill=1)
+        # Left "IN MICRONS" label box
+        pdf.setStrokeColor(border_color)
+        pdf.setLineWidth(0.8)
+        pdf.rect(left, grid_bottom, plot_left - left, plot_height)
+        pdf.setFillColor(border_color)
+        pdf.setFont('Helvetica-Bold', 6.5)
+        pdf.drawCentredString((left + plot_left) / 2, grid_bottom + plot_height / 2 + 4, 'IN')
+        pdf.drawCentredString((left + plot_left) / 2, grid_bottom + plot_height / 2 - 5, 'MICRONS')
+
+        # ── 3. Bold Black Connecting Line, Dots & Readable Values ───────────
+        coords = [
+            (plot_left + ((index + 0.5) / 33) * plot_width, y(reading.measured_value), reading)
+            for index, reading in enumerate(page_readings)
+        ]
+        if len(coords) >= 2:
+            pdf.setStrokeColor(colors.HexColor('#000000'))
+            pdf.setLineWidth(2.0)
+            path = pdf.beginPath()
+            path.moveTo(coords[0][0], coords[0][1])
+            for px, py, _ in coords[1:]:
+                path.lineTo(px, py)
+            pdf.drawPath(path, stroke=1, fill=0)
+
+        for px, py, reading in coords:
+            zone_color = {'green': '#15803D', 'yellow': '#D97706', 'red': '#B91C1C'}.get(reading.zone, '#15803D')
+            pdf.setStrokeColor(colors.HexColor('#000000'))
+            pdf.setLineWidth(1.0)
+            pdf.setFillColor(colors.HexColor(zone_color))
+            pdf.circle(px, py, 3.2, stroke=1, fill=1)
+
             value_label = f'{float(reading.measured_value):g}'
-            pdf.setFillColor(colors.HexColor('#111827'))
-            pdf.setFont('Helvetica-Bold', 5.5)
-            value_width = pdf.stringWidth(value_label, 'Helvetica-Bold', 5.5)
-            pdf.drawString(px - value_width / 2, py + 6, value_label)
+            pdf.setFont('Helvetica-Bold', 7.5)
+            value_width = pdf.stringWidth(value_label, 'Helvetica-Bold', 7.5)
+            label_y = py - 12 if py + 14 > grid_top else py + 6
+            pdf.setFillColor(colors.white)
+            pdf.rect(px - value_width / 2 - 1.5, label_y - 1.5, value_width + 3, 9.5, stroke=0, fill=1)
+            pdf.setFillColor(colors.HexColor('#0F172A'))
+            pdf.drawCentredString(px, label_y, value_label)
+
             reason = str(getattr(reading, 'warning_reason', '') or '').strip()
             if reason:
                 short_reason = reason if len(reason) <= 28 else f'{reason[:25]}...'
-                label_width = min(150, max(30, len(short_reason) * 3.1 + 8))
+                label_width = min(150, max(34, len(short_reason) * 3.3 + 8))
+                reason_y = py + 15 if label_y < py else py - 14
                 pdf.setFillColor(colors.white)
                 pdf.setStrokeColor(colors.HexColor('#475569'))
-                pdf.setLineWidth(0.35)
-                pdf.roundRect(px + 3, py - 11, label_width, 9, 2, stroke=1, fill=1)
+                pdf.setLineWidth(0.4)
+                pdf.roundRect(px + 4, reason_y, label_width, 10, 2, stroke=1, fill=1)
                 pdf.setFillColor(colors.HexColor('#111827'))
-                pdf.setFont('Helvetica-Bold', 5.5)
-                pdf.drawString(px + 7, py - 8, short_reason)
-            previous_x, previous_y = px, py
+                pdf.setFont('Helvetica-Bold', 6)
+                pdf.drawString(px + 8, reason_y + 2.5, short_reason)
 
-        # Zone labels and job-number row match the supplied official template.
-        pdf.setFillColor(colors.HexColor('#111827'))
-        pdf.setFont('Helvetica', 7)
-        for index, reading in enumerate(page_readings):
-            px = plot_left + ((index + 0.5) / 33) * plot_width
-            pdf.drawCentredString(px, grid_bottom - 12, str(reading.piece_number))
+        # ── 4. Job No. Row with Proper Individual Column Boxes ───────────────
+        job_bottom = grid_bottom - job_row_h
+        pdf.setStrokeColor(border_color)
+        pdf.setLineWidth(0.8)
+        pdf.rect(left, job_bottom, plot_left - left, job_row_h)
+        pdf.rect(plot_left, job_bottom, plot_width, job_row_h)
+        pdf.setLineWidth(0.4)
+        for column in range(1, 33):
+            gx = plot_left + column * plot_width / 33
+            pdf.line(gx, job_bottom, gx, grid_bottom)
+
+        pdf.setFillColor(border_color)
         pdf.setFont('Helvetica-Bold', 7)
-        pdf.drawString(left + 3, grid_bottom - 12, 'Job No.')
-        pdf.setFont('Helvetica', 7)
-        pdf.drawCentredString(plot_right + 14, grid_top - 18, 'Red Zone')
-        pdf.drawCentredString(plot_right + 14, grid_top - 55, 'Yellow Zone')
-        pdf.drawCentredString(plot_right + 14, grid_bottom + plot_height / 2, 'Green Zone')
-        pdf.drawCentredString(plot_right + 14, grid_bottom + 35, 'Yellow Zone')
-        pdf.drawCentredString(plot_right + 14, grid_bottom + 12, 'Red Zone')
-        pdf.setStrokeColor(thin)
-        pdf.rect(plot_left, grid_bottom - 20, plot_width, 20)
-        pdf.rect(plot_right, grid_bottom, 30, plot_height)
+        pdf.drawCentredString((left + plot_left) / 2, job_bottom + 7, 'Job No.')
+        pdf.setFont('Helvetica-Bold', 7)
+        for idx in range(33):
+            px = plot_left + ((idx + 0.5) / 33) * plot_width
+            piece_no = page_readings[idx].piece_number if idx < len(page_readings) else (page_index * 33 + idx + 1)
+            pdf.drawCentredString(px, job_bottom + 7, str(piece_no))
 
-        footer_top = 104
+        # ── 5. Right-Side Zone Labels Box with Band Dividers ────────────────
+        zone_w = right - plot_right
+        pdf.setStrokeColor(border_color)
+        pdf.setLineWidth(0.8)
+        pdf.rect(plot_right, grid_bottom, zone_w, plot_height)
+        pdf.rect(plot_right, job_bottom, zone_w, job_row_h)
+        pdf.setLineWidth(0.5)
+        for boundary_val in (lower, warning_low, warning_high, upper):
+            by = y(boundary_val)
+            pdf.line(plot_right, by, right, by)
+
+        pdf.setFillColor(border_color)
+        pdf.setFont('Helvetica-Bold', 6.5)
+        zone_bands = [
+            (upper, graph_max, 'Red Zone'),
+            (warning_high, upper, 'Yellow Zone'),
+            (warning_low, warning_high, 'Green Zone'),
+            (lower, warning_low, 'Yellow Zone'),
+            (graph_min, lower, 'Red Zone'),
+        ]
+        for z_low, z_high, z_label in zone_bands:
+            z_mid = (y(z_low) + y(z_high)) / 2 - 2
+            pdf.drawCentredString(plot_right + zone_w / 2, z_mid, z_label)
+
+        # Outer border around entire chart block
+        pdf.setStrokeColor(border_color)
+        pdf.setLineWidth(0.9)
+        pdf.rect(left, job_bottom, right - left, grid_top - job_bottom)
+
+        # ── 6. Footer Box ───────────────────────────────────────────────────
+        footer_top = 100
+        pdf.setLineWidth(0.8)
         pdf.rect(left, 28, right - left, footer_top - 28)
-        pdf.line(left, 58, right, 58)
+        pdf.setLineWidth(0.6)
+        pdf.line(left, 56, right, 56)
         pdf.line(310, 28, 310, footer_top)
         pdf.line(560, 28, 560, footer_top)
-        pdf.setFont('Helvetica', 6)
-        pdf.drawString(left + 4, footer_top - 10, 'Process Control Rules:')
-        pdf.drawString(left + 4, footer_top - 20, '1. Check the first piece before production continues.')
-        pdf.drawString(left + 4, footer_top - 30, '2. Stop production if any reading reaches the red zone.')
-        pdf.drawString(left + 4, footer_top - 40, '3. Review the process when repeated readings enter the yellow zone.')
-        pdf.drawString(315, footer_top - 10, 'Remarks:')
-        pdf.drawCentredString(170, 39, f'Inspected By: {report.operator.display_name}')
-        pdf.drawCentredString(435, 39, 'SCPL/FT/PRD -')
-        pdf.drawCentredString(690, 39, 'Approved By: ____________________')
+        pdf.setFont('Helvetica-Bold', 6.5)
+        pdf.drawString(left + 5, footer_top - 11, 'Process Control Rules:')
+        pdf.setFont('Helvetica', 6.5)
+        pdf.drawString(left + 5, footer_top - 21, '1. Check the first piece before production continues.')
+        pdf.drawString(left + 5, footer_top - 31, '2. Stop production if any reading reaches the red zone.')
+        pdf.drawString(left + 5, footer_top - 41, '3. Review the process when repeated readings enter the yellow zone.')
+        pdf.setFont('Helvetica-Bold', 7)
+        pdf.drawString(316, footer_top - 12, 'Remarks:')
+        pdf.drawCentredString(167, 38, f'Inspected By: {op_display}')
+        pdf.drawCentredString(435, 38, 'SCPL/FT/PRD -')
+        pdf.drawCentredString(690, 38, 'Approved By: ____________________')
         pdf.showPage()
 
     pdf.save()
