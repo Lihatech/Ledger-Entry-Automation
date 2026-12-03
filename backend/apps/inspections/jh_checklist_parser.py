@@ -127,7 +127,8 @@ _SHIVAJI_TOKENS = [
     # Vowel signs & modifiers
     ('ao', 'ो'), ('aO', 'ौ'), ('a^', 'ॉ'), ('a', 'ा'),
     ('I', 'ी'), ('u', 'ु'), ('U', 'ू'), ('o', 'े'), ('O', 'ै'),
-    ('M', 'ं'), (':', 'ः'), ('^', 'ॅ'), ('`', '्र'), ('~', '्'), ('R', 'ृ'),
+    ('M', 'ं'), (':', 'ः'), ('^', 'ॅ'), ('`', '्र'),
+    ('~', 'त्र'), ('$', 'रु'), ('Ë', 'क्र'), ('R', 'ृ'),
 ]
 
 
@@ -160,13 +161,14 @@ def _convert_shivaji_word(word: str) -> str:
             idx += 1
 
     text = ''.join(out)
-    # Remove virama before aa-matra if any half-consonant + 'a' slipped through
-    text = text.replace('्ा', '')
+    # Collapse double virama (e.g. half consonant + ्र/क्र/त्र) and virama before vowel signs
+    text = text.replace('््', '्')
+    text = re.sub(r'्([ािीुूृेैोौॉॅ])', r'\1', text)
     # Move pre-consonant \x01 (ि) after the following consonant cluster
-    text = re.sub(r'\x01([क-हळक्षज्ञ](?:्[क-हळक्षज्ञ]|्र)*)', r'\1ि', text)
+    text = re.sub(r'\x01([क-हळक्षज्ञ](?:्[क-हळक्षज्ञ])*)', r'\1ि', text)
     text = text.replace('\x01', 'ि')
     # Move post-syllable \x02 (reph र्) before the preceding consonant cluster + matra
-    text = re.sub(r'([क-हळक्षज्ञ](?:्[क-हळक्षज्ञ]|्र)*[ािीुूृेैोौॉॅ]?)\x02', r'र्\1', text)
+    text = re.sub(r'([क-हळक्षज्ञ](?:्[क-हळक्षज्ञ])*[ािीुूृेैोौॉॅ]?)\x02', r'र्\1', text)
     text = text.replace('\x02', '-')
     return text
 
