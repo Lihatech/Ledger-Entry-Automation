@@ -53,6 +53,7 @@ from .pdi_views import (
     PDIReportDetailView,
     PDIReportSubmitView,
     PDIReportListView,
+    PDIReportExcelView,
 )
 
 router = SimpleRouter()
@@ -86,6 +87,7 @@ urlpatterns = [
     path('pdi/reports/<uuid:report_id>/', PDIReportDetailView.as_view(), name='pdi-report-detail'),
     path('pdi/reports/<uuid:report_id>/readings/', PDIReportReadingView.as_view(), name='pdi-report-reading'),
     path('pdi/reports/<uuid:report_id>/submit/', PDIReportSubmitView.as_view(), name='pdi-report-submit'),
+    path('pdi/reports/<uuid:report_id>/xlsx/', PDIReportExcelView.as_view(), name='pdi-report-xlsx'),
 
     # Inspector & Setup flow
     path('first-piece-status/',             FirstPieceStatusView.as_view(),   name='first-piece-status'),
