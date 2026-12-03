@@ -1,10 +1,15 @@
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+import io
 import uuid
 
 from django.db import IntegrityError, transaction
 from django.db.models import Q
+from django.http import HttpResponse
 from django.utils import timezone
+import openpyxl
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -36,12 +41,16 @@ def _parameter_snapshot(parameter):
         'lower_limit': str(parameter.lower_limit) if parameter.lower_limit is not None else None,
         'upper_limit': str(parameter.upper_limit) if parameter.upper_limit is not None else None,
         'measurement_type': parameter.measurement_type,
+        'is_critical': bool(getattr(parameter, 'is_critical', False)),
+        'sc_cc': 'CC' if getattr(parameter, 'is_critical', False) else '-',
         'sequence_order': parameter.sequence_order,
     }
 
 
 def _report_data(report, include_readings=True):
     snapshot = report.parameter_snapshot or []
+    factory = getattr(getattr(getattr(report.machine, 'plant', None), 'factory', None), 'name', None)
+    company_name = (report.customer_name or factory or '').strip()
     readings = []
     if include_readings:
         readings = [
@@ -72,6 +81,8 @@ def _report_data(report, include_readings=True):
         'part_name': report.part.part_name,
         'template_id': report.template_id,
         'operation_name': report.template.name or 'Operation',
+        'company_name': company_name,
+        'factory_name': (factory or '').strip(),
         'customer_name': report.customer_name,
         'invoice_number': report.invoice_number,
         'supplied_quantity': report.supplied_quantity,
@@ -356,3 +367,208 @@ class PDIReportListView(APIView):
         items = list(reports[offset:offset + page_size + 1])
         has_more = len(items) > page_size
         return Response({'results': [_report_data(report, include_readings=False) for report in items[:page_size]], 'page': page, 'page_size': page_size, 'has_more': has_more})
+
+
+def generate_pdi_qa_fr06_xlsx(report):
+    """Generate the official Format No. QA/FR-06 Pre-Dispatch Inspection Excel workbook."""
+    data = _report_data(report, include_readings=True)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "PDI Report"
+
+    thin_side = Side(style='thin', color='111827')
+    border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+    title_font = Font(name="Arial", size=14, bold=True)
+    bold_font = Font(name="Arial", size=10, bold=True)
+    reg_font = Font(name="Arial", size=10)
+    header_fill = PatternFill(start_color="E0F2FE", end_color="E0F2FE", fill_type="solid")
+    sub_fill = PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid")
+    center = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    left_align = Alignment(horizontal="left", vertical="center", wrap_text=True)
+
+    # Row 1-2: Title Banner
+    ws.merge_cells("A1:B2")
+    ws["A1"] = (data.get('factory_name') or data.get('company_name') or 'PRE-DISPATCH').upper()
+    ws["A1"].font = bold_font
+    ws["A1"].alignment = center
+
+    ws.merge_cells("C1:I2")
+    ws["C1"] = "PRE-DISPATCH INSPECTION REPORT"
+    ws["C1"].font = title_font
+    ws["C1"].alignment = center
+
+    ws.merge_cells("J1:K1")
+    ws["J1"] = "Format No.:- QA/FR-06"
+    ws["J1"].font = bold_font
+    ws["J1"].alignment = left_align
+
+    ws.merge_cells("J2:K2")
+    ws["J2"] = "Rev. No.-00/01.07.2024"
+    ws["J2"].font = reg_font
+    ws["J2"].alignment = left_align
+
+    for r in (1, 2):
+        for c in range(1, 12):
+            cell = ws.cell(row=r, column=c)
+            cell.fill = header_fill
+            cell.border = border
+
+    # Row 3: Company / Machine metadata
+    ws.merge_cells("A3:D3")
+    ws["A3"] = f"Company Name:- {data.get('company_name') or '—'}"
+    ws["A3"].font = bold_font
+    ws["A3"].alignment = left_align
+
+    ws.merge_cells("E3:K3")
+    ws["E3"] = f"Machine:- {data.get('machine_code')} ({data.get('machine_name')})  |  Operation:- {data.get('operation_name')}"
+    ws["E3"].font = reg_font
+    ws["E3"].alignment = left_align
+    for c in range(1, 12):
+        ws.cell(row=3, column=c).border = border
+
+    # Row 4: Date, Heat No., Part Name & No.
+    ws.merge_cells("A4:D4")
+    ws["A4"] = f"Date:- {data.get('report_date')}"
+    ws["A4"].font = bold_font
+    ws["A4"].alignment = left_align
+
+    ws["E4"] = "Heat No. :- —"
+    ws["E4"].font = reg_font
+    ws["E4"].alignment = left_align
+
+    ws.merge_cells("F4:K4")
+    ws["F4"] = f"Part Name & No.:- {data.get('part_name')} ({data.get('part_number')})"
+    ws["F4"].font = bold_font
+    ws["F4"].alignment = left_align
+    for c in range(1, 12):
+        ws.cell(row=4, column=c).border = border
+
+    # Rows 5-6: Table Headers
+    ws.merge_cells("A5:A6")
+    ws["A5"] = "Sr No"
+    ws.merge_cells("B5:B6")
+    ws["B5"] = "Description of Parameter"
+    ws.merge_cells("C5:C6")
+    ws["C5"] = "SC/CC"
+    ws.merge_cells("D5:D6")
+    ws["D5"] = "Specification"
+    ws.merge_cells("E5:E6")
+    ws["E5"] = "TYPE OF GAUGE & TOOL"
+    ws.merge_cells("F5:J5")
+    ws["F5"] = "SIPL Observations"
+    for idx in range(1, 6):
+        ws.cell(row=6, column=5 + idx, value=float(idx))
+    ws.merge_cells("K5:K6")
+    ws["K5"] = "Remarks"
+
+    for r in (5, 6):
+        for c in range(1, 12):
+            cell = ws.cell(row=r, column=c)
+            cell.font = bold_font
+            cell.fill = sub_fill
+            cell.alignment = center
+            cell.border = border
+
+    # Readings lookup
+    by_param_sample = {
+        (r['parameter_id'], r['sample_number']): r
+        for r in data.get('readings', [])
+    }
+
+    current_row = 7
+    snapshot = data.get('parameter_snapshot') or []
+    for idx, param in enumerate(snapshot, 1):
+        ws.cell(row=current_row, column=1, value=idx).alignment = center
+        ws.cell(row=current_row, column=2, value=f"{param.get('parameter_code', '')} - {param.get('parameter_name', '')}").alignment = left_align
+        sc_cc = param.get('sc_cc') or ('CC' if param.get('is_critical') else '-')
+        ws.cell(row=current_row, column=3, value=sc_cc).alignment = center
+        ws.cell(row=current_row, column=4, value=param.get('specification') or '-').alignment = center
+        ws.cell(row=current_row, column=5, value=param.get('inspection_method') or '-').alignment = center
+
+        row_remarks = []
+        for s in range(1, 6):
+            reading = by_param_sample.get((param.get('id'), s))
+            cell_val = (reading.get('value_text') or reading.get('numeric_value') or reading.get('judgement', '').upper()) if reading else '—'
+            ws.cell(row=current_row, column=5 + s, value=cell_val).alignment = center
+            if reading and reading.get('remarks'):
+                row_remarks.append(reading['remarks'])
+
+        remark_text = '; '.join(row_remarks) if row_remarks else (
+            'FAIL' if any((by_param_sample.get((param.get('id'), s)) or {}).get('judgement') == 'fail' for s in range(1, 6)) else 'OK'
+        )
+        ws.cell(row=current_row, column=11, value=remark_text).alignment = center
+
+        for c in range(1, 12):
+            cell = ws.cell(row=current_row, column=c)
+            cell.font = reg_font
+            cell.border = border
+        current_row += 1
+
+    # Pad blank rows up to at least 12 data rows to match template proportions
+    while current_row < 19:
+        for c in range(1, 12):
+            ws.cell(row=current_row, column=c, value='').border = border
+        current_row += 1
+
+    # Footer Row 1: Inspection by | Total lot size | Approved by
+    inspector_name = data.get('submitted_by') or data.get('created_by') or '—'
+    ws.merge_cells(start_row=current_row, start_column=1, end_row=current_row, end_column=4)
+    ws.cell(row=current_row, column=1, value=f"Inspection by: {inspector_name}").alignment = left_align
+    ws.cell(row=current_row, column=1).font = bold_font
+
+    ws.merge_cells(start_row=current_row, start_column=5, end_row=current_row, end_column=7)
+    ws.cell(row=current_row, column=5, value=f"Total lot size: {data.get('supplied_quantity') or 0}").alignment = left_align
+    ws.cell(row=current_row, column=5).font = bold_font
+
+    ws.merge_cells(start_row=current_row, start_column=8, end_row=current_row, end_column=11)
+    ws.cell(row=current_row, column=8, value=f"Approved by: {data.get('approved_by') or '____________________'}").alignment = left_align
+    ws.cell(row=current_row, column=8).font = bold_font
+    for c in range(1, 12):
+        ws.cell(row=current_row, column=c).border = border
+    current_row += 1
+
+    # Footer Row 2: Invoice No.
+    ws.merge_cells(start_row=current_row, start_column=1, end_row=current_row, end_column=4)
+    ws.cell(row=current_row, column=1, value=f"Report No.: {data.get('report_number')}").alignment = left_align
+    ws.cell(row=current_row, column=1).font = reg_font
+
+    ws.merge_cells(start_row=current_row, start_column=5, end_row=current_row, end_column=11)
+    ws.cell(row=current_row, column=5, value=f"Invoice No.: {data.get('invoice_number') or '—'}").alignment = left_align
+    ws.cell(row=current_row, column=5).font = bold_font
+    for c in range(1, 12):
+        ws.cell(row=current_row, column=c).border = border
+
+    col_widths = [8, 30, 10, 24, 24, 10, 10, 10, 10, 10, 16]
+    for idx, w in enumerate(col_widths, 1):
+        ws.column_dimensions[get_column_letter(idx)].width = w
+
+    ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+
+    output = io.BytesIO()
+    wb.save(output)
+    output.seek(0)
+    return output
+
+
+class PDIReportExcelView(APIView):
+    permission_classes = [HasAccess]
+    access_key = 'quality.reports.view'
+
+    def get(self, request, report_id):
+        report_qs = PDIReport.objects.select_related(
+            'machine__plant__factory', 'part', 'template', 'created_by', 'submitted_by', 'approved_by'
+        ).filter(pk=report_id)
+        if getattr(request.user, 'plant_id', None):
+            report_qs = report_qs.filter(machine__plant_id=request.user.plant_id)
+        report = report_qs.first()
+        if not report:
+            return Response({'error': 'PDI report not found.'}, status=status.HTTP_404_NOT_FOUND)
+        excel_buf = generate_pdi_qa_fr06_xlsx(report)
+        filename = f"PDI_Report_{report.report_number}_{report.report_date}.xlsx"
+        response = HttpResponse(
+            excel_buf.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response

@@ -35,3 +35,6 @@ export const getPdiReports = (params) =>
 export const getPdiReport = (reportId) =>
   api.get(`/api/inspections/pdi/reports/${reportId}/`);
 
+export const downloadPdiReportExcel = (reportId) =>
+  api.get(`/api/inspections/pdi/reports/${reportId}/xlsx/`, { responseType: 'blob' });
+
