@@ -91,12 +91,12 @@ export default function RunChartReportsPage() {
     if (!selected || downloading) return;
     setDownloading(true);
     try {
-      const response = await api.get(`/api/inspections/run-chart/reports/${selected.report_id}/xlsx/`, { responseType: 'blob' });
+      const response = await api.get(`/api/inspections/run-chart/reports/${selected.report_id}/pdf/`, { responseType: 'blob' });
       const url = window.URL.createObjectURL(response.data);
       const link = document.createElement('a');
       link.href = url;
       link.download = response.headers['content-disposition']?.match(/filename="?([^";]+)"?/i)?.[1]
-        || `RunChart_${selected.machine_code}_${selected.report_date}.xlsx`;
+        || `RunChart_${selected.machine_code}_${selected.report_date}.pdf`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -180,8 +180,8 @@ export default function RunChartReportsPage() {
                   <p style={{ color: '#64748B', margin: '6px 0 0' }}>{selected.part_number} · {selected.operation_name} · Shift {selected.shift} · {selected.report_date} · {selected.operator_name}</p>
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <button className="btn btn-outline" onClick={downloadReport} disabled={downloading} title="Download complete Excel run chart report">
-                    <Download size={16} /> {downloading ? 'Downloading…' : 'Download Excel'}
+                  <button className="btn btn-outline" onClick={downloadReport} disabled={downloading} title="Download complete PDF run chart report">
+                    <Download size={16} /> {downloading ? 'Downloading…' : 'Download PDF'}
                   </button>
                   <button className="btn btn-outline" onClick={() => setSelected(null)}>Close</button>
                 </div>
