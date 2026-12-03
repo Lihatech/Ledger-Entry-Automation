@@ -116,7 +116,7 @@ def generate_run_chart_pdf(report):
     for page_index in range(page_count):
         page_readings = readings[page_index * 33:(page_index + 1) * 33]
         left, right = 24, page_width - 24
-        plot_left, plot_right = left + 34, right - 52
+        plot_left, plot_right = left + 40, right - 52
         header_top = page_height - 24
         row_h = 22
         title_h = 24
@@ -240,14 +240,28 @@ def generate_run_chart_pdf(report):
             pdf.setStrokeColor(colors.HexColor(color))
             pdf.line(plot_left, y(value), plot_right, y(value))
 
-        # Left "IN MICRONS" label box
+        # Left "IN MICRONS" label box + zone boundary values
         pdf.setStrokeColor(border_color)
         pdf.setLineWidth(0.8)
         pdf.rect(left, grid_bottom, plot_left - left, plot_height)
         pdf.setFillColor(border_color)
-        pdf.setFont('Helvetica-Bold', 6.5)
+        pdf.setFont('Helvetica-Bold', 6)
         pdf.drawCentredString((left + plot_left) / 2, grid_bottom + plot_height / 2 + 4, 'IN')
-        pdf.drawCentredString((left + plot_left) / 2, grid_bottom + plot_height / 2 - 5, 'MICRONS')
+        pdf.drawCentredString((left + plot_left) / 2, grid_bottom + plot_height / 2 - 4, 'MICRONS')
+
+        pdf.setFont('Helvetica-Bold', 6.5)
+        for boundary_val, text_color in (
+            (upper, '#B91C1C'),
+            (warning_high, '#B45309'),
+            (warning_low, '#B45309'),
+            (lower, '#B91C1C'),
+        ):
+            by = y(boundary_val)
+            pdf.setStrokeColor(colors.HexColor(text_color))
+            pdf.setLineWidth(0.8)
+            pdf.line(plot_left - 3, by, plot_left, by)
+            pdf.setFillColor(colors.HexColor(text_color))
+            pdf.drawRightString(plot_left - 4, by - 2.2, f'{round(boundary_val, 4):g}')
 
         # ── 3. Bold Black Connecting Line, Dots & Readable Values ───────────
         coords = [
