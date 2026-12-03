@@ -12,26 +12,34 @@ const statusLabels = {
   rejected: 'Rejected',
 };
 
+const getTodayLocalDate = () => {
+  const d = new Date();
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
+
 const thCell = {
   border: '1px solid #0F172A',
-  padding: '6px 8px',
+  padding: '4px 6px',
   backgroundColor: '#E0F2FE',
   color: '#0F172A',
   fontWeight: 700,
-  fontSize: 12,
+  fontSize: 11,
   textAlign: 'center',
 };
 
 const tdCell = {
   border: '1px solid #0F172A',
-  padding: '6px 8px',
+  padding: '4px 6px',
   color: '#0F172A',
-  fontSize: 12,
+  fontSize: 11,
 };
 
 export default function PDIReportsPage() {
   const [reports, setReports] = useState([]);
-  const [date, setDate] = useState('');
+  const [date, setDate] = useState(getTodayLocalDate);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [detail, setDetail] = useState(null);
@@ -102,30 +110,30 @@ export default function PDIReportsPage() {
   return (
     <>
       <Header title="PDI Reports" />
-      <div className="page-content bg-gradient-animated" style={{ padding: '24px' }}>
-        <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
+      <div className="page-content bg-gradient-animated" style={{ padding: '14px 18px' }}>
+        <div style={{ maxWidth: '1120px', margin: '0 auto' }}>
           <Breadcrumbs items={[{ label: 'Quality Analyzer', to: '/quality-analyzer' }, { label: 'PDI Reports' }]} />
-          <div className="card" style={{ padding: 24, borderRadius: 16 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+          <div className="card" style={{ padding: 16, borderRadius: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
               <div>
-                <h2 style={{ margin: 0, display: 'flex', gap: 8, alignItems: 'center' }}><ClipboardCheck size={22} /> Pre-Dispatch Inspection Reports</h2>
-                <p style={{ color: '#64748B', marginBottom: 0 }}>Submitted mobile reports with five inspected jobs for every parameter.</p>
+                <h2 style={{ margin: 0, fontSize: 16, display: 'flex', gap: 6, alignItems: 'center' }}><ClipboardCheck size={18} /> Pre-Dispatch Inspection Reports</h2>
+                <p style={{ color: '#64748B', fontSize: 12, margin: '2px 0 0' }}>Submitted mobile reports with five inspected jobs for every parameter.</p>
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input type="date" value={date} onChange={(event) => { setDate(event.target.value); setPage(1); }} style={{ padding: '10px 12px', border: '1px solid #CBD5E1', borderRadius: 8 }} />
-                <button className="btn btn-secondary" onClick={load} disabled={loading}><RefreshCw size={16} /></button>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <input type="date" value={date} onChange={(event) => { setDate(event.target.value); setPage(1); }} style={{ padding: '6px 10px', fontSize: 12, border: '1px solid #CBD5E1', borderRadius: 6 }} />
+                <button className="btn btn-secondary" onClick={load} disabled={loading} style={{ padding: '6px 10px' }}><RefreshCw size={14} /></button>
               </div>
             </div>
-            {error && <div style={{ marginTop: 16, color: '#B91C1C' }}>{error}</div>}
-            {loading ? <p style={{ marginTop: 24 }}>Loading PDI reports…</p> : reports.length === 0 ? <p style={{ marginTop: 24, color: '#64748B' }}>No PDI reports found.</p> : (
-              <div style={{ marginTop: 24, display: 'grid', gap: 12 }}>
+            {error && <div style={{ marginTop: 10, fontSize: 12, color: '#B91C1C' }}>{error}</div>}
+            {loading ? <p style={{ marginTop: 14, fontSize: 13 }}>Loading PDI reports…</p> : reports.length === 0 ? <p style={{ marginTop: 14, fontSize: 13, color: '#64748B' }}>No PDI reports found for {date || 'selected date'}.</p> : (
+              <div style={{ marginTop: 14, display: 'grid', gap: 8 }}>
                 {reports.map((report) => (
-                  <div key={report.report_id} style={{ border: '1px solid #E2E8F0', borderRadius: 12, background: '#fff', padding: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+                  <div key={report.report_id} style={{ border: '1px solid #E2E8F0', borderRadius: 8, background: '#fff', padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                     <div>
-                      <strong>{report.report_number}</strong>
-                      <div style={{ color: '#475569', marginTop: 6 }}>{report.machine_code} · {report.part_number} ({report.part_name}) · {report.operation_name}</div>
+                      <strong style={{ fontSize: 13 }}>{report.report_number}</strong>
+                      <div style={{ color: '#475569', fontSize: 12, marginTop: 2 }}>{report.machine_code} · {report.part_number} ({report.part_name}) · {report.operation_name}</div>
                     </div>
-                    <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: 12, flexWrap: 'wrap' }}>
                       <span>{report.report_date}</span>
                       <span style={{ color: report.overall_judgement === 'fail' ? '#B91C1C' : report.overall_judgement === 'pass' ? '#047857' : '#B45309', fontWeight: 700 }}>
                         {report.overall_judgement?.toUpperCase()}
@@ -135,9 +143,9 @@ export default function PDIReportsPage() {
                         type="button"
                         className="btn btn-outline"
                         onClick={() => openReportModal(report)}
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px' }}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 10px', fontSize: 12 }}
                       >
-                        <Eye size={15} /> View
+                        <Eye size={13} /> View
                       </button>
                     </div>
                   </div>
