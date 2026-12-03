@@ -14,7 +14,7 @@ class NotificationItem {
   final bool isRead;
   final String? conversationId;
   final int? backendNotificationId;
-  final int? dcrId;
+  final String? dcrId;
   final String? dcrNumber;
   final String? documentId;
   final String? action;
@@ -45,7 +45,7 @@ class NotificationItem {
     bool? isRead,
     String? conversationId,
     int? backendNotificationId,
-    int? dcrId,
+    String? dcrId,
     String? dcrNumber,
     String? documentId,
     String? action,

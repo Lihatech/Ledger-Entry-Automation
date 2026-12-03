@@ -91,9 +91,7 @@ class _DCRSubmissionSheetState extends State<DCRSubmissionSheet> {
           _assignable = data;
           _loadingUsers = false;
           final reviewers = data['reviewers'] ?? [];
-          final approvers = data['approvers'] ?? [];
           if (reviewers.isNotEmpty) _selectedReviewerId = reviewers.first.id;
-          if (approvers.isNotEmpty) _selectedApproverId = approvers.first.id;
         });
       }
     } catch (e) {
@@ -120,12 +118,6 @@ class _DCRSubmissionSheetState extends State<DCRSubmissionSheet> {
       );
       return;
     }
-    if (_selectedApproverId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select an Approver (MR / Admin)')),
-      );
-      return;
-    }
 
     setState(() {
       _submitting = true;
@@ -144,7 +136,7 @@ class _DCRSubmissionSheetState extends State<DCRSubmissionSheet> {
         existingRevision: _existingRevCtrl.text.trim(),
         proposedRevision: _proposedRevCtrl.text.trim(),
         reviewerId: _selectedReviewerId!,
-        approverId: _selectedApproverId!,
+        approverId: _selectedApproverId,
       );
 
       if (mounted) {
@@ -489,12 +481,13 @@ class _DCRSubmissionSheetState extends State<DCRSubmissionSheet> {
 
                       // CFT Reviewer Dropdown
                       const Text(
-                        'CFT Reviewer * (Engineering / Quality Supervisor)',
+                        'CFT Reviewer * (including Inspector)',
                         style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: Color(0xFF334155)),
                       ),
                       const SizedBox(height: 6),
                       DropdownButtonFormField<int>(
                         value: _selectedReviewerId,
+                        isExpanded: true,
                         decoration: InputDecoration(
                           filled: true,
                           fillColor: Colors.white,
@@ -521,12 +514,13 @@ class _DCRSubmissionSheetState extends State<DCRSubmissionSheet> {
 
                       // Approver Dropdown (MR / Admin)
                       const Text(
-                        'Management Representative (MR / Admin Approver) *',
+                        'Approver (optional — reviewer approves if empty)',
                         style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: Color(0xFF334155)),
                       ),
                       const SizedBox(height: 6),
                       DropdownButtonFormField<int>(
                         value: _selectedApproverId,
+                        isExpanded: true,
                         decoration: InputDecoration(
                           filled: true,
                           fillColor: Colors.white,
@@ -536,15 +530,18 @@ class _DCRSubmissionSheetState extends State<DCRSubmissionSheet> {
                             borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
                           ),
                         ),
-                        items: (_assignable['approvers'] ?? []).map((u) {
+                        items: [
+                          const DropdownMenuItem<int>(value: null, child: Text('Use reviewer as approver')),
+                          ...(_assignable['approvers'] ?? []).map((u) {
                           return DropdownMenuItem<int>(
                             value: u.id,
                             child: Text(
-                              '${u.fullName} (Admin / MR)',
+                              '${u.fullName} (${u.role.replaceAll('_', ' ')})',
                               style: const TextStyle(fontSize: 13),
                             ),
                           );
-                        }).toList(),
+                        }),
+                        ],
                         onChanged: (v) => setState(() => _selectedApproverId = v),
                       ),
 

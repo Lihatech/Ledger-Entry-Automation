@@ -434,7 +434,7 @@ function UploadModal({ onClose, onSuccess, userRole }) {
                     </div>
                     <div>
                       <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#374151', marginBottom: '4px' }}>
-                        Approver <span style={{ color: '#94a3b8', fontWeight: 400 }}>(Optional)</span>
+                        Approver <span style={{ color: '#94a3b8', fontWeight: 400 }}>(Optional — reviewer approves if left empty)</span>
                       </label>
                       <Select
                         value={userSelectOptions.find(opt => String(opt.value) === String(form.approved_by)) || null}

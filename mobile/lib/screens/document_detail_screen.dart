@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:open_filex/open_filex.dart';
 import '../providers/auth_provider.dart';
+import '../providers/notification_provider.dart';
 import '../services/document_control_service.dart';
 import '../widgets/dcr_submission_sheet.dart';
 
@@ -21,6 +22,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   bool _loading = true;
   bool _historyLoading = false;
   bool _isDownloading = false;
+  bool _acting = false;
   String? _error;
 
   static const _levelColors = {
@@ -33,6 +35,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   static const _statusConfig = {
     'draft':        {'label': 'Draft',        'color': Color(0xFF64748B), 'bg': Color(0xFFF1F5F9)},
     'under_review': {'label': 'Under Review', 'color': Color(0xFFD97706), 'bg': Color(0xFFFEF3C7)},
+    'awaiting_approval': {'label': 'Awaiting Approval', 'color': Color(0xFF7C3AED), 'bg': Color(0xFFF5F3FF)},
     'approved':     {'label': 'Approved',     'color': Color(0xFF059669), 'bg': Color(0xFFD1FAE5)},
     'rejected':     {'label': 'Rejected',     'color': Color(0xFFDC2626), 'bg': Color(0xFFFEE2E2)},
     'obsolete':     {'label': 'Obsolete',     'color': Color(0xFF94A3B8), 'bg': Color(0xFFF1F5F9)},
@@ -152,6 +155,59 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     } catch (_) { return d; }
   }
 
+  Future<void> _documentAction(String action) async {
+    var comment = '';
+    final title = action == 'submit_review' ? 'Review and recommend' : action == 'approve' ? 'Approve document' : 'Reject document';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          onChanged: (value) => comment = value.trim(),
+          maxLines: 3,
+          decoration: InputDecoration(labelText: action == 'reject' ? 'Reason (required)' : 'Comment (optional)'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          TextButton(onPressed: () {
+            if (action != 'reject' || comment.isNotEmpty) Navigator.pop(dialogContext, true);
+          }, child: Text(title)),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _acting = true);
+    try {
+      await _service.documentAction(widget.documentId, action, comment: comment);
+      if (!mounted) return;
+      await context.read<NotificationProvider>().loadDcrNotifications();
+      if (!mounted) return;
+      await _loadDoc();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      if (mounted) setState(() => _acting = false);
+    }
+  }
+
+  Widget _workflowActions(AuthProvider auth) {
+    final doc = _doc!;
+    final canReview = !auth.isOperator && doc.reviewerId == auth.userId && doc.status == 'under_review' && doc.reviewedAt == null;
+    final canApprove = !auth.isOperator && doc.approverId == auth.userId && doc.status == 'awaiting_approval' && doc.reviewedAt != null;
+    if (!canReview && !canApprove) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Wrap(spacing: 12, runSpacing: 8, children: [
+        FilledButton.icon(
+          onPressed: _acting ? null : () => _documentAction(canReview ? 'submit_review' : 'approve'),
+          icon: const Icon(Icons.verified_outlined),
+          label: Text(canReview ? 'Review and recommend' : 'Approve document'),
+        ),
+        OutlinedButton(onPressed: _acting ? null : () => _documentAction('reject'), child: const Text('Reject')),
+      ]),
+    );
+  }
+
   String _monthName(int m) =>
       ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m - 1];
 
@@ -200,6 +256,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                     children: [
                       _buildInfoCard(),
                       const SizedBox(height: 16),
+                      _workflowActions(auth),
                       if (canSubmitDCR) _buildDCRActionBanner(),
                       if (canSubmitDCR) const SizedBox(height: 16),
                       if (_doc?.cloudinaryUrl != null) _buildFileCard(),

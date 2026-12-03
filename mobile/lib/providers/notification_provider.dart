@@ -18,6 +18,7 @@ class NotificationProvider extends ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
   Timer? _messageReconnectTimer;
+  Timer? _documentRefreshTimer;
   bool _shouldReconnectMessages = false;
   bool _messageSocketConnected = false;
   String? _currentUserId;
@@ -40,6 +41,10 @@ class NotificationProvider extends ChangeNotifier {
     _initializedUserKey = userKey;
     await startMessageNotifications(userId: userId);
     await Future.wait([loadDcrNotifications(), loadMessageNotifications()]);
+    _documentRefreshTimer?.cancel();
+    _documentRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!_isLoading) loadDcrNotifications();
+    });
   }
 
   Future<void> startMessageNotifications({String? userId}) async {
@@ -131,6 +136,8 @@ class NotificationProvider extends ChangeNotifier {
   }
 
   Future<void> stopMessageNotifications() async {
+    _documentRefreshTimer?.cancel();
+    _documentRefreshTimer = null;
     _shouldReconnectMessages = false;
     _messageReconnectTimer?.cancel();
     _messageReconnectTimer = null;
@@ -294,6 +301,7 @@ class NotificationProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _documentRefreshTimer?.cancel();
     _shouldReconnectMessages = false;
     _messageReconnectTimer?.cancel();
     _service.disconnectMessageNotifications();

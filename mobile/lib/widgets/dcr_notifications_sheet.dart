@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/document_control_service.dart';
+import '../screens/document_control_screen.dart';
+import '../screens/document_detail_screen.dart';
 
 class DCRNotificationsSheet extends StatefulWidget {
   final VoidCallback? onNotificationsChanged;
@@ -23,6 +25,7 @@ class _DCRNotificationsSheetState extends State<DCRNotificationsSheet> {
   final _service = DocumentControlService();
   List<DCRNotification> _notifications = [];
   bool _loading = true;
+  String? _error;
 
   @override
   void initState() {
@@ -40,7 +43,10 @@ class _DCRNotificationsSheetState extends State<DCRNotificationsSheet> {
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() {
+        _loading = false;
+        _error = 'Could not load notifications. Please try again.';
+      });
     }
   }
 
@@ -91,7 +97,7 @@ class _DCRNotificationsSheetState extends State<DCRNotificationsSheet> {
               const Icon(Icons.notifications_active_rounded, color: Color(0xFF7C3AED), size: 22),
               const SizedBox(width: 10),
               const Text(
-                'DCR Notifications',
+                'Document Notifications',
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Color(0xFF0F172A)),
               ),
               const Spacer(),
@@ -116,6 +122,8 @@ class _DCRNotificationsSheetState extends State<DCRNotificationsSheet> {
                     padding: EdgeInsets.all(32),
                     child: CircularProgressIndicator(color: Color(0xFF7C3AED)),
                   ))
+                : _error != null
+                    ? TextButton(onPressed: () { setState(() { _loading = true; _error = null; }); _load(); }, child: Text(_error!))
                 : _notifications.isEmpty
                     ? Center(
                         child: Padding(
@@ -140,7 +148,15 @@ class _DCRNotificationsSheetState extends State<DCRNotificationsSheet> {
                         itemBuilder: (ctx, i) {
                           final n = _notifications[i];
                           return InkWell(
-                            onTap: () => _markRead(n),
+                            onTap: () async {
+                              await _markRead(n);
+                              if (!context.mounted) return;
+                              final navigator = Navigator.of(context);
+                              navigator.pop();
+                              navigator.push(MaterialPageRoute(builder: (_) => n.documentId != null
+                                  ? DocumentDetailScreen(documentId: n.documentId!)
+                                  : const DocumentControlScreen(initialTab: 1)));
+                            },
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
                               decoration: BoxDecoration(

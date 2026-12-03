@@ -15,6 +15,7 @@ from .models import (
 )
 from apps.users.models import AccessRole
 from .storage import document_delivery_url
+from .workflow import eligible_assignee, can_review_dcr, can_approve_dcr
 
 
 def get_user_display(user):
@@ -259,12 +260,13 @@ class DocumentCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({'status': 'New documents must complete review and approval before publication.'})
         for field in ('reviewed_by', 'approved_by'):
             assignee = attrs.get(field)
-            if assignee and not assignee.is_active:
-                raise serializers.ValidationError({field: 'Select an active user.'})
+            if assignee and not eligible_assignee(assignee):
+                raise serializers.ValidationError({field: 'Select an active user other than an operator.'})
         if attrs.get('status') == Document.Status.UNDER_REVIEW or attrs.get('reviewed_by'):
-            for field in ('reviewed_by', 'approved_by'):
-                if not attrs.get(field):
-                    raise serializers.ValidationError({field: 'An assigned reviewer and approver are required.'})
+            if not attrs.get('reviewed_by'):
+                raise serializers.ValidationError({'reviewed_by': 'An assigned reviewer is required.'})
+            if not attrs.get('approved_by'):
+                attrs['approved_by'] = attrs['reviewed_by']
         if user and user.is_authenticated:
             reviewed_by = attrs.get('reviewed_by')
             approved_by = attrs.get('approved_by')
@@ -373,23 +375,24 @@ class DCRCreateSerializer(serializers.ModelSerializer):
 
         cft = attrs.get('assigned_cft_reviewer')
         cal = attrs.get('assigned_calibrator')
-        app = attrs.get('assigned_approver')
+        app = attrs.get('assigned_approver') or cft
+        attrs['assigned_approver'] = app
 
         if not cft:
             raise serializers.ValidationError({"assigned_cft_reviewer": "A CFT Reviewer must be assigned."})
         if cft.id == user.id:
             raise serializers.ValidationError({"assigned_cft_reviewer": "You cannot assign yourself as the CFT Reviewer for your own change request."})
-        if not cft.has_access('document.dcr.review'):
+        if not can_review_dcr(cft):
             raise serializers.ValidationError({"assigned_cft_reviewer": "Reviewer needs change request review access."})
 
-        if cal and not cal.has_access('document.dcr.review'):
+        if cal and not can_review_dcr(cal):
             raise serializers.ValidationError({"assigned_calibrator": "Calibrator needs change request review access."})
 
         if not app:
             raise serializers.ValidationError({"assigned_approver": "An Approver must be assigned."})
         if app.id == user.id:
             raise serializers.ValidationError({"assigned_approver": "You cannot assign yourself as the Approver for your own change request."})
-        if not app.has_access('document.dcr.approve'):
+        if not (can_approve_dcr(app) or (app == cft and can_review_dcr(cft))):
             raise serializers.ValidationError({"assigned_approver": "Approver needs change request approval access."})
 
         return attrs
