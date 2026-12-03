@@ -91,6 +91,107 @@ def generate_jh_template_xlsx(machine_code: str = ""):
     return buf
 
 
+_SHIVAJI_ENGLISH_KEEP = {'AC', 'CNC', 'PLC', 'FRL', 'LED', 'ON', 'OFF', 'OK', 'NG', 'DPT', 'RPM', 'PSI', 'BAR'}
+
+_SHIVAJI_TOKENS = [
+    # Multi-char vowels & special conjuncts first
+    ('AaO', 'औ'), ('Aao', 'ओ'), ('Aa^', 'ऑ'), ('Aa', 'आ'), ('A', 'अ'),
+    ('[-', 'ई'), ('[', 'इ'), ('}', 'ऊ'), (']', 'उ'),
+    ('dnya', 'ज्ञ'), ('dny', 'ज्ञ्'),
+    ('xa', 'क्ष'), ('x', 'क्ष्'),
+    ('Ya', 'ष'), ('Y', 'ष्'),
+    ('Qa', 'ध'), ('Q', 'ध्'),
+    ('qa', 'थ'), ('q', 'थ्'),
+    ('Ga', 'घ'), ('G', 'घ्'),
+    ('Ka', 'ख'), ('K', 'ख्'),
+    ('Ja', 'झ'), ('J', 'झ्'),
+    ('Ba', 'भ'), ('B', 'भ्'),
+    ('ca', 'च'), ('c', 'च्'),
+    ('ja', 'ज'), ('j', 'ज्'),
+    ('ma', 'म'), ('m', 'म्'),
+    ('na', 'न'), ('n', 'न्'),
+    ('la', 'ल'), ('l', 'ल्'),
+    ('va', 'व'), ('v', 'व्'),
+    ('sa', 'स'), ('s', 'स्'),
+    ('Sa', 'श'), ('S', 'श्'),
+    ('pa', 'प'), ('p', 'प्'),
+    ('ba', 'ब'), ('b', 'ब्'),
+    ('ta', 'त'), ('t', 'त्'),
+    ('ya', 'य'), ('y', 'य्'),
+    ('Na', 'ण'), ('N', 'ण्'),
+    ('Za', 'ढ'), ('Z', 'ढ्'),
+    ('ga', 'ग'), ('g', 'ग्'),
+    # Standalone full consonants
+    ('k', 'क'), ('C', 'छ'), ('T', 'ट'), ('z', 'ठ'),
+    ('D', 'ड'), ('d', 'द'), ('f', 'फ'), ('r', 'र'), ('h', 'ह'), ('L', 'ळ'),
+    # Vowel signs & modifiers
+    ('ao', 'ो'), ('aO', 'ौ'), ('a^', 'ॉ'), ('a', 'ा'),
+    ('I', 'ी'), ('u', 'ु'), ('U', 'ू'), ('o', 'े'), ('O', 'ै'),
+    ('M', 'ं'), (':', 'ः'), ('^', 'ॅ'), ('`', '्र'), ('~', '्'), ('R', 'ृ'),
+]
+
+
+def _convert_shivaji_word(word: str) -> str:
+    if not word or word.upper() in _SHIVAJI_ENGLISH_KEEP:
+        return word
+    # Mark visual-order 'i' (ि) and '-' (reph र्) with placeholders, then reorder
+    out = []
+    idx = 0
+    n = len(word)
+    while idx < n:
+        ch = word[idx]
+        if ch == 'i':
+            out.append('\x01')  # pre-consonant ि marker
+            idx += 1
+            continue
+        if ch == '-':
+            out.append('\x02')  # post-syllable reph र् marker
+            idx += 1
+            continue
+        matched = False
+        for src, dst in _SHIVAJI_TOKENS:
+            if word.startswith(src, idx):
+                out.append(dst)
+                idx += len(src)
+                matched = True
+                break
+        if not matched:
+            out.append(ch)
+            idx += 1
+
+    text = ''.join(out)
+    # Remove virama before aa-matra if any half-consonant + 'a' slipped through
+    text = text.replace('्ा', '')
+    # Move pre-consonant \x01 (ि) after the following consonant cluster
+    text = re.sub(r'\x01([क-हळक्षज्ञ](?:्[क-हळक्षज्ञ]|्र)*)', r'\1ि', text)
+    text = text.replace('\x01', 'ि')
+    # Move post-syllable \x02 (reph र्) before the preceding consonant cluster + matra
+    text = re.sub(r'([क-हळक्षज्ञ](?:्[क-हळक्षज्ञ]|्र)*[ािीुूृेैोौॉॅ]?)\x02', r'र्\1', text)
+    text = text.replace('\x02', '-')
+    return text
+
+
+def shivaji_to_unicode(text: str) -> str:
+    """Convert legacy Shivaji01/02 ASCII-encoded Marathi/Hindi text to Unicode Devanagari."""
+    if not text:
+        return text
+    return ''.join(_convert_shivaji_word(part) for part in re.split(r'(\s+)', text))
+
+
+def _read_cell_text(cell) -> str:
+    """Read an Excel cell value and decode Shivaji/Kruti legacy fonts to Unicode."""
+    val = cell.value
+    if val is None:
+        return ''
+    text = str(val).strip()
+    if not text:
+        return ''
+    font_name = (getattr(getattr(cell, 'font', None), 'name', '') or '').lower()
+    if 'shivaji' in font_name or 'kruti' in font_name:
+        return shivaji_to_unicode(text)
+    return text
+
+
 def parse_jh_excel(file_bytes):
     """
     Parses an Excel workbook into a list of normalized checklist items.
@@ -104,28 +205,31 @@ def parse_jh_excel(file_bytes):
 
     # Scan first 15 rows to detect header row
     for r in range(1, min(16, ws.max_row + 1)):
-        row_vals = [str(ws.cell(row=r, column=c).value or '').strip().lower() for c in range(1, ws.max_column + 1)]
+        row_vals = [_read_cell_text(ws.cell(row=r, column=c)).lower() for c in range(1, ws.max_column + 1)]
         row_text = " ".join(row_vals)
-        if any(keyword in row_text for keyword in ['sub no', 'check for', 'check point', 'standard', 'assembly', 'मानक']):
+        if any(keyword in row_text for keyword in [
+            'sub no', 'check for', 'check point', 'standard', 'assembly',
+            'मानक', 'चेकींग', 'पॉईंट', 'तपासणी', 'निरीक्षण',
+        ]):
             data_start_row = r + 1
             for c, val in enumerate(row_vals, start=1):
-                if 'sub no' in val or 'sub_no' in val or val == 'sub' or val == 'no':
+                if 'sub no' in val or 'sub_no' in val or val == 'sub' or val == 'no' or 'अ.क्र' in val:
                     header_map['sub_no'] = c
                 elif 'sub assembly' in val or 'sub-assembly' in val or 'sub_assembly' in val:
                     header_map['sub_assembly'] = c
                 elif 'assembly' in val or 'root' in val:
                     header_map['assembly'] = c
-                elif 'check' in val or 'point' in val or 'निरीक्षण' in val or 'बिंदु' in val:
+                elif any(k in val for k in ('check', 'point', 'निरीक्षण', 'बिंदु', 'चेकींग', 'पॉईंट', 'तपासणी')):
                     header_map['check_point'] = c
-                elif 'standard' in val or 'मानक' in val or 'spec' in val:
+                elif 'standard' in val or 'मानक' in val or 'spec' in val or 'तपशील' in val:
                     header_map['standard'] = c
-                elif 'tool' in val or 'उपकरण' in val:
+                elif 'tool' in val or 'उपकरण' in val or 'साधन' in val:
                     header_map['tool_type'] = c
                 elif 'rank' in val:
                     header_map['rank'] = c
                 elif 'freq' in val or 'आवृत्ति' in val:
                     header_map['frequency'] = c
-                elif 'time' in val or 'timing' in val or 'sec' in val or 'समय' in val:
+                elif 'time' in val or 'timing' in val or 'sec' in val or 'समय' in val or 'वेळ' in val:
                     header_map['timing_sec'] = c
                 elif 'action' in val:
                     header_map['action'] = c
@@ -133,17 +237,30 @@ def parse_jh_excel(file_bytes):
 
     # Fallback to column position defaults if headers weren't named identically
     if not header_map.get('check_point'):
-        header_map = {
-            'sub_no': 1,
-            'assembly': 2,
-            'sub_assembly': 3,
-            'check_point': 4,
-            'standard': 5,
-            'tool_type': 6,
-            'rank': 7,
-            'frequency': 8,
-            'timing_sec': 9,
-        }
+        # Check if column 2 has text while columns 3 & 4 are mostly empty (2-col checksheet layout)
+        col2_nonempty = sum(1 for r in range(4, min(15, ws.max_row + 1)) if _read_cell_text(ws.cell(row=r, column=2)))
+        col4_nonempty = sum(1 for r in range(4, min(15, ws.max_row + 1)) if _read_cell_text(ws.cell(row=r, column=4)))
+        if col2_nonempty > 0 and col4_nonempty <= 1:
+            header_map = {
+                'sub_no': 1,
+                'check_point': 2,
+                'standard': 3,
+                'tool_type': 4,
+                'frequency': 5,
+                'timing_sec': 6,
+            }
+        else:
+            header_map = {
+                'sub_no': 1,
+                'assembly': 2,
+                'sub_assembly': 3,
+                'check_point': 4,
+                'standard': 5,
+                'tool_type': 6,
+                'rank': 7,
+                'frequency': 8,
+                'timing_sec': 9,
+            }
         data_start_row = 4
 
     last_assembly = "General Inspection"
@@ -154,8 +271,8 @@ def parse_jh_excel(file_bytes):
             col = header_map.get(key)
             if not col:
                 return default
-            val = ws.cell(row=r, column=col).value
-            return str(val).strip() if val is not None else default
+            text = _read_cell_text(ws.cell(row=r, column=col))
+            return text if text else default
 
         sub_no = get_val('sub_no')
         check_point = get_val('check_point')
@@ -166,6 +283,10 @@ def parse_jh_excel(file_bytes):
         rank = get_val('rank', 'D')
         frequency = get_val('frequency', 'D')
         timing_sec = get_val('timing_sec', '5 DPT')
+
+        # Skip column-number sub-header rows like [A], 1, 2, 3...
+        if check_point.isdigit() and (not standard or standard.isdigit()):
+            continue
 
         if not check_point and not sub_no:
             continue
