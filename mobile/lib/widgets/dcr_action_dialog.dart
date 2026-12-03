@@ -75,7 +75,7 @@ class _DCRActionDialogState extends State<DCRActionDialog> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(widget.actionType == 'review'
-                ? 'Review approved! Forwarded to MR Approver.'
+                ? 'Review completed. Ready for final approval.'
                 : 'DCR Approved! Document status updated.'),
             backgroundColor: const Color(0xFF059669),
           ),

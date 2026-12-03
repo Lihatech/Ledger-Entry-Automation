@@ -99,13 +99,18 @@ class NotificationService {
   NotificationItem _fromDcrNotification(DCRNotification notification) {
     return NotificationItem(
       id: 'dcr-${notification.id}',
-      category: _categoryFor(notification.notificationType),
+      category: notification.documentId != null
+          ? NotificationCategory.document
+          : notification.dcrId != null
+              ? NotificationCategory.dcr
+              : _categoryFor(notification.notificationType),
       title: notification.title,
       message: notification.message,
       createdAt: DateTime.tryParse(notification.createdAt),
       isRead: notification.isRead,
       backendNotificationId: notification.id,
       dcrId: notification.dcrId,
+      documentId: notification.documentId,
       dcrNumber: notification.dcrNumber,
       action: notification.actionUrl,
       metadata: {'notification_type': notification.notificationType},
@@ -148,7 +153,8 @@ class NotificationService {
 
   NotificationCategory _categoryFor(String type) {
     final normalized = type.toLowerCase();
-    if (normalized.contains('document')) return NotificationCategory.document;
+    if (normalized.contains('document') || normalized.startsWith('doc_')) return NotificationCategory.document;
+    if (normalized == 'review_requested' || normalized == 'approval_requested') return NotificationCategory.dcr;
     if (normalized.contains('message')) return NotificationCategory.message;
     if (normalized.contains('dcr') || normalized.contains('change')) {
       return NotificationCategory.dcr;

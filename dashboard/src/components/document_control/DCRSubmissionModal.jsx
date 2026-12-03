@@ -45,10 +45,6 @@ export default function DCRSubmissionModal({ doc, onClose, onSuccess }) {
       .then(res => {
         const loadedUsers = res.data || [];
         setUsers(loadedUsers);
-        const defaultApprover = loadedUsers.find(u => u.can_approve && String(u.id) !== String(currentUser?.id));
-        if (defaultApprover) {
-          setForm(prev => ({ ...prev, assigned_approver: defaultApprover.id }));
-        }
       })
       .catch(err => {
         console.error("Failed to load assignable users", err);
@@ -71,9 +67,6 @@ export default function DCRSubmissionModal({ doc, onClose, onSuccess }) {
     if (!form.assigned_cft_reviewer) {
       return setError('Please select a Cross-Functional Team (CFT) Reviewer.');
     }
-    if (!form.assigned_approver) {
-      return setError('Please select an approver.');
-    }
 
     setSubmitting(true);
     setError('');
@@ -87,7 +80,7 @@ export default function DCRSubmissionModal({ doc, onClose, onSuccess }) {
         document_description: form.document_description,
         basis_for_change: form.basis_for_change,
         assigned_cft_reviewer: form.assigned_cft_reviewer,
-        assigned_approver: form.assigned_approver,
+        assigned_approver: form.assigned_approver || null,
       });
       setSuccessDcr(res.data);
       if (onSuccess) onSuccess(res.data);
@@ -434,12 +427,13 @@ export default function DCRSubmissionModal({ doc, onClose, onSuccess }) {
                 {/* Approver (Admin / MR) */}
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#4b5563', marginBottom: '4px' }}>
-                    Management Representative / Approver <span style={{ color: '#ef4444' }}>*</span>
+                    Approver (optional — reviewer approves if left empty)
                   </label>
                   <Select
                     value={approverOptions.find(opt => opt.value === form.assigned_approver) || null}
                     onChange={selected => setForm({ ...form, assigned_approver: selected?.value || '' })}
                     options={approverOptions}
+                    isClearable
                     isDisabled={loadingUsers}
                     placeholder="-- Search / Select Approver --"
                     styles={{

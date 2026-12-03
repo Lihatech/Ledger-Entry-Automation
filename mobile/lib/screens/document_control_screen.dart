@@ -10,7 +10,8 @@ import '../widgets/dcr_submission_sheet.dart';
 import 'document_detail_screen.dart';
 
 class DocumentControlScreen extends StatefulWidget {
-  const DocumentControlScreen({super.key});
+  final int initialTab;
+  const DocumentControlScreen({super.key, this.initialTab = 0});
 
   @override
   State<DocumentControlScreen> createState() => _DocumentControlScreenState();
@@ -49,6 +50,7 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
   static const _statusConfig = {
     'draft': {'label': 'Draft', 'color': Color(0xFF64748B), 'bg': Color(0xFFF1F5F9)},
     'under_review': {'label': 'Under Review', 'color': Color(0xFFD97706), 'bg': Color(0xFFFEF3C7)},
+    'awaiting_approval': {'label': 'Awaiting Approval', 'color': Color(0xFF7C3AED), 'bg': Color(0xFFF5F3FF)},
     'approved': {'label': 'Approved', 'color': Color(0xFF059669), 'bg': Color(0xFFD1FAE5)},
     'rejected': {'label': 'Rejected', 'color': Color(0xFFDC2626), 'bg': Color(0xFFFEE2E2)},
     'obsolete': {'label': 'Obsolete', 'color': Color(0xFF94A3B8), 'bg': Color(0xFFF1F5F9)},
@@ -57,6 +59,8 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
   static const _dcrStatusConfig = {
     'draft': {'label': 'Draft', 'color': Color(0xFF64748B), 'bg': Color(0xFFF1F5F9)},
     'submitted': {'label': 'Submitted', 'color': Color(0xFF2563EB), 'bg': Color(0xFFEFF6FF)},
+    'awaiting_review': {'label': 'Awaiting Review', 'color': Color(0xFFD97706), 'bg': Color(0xFFFEF3C7)},
+    'awaiting_approval': {'label': 'Awaiting Approval', 'color': Color(0xFF7C3AED), 'bg': Color(0xFFF5F3FF)},
     'reviewed': {'label': 'Reviewed', 'color': Color(0xFF7C3AED), 'bg': Color(0xFFF5F3FF)},
     'approved': {'label': 'Approved', 'color': Color(0xFF059669), 'bg': Color(0xFFD1FAE5)},
     'rejected': {'label': 'Rejected', 'color': Color(0xFFDC2626), 'bg': Color(0xFFFEE2E2)},
@@ -66,7 +70,7 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 2, vsync: this, initialIndex: widget.initialTab);
     _loadDocs();
     _loadDcrs();
     _loadUnreadCount();
@@ -394,10 +398,16 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => DocumentDetailScreen(documentId: doc.id)),
-        ),
+        onTap: () async {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => DocumentDetailScreen(documentId: doc.id)),
+          );
+          if (mounted) {
+            _loadDocs();
+            _loadUnreadCount();
+          }
+        },
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -586,13 +596,12 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
     final levelCfg = _levelColors[dcr.docLevel] ?? _levelColors['L2']!;
 
     // Check if current user can review or approve
-    final isSubmitted = dcr.status == 'submitted';
-    final isReviewed = dcr.status == 'reviewed';
-    final isReviewer = auth.userRole == 'supervisor' || auth.userRole == 'calibrator' || auth.userRole == 'admin';
-    final isApprover = auth.userRole == 'admin';
-
-    final canReview = isSubmitted && isReviewer;
-    final canApprove = isReviewed && isApprover;
+    final isReviewer = !auth.isOperator && dcr.reviewerId == auth.userId &&
+        (auth.isInspector || auth.hasAccess('document.dcr.review'));
+    final isApprover = !auth.isOperator && dcr.approverId == auth.userId &&
+        (auth.isInspector || auth.hasAccess('document.dcr.approve') || isReviewer);
+    final canReview = dcr.status == 'awaiting_review' && isReviewer;
+    final canApprove = dcr.status == 'awaiting_approval' && isApprover;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),

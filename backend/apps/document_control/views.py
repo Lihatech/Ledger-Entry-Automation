@@ -50,6 +50,7 @@ from .serializers import (
     DCRNotificationSerializer,
 )
 from .storage import document_delivery_url
+from .workflow import eligible_assignee, can_review_dcr, can_approve_dcr
 from .services.dcr_mailer import (
     notify_dcr_submitted,
     notify_dcr_reviewed,
@@ -414,6 +415,8 @@ class DocumentViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='submit_review')
     def submit_review(self, request, pk=None):
         doc = self.get_object()
+        if not eligible_assignee(request.user):
+            return Response({'error': 'Operators cannot review documents.'}, status=403)
         if not (doc.reviewed_by_id == request.user.id or request.user.has_access('document.upload')):
             return Response({'error': 'Permission denied.'}, status=403)
         user = request.user
@@ -424,11 +427,13 @@ class DocumentViewSet(viewsets.ModelViewSet):
         if doc.reviewed_at is not None or doc.status not in (Document.Status.DRAFT, Document.Status.UNDER_REVIEW):
             return Response({'error': f'Document has already been reviewed or has status {doc.status}.'}, status=400)
 
+        if not doc.approved_by:
+            doc.approved_by = doc.reviewed_by or user
         doc.status = Document.Status.AWAITING_APPROVAL
         doc.reviewed_at = timezone.now()
         if not doc.reviewed_by:
             doc.reviewed_by = user
-        doc.save(update_fields=['status', 'reviewed_at', 'reviewed_by', 'updated_at'])
+        doc.save(update_fields=['status', 'reviewed_at', 'reviewed_by', 'approved_by', 'updated_at'])
 
         comment = request.data.get('comment', 'Reviewed and recommended for final approval.')
         DocumentActivity.objects.create(
@@ -445,6 +450,8 @@ class DocumentViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def approve(self, request, pk=None):
         doc = self.get_object()
+        if not eligible_assignee(request.user):
+            return Response({'error': 'Operators cannot approve documents.'}, status=403)
         if not (doc.approved_by_id == request.user.id or request.user.has_access('document.approve')):
             return Response({'error': 'Permission denied.'}, status=403)
         user = request.user
@@ -477,6 +484,8 @@ class DocumentViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def reject(self, request, pk=None):
         doc = self.get_object()
+        if not eligible_assignee(request.user):
+            return Response({'error': 'Operators cannot review or approve documents.'}, status=403)
         if not (request.user.id in (doc.reviewed_by_id, doc.approved_by_id) or request.user.has_access('document.approve')):
             return Response({'error': 'Permission denied.'}, status=403)
         user = request.user
@@ -702,8 +711,8 @@ class DocumentViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='assignable-users')
     def assignable_users(self, request):
-        """Returns all active users so anyone can be selected as reviewer or approver."""
-        qs = User.objects.filter(is_active=True)
+        """Return active non-operators for document workflow assignments."""
+        qs = User.objects.filter(is_active=True).exclude(role='operator')
         if request.user and request.user.is_authenticated:
             qs = qs.exclude(id=request.user.id)
         eligible_users = qs.values('id', 'first_name', 'last_name', 'username', 'role', 'email').order_by('first_name', 'username')
@@ -827,7 +836,7 @@ class DocumentChangeRequestViewSet(viewsets.ModelViewSet):
         user = request.user
 
         is_assigned = (dcr.assigned_cft_reviewer_id == user.id)
-        if not (is_assigned and user.has_access('document.dcr.review')):
+        if not (is_assigned and can_review_dcr(user)):
             return Response({'error': 'Only the assigned CFT Reviewer or Admin can review this DCR.'}, status=403)
 
         if dcr.status != DocumentChangeRequest.Status.AWAITING_REVIEW:
@@ -838,6 +847,8 @@ class DocumentChangeRequestViewSet(viewsets.ModelViewSet):
 
         with transaction.atomic():
             dcr.review_remark = serializer.validated_data['review_remark']
+            if not dcr.assigned_approver:
+                dcr.assigned_approver = user
             dcr.implementation_date = serializer.validated_data.get('implementation_date')
             dcr.cft_remarks = serializer.validated_data.get('cft_remarks', '')
             dcr.calibrator_remarks = serializer.validated_data.get('calibrator_remarks', '')
@@ -869,7 +880,7 @@ class DocumentChangeRequestViewSet(viewsets.ModelViewSet):
         user = request.user
 
         is_assigned = (dcr.assigned_cft_reviewer_id == user.id)
-        if not (is_assigned and user.has_access('document.dcr.review')):
+        if not (is_assigned and can_review_dcr(user)):
             return Response({'error': 'Only the assigned CFT Reviewer or Admin can reject this DCR.'}, status=403)
 
         serializer = DCRRejectSerializer(data=request.data)
@@ -906,7 +917,8 @@ class DocumentChangeRequestViewSet(viewsets.ModelViewSet):
         user = request.user
 
         is_assigned = (dcr.assigned_approver_id == user.id)
-        if not (is_assigned and user.has_access('document.dcr.approve')):
+        fallback_reviewer = dcr.assigned_approver_id == dcr.assigned_cft_reviewer_id and can_review_dcr(user)
+        if not (is_assigned and (can_approve_dcr(user) or fallback_reviewer)):
             return Response({'error': 'Only the assigned Approver or Admin can grant final DCR approval.'}, status=403)
 
         if dcr.status != DocumentChangeRequest.Status.AWAITING_APPROVAL:
@@ -945,7 +957,8 @@ class DocumentChangeRequestViewSet(viewsets.ModelViewSet):
         user = request.user
 
         is_assigned = (dcr.assigned_approver_id == user.id)
-        if not (is_assigned and user.has_access('document.dcr.approve')):
+        fallback_reviewer = dcr.assigned_approver_id == dcr.assigned_cft_reviewer_id and can_review_dcr(user)
+        if not (is_assigned and (can_approve_dcr(user) or fallback_reviewer)):
             return Response({'error': 'Only the assigned Approver or Admin can reject DCR at approval stage.'}, status=403)
 
         serializer = DCRRejectSerializer(data=request.data)
@@ -987,16 +1000,16 @@ class DocumentChangeRequestViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='assignable-users')
     def assignable_users(self, request):
-        """Returns all active users so anyone can be selected as reviewer or approver."""
-        qs = User.objects.filter(is_active=True)
+        """Return eligible non-operators and their DCR workflow capabilities."""
+        qs = User.objects.filter(is_active=True).exclude(role='operator')
         if request.user and request.user.is_authenticated:
             qs = qs.exclude(id=request.user.id)
         eligible_users = qs.order_by('first_name', 'username')
 
         result = []
         for u in eligible_users:
-            can_review = u.has_access('document.dcr.review')
-            can_approve = u.has_access('document.dcr.approve')
+            can_review = can_review_dcr(u)
+            can_approve = can_approve_dcr(u)
             if not (can_review or can_approve):
                 continue
             full_name = u.get_full_name() or u.username

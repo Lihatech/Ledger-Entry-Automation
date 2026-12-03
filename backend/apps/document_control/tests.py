@@ -31,8 +31,8 @@ class AssignedDocumentWorkflowTests(TestCase):
     def setUp(self):
         self.client = APIClient()
         self.owner = User.objects.create(username='workflow_owner', role='admin')
-        self.reviewer = User.objects.create(username='workflow_reviewer', role='operator', access_denials=['document.view_unapproved', 'document.upload', 'document.approve'])
-        self.approver = User.objects.create(username='workflow_approver', role='operator', access_denials=['document.view_unapproved', 'document.upload', 'document.approve'])
+        self.reviewer = User.objects.create(username='workflow_reviewer', role='inspector', access_denials=['document.view_unapproved', 'document.upload', 'document.approve'])
+        self.approver = User.objects.create(username='workflow_approver', role='inspector', access_denials=['document.view_unapproved', 'document.upload', 'document.approve'])
         self.outsider = User.objects.create(username='workflow_outsider', role='operator')
         self.doc = Document.objects.create(document_number='WORKFLOW-01', title='Workflow test', uploaded_by=self.owner, reviewed_by=self.reviewer, approved_by=self.approver, status='under_review')
         self.url = f'/api/document-control/documents/{self.doc.pk}/'

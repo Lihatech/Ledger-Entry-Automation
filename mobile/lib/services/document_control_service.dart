@@ -27,6 +27,10 @@ class Document {
   final String? revisionDate;
   final String createdAt;
 
+  final String? reviewerId;
+  final String? approverId;
+  final String? reviewedAt;
+
   Document({
     required this.id,
     required this.documentNumber,
@@ -43,6 +47,9 @@ class Document {
     this.effectiveDate,
     this.revisionDate,
     required this.createdAt,
+    this.reviewerId,
+    this.approverId,
+    this.reviewedAt,
   });
 
   factory Document.fromJson(Map<String, dynamic> json) => Document(
@@ -63,6 +70,9 @@ class Document {
     effectiveDate: json['effective_date'] as String?,
     revisionDate: json['revision_date'] as String?,
     createdAt: json['created_at'] as String? ?? '',
+    reviewerId: json['reviewed_by']?.toString(),
+    approverId: json['approved_by']?.toString(),
+    reviewedAt: json['reviewed_at'] as String?,
   );
 
   String get fileSizeDisplay {
@@ -90,7 +100,9 @@ class Document {
 }
 
 class DocumentChangeRequest {
-  final int id;
+  final String id;
+  final String? reviewerId;
+  final String? approverId;
   final String dcrNumber;
   final String documentId;
   final String documentNumber;
@@ -118,6 +130,8 @@ class DocumentChangeRequest {
 
   DocumentChangeRequest({
     required this.id,
+    this.reviewerId,
+    this.approverId,
     required this.dcrNumber,
     required this.documentId,
     required this.documentNumber,
@@ -146,29 +160,31 @@ class DocumentChangeRequest {
 
   factory DocumentChangeRequest.fromJson(Map<String, dynamic> json) =>
       DocumentChangeRequest(
-        id: json['id'] as int,
+        id: json['id'].toString(),
+        reviewerId: json['assigned_cft_reviewer']?.toString(),
+        approverId: json['assigned_approver']?.toString(),
         dcrNumber: json['dcr_number'] as String? ?? '',
         documentId: json['document'] is Map
             ? json['document']['id'] as String? ?? ''
             : (json['document']?.toString() ?? ''),
         documentNumber: json['document_number'] as String? ?? '',
         documentTitle: json['document_title'] as String? ?? '',
-        docLevel: json['doc_level'] as String? ?? 'L2',
+        docLevel: (json['document_level'] ?? json['doc_level']) as String? ?? 'L2',
         status: json['status'] as String? ?? 'submitted',
         statusDisplay: json['status_display'] as String? ?? 'Submitted',
         changeType: json['change_type'] as String? ?? 'modification',
         changeTypeDisplay:
             json['change_type_display'] as String? ?? 'Modification',
-        reasonForChange: json['reason_for_change'] as String? ?? '',
-        natureOfChange: json['nature_of_change'] as String? ?? '',
+        reasonForChange: (json['basis_for_change'] ?? json['reason_for_change']) as String? ?? '',
+        natureOfChange: (json['document_description'] ?? json['nature_of_change']) as String? ?? '',
         existingRevision: json['existing_revision'] as String? ?? 'Rev A',
         proposedRevision: json['proposed_revision'] as String? ?? 'Rev B',
-        requestorName: json['requestor_name'] as String? ?? '',
-        reviewerName: json['reviewer_name'] as String?,
+        requestorName: (json['raised_by_name'] ?? json['requestor_name']) as String? ?? '',
+        reviewerName: (json['cft_reviewer_name'] ?? json['reviewer_name']) as String?,
         reviewerRole: json['reviewer_role'] as String?,
         calibratorName: json['calibrator_name'] as String?,
         approverName: json['approver_name'] as String?,
-        rejectedReason: json['rejected_reason'] as String?,
+        rejectedReason: (json['rejection_reason'] ?? json['rejected_reason']) as String?,
         rejectionStage: json['rejection_stage'] as String?,
         reviewerComments: json['reviewer_comments'] as String?,
         approvalComments: json['approval_comments'] as String?,
@@ -183,7 +199,8 @@ class DCRNotification {
   final String message;
   final String notificationType;
   final String? actionUrl;
-  final int? dcrId;
+  final String? dcrId;
+  final String? documentId;
   final String? dcrNumber;
   final bool isRead;
   final String createdAt;
@@ -195,6 +212,7 @@ class DCRNotification {
     required this.notificationType,
     this.actionUrl,
     this.dcrId,
+    this.documentId,
     this.dcrNumber,
     required this.isRead,
     required this.createdAt,
@@ -209,7 +227,8 @@ class DCRNotification {
             (json['notification_type'] ?? json['action_type']) as String? ??
             'system',
         actionUrl: json['action_url'] as String?,
-        dcrId: json['dcr'] as int?,
+        dcrId: json['dcr']?.toString(),
+        documentId: json['document']?.toString(),
         dcrNumber: json['dcr_number'] as String?,
         isRead: json['is_read'] as bool? ?? false,
         createdAt: json['created_at'] as String? ?? '',
@@ -232,7 +251,7 @@ class DCRUser {
   factory DCRUser.fromJson(Map<String, dynamic> json) => DCRUser(
     id: json['id'] as int,
     username: json['username'] as String? ?? '',
-    fullName: json['full_name'] as String? ?? '',
+    fullName: (json['name'] ?? json['full_name'] ?? json['username']) as String? ?? '',
     role: json['role'] as String? ?? '',
   );
 }
@@ -376,6 +395,18 @@ class DocumentControlService {
 
   // ── Document Change Requests (Form DKI/MR/F/05) ────────────────────────────
 
+  Future<void> documentAction(String id, String action, {String comment = ''}) async {
+    final response = await http.post(
+      Uri.parse('$_baseUrl/documents/$id/$action/'),
+      headers: await _headers(),
+      body: json.encode({'comment': comment}),
+    );
+    if (response.statusCode != 200) {
+      final error = json.decode(response.body);
+      throw Exception(error['error'] ?? error['detail'] ?? 'Document action failed.');
+    }
+  }
+
   /// Fetch list of change requests.
   Future<List<DocumentChangeRequest>> getDCRs({
     String? status,
@@ -403,7 +434,7 @@ class DocumentControlService {
   }
 
   /// Fetch a single DCR by [id].
-  Future<DocumentChangeRequest> getDCRById(int id) async {
+  Future<DocumentChangeRequest> getDCRById(String id) async {
     final uri = Uri.parse('$_baseUrl/change-requests/$id/');
     final response = await http.get(uri, headers: await _headers());
     if (response.statusCode == 200) {
@@ -423,7 +454,10 @@ class DocumentControlService {
       final allUsers = data
           .map((e) => DCRUser.fromJson(e as Map<String, dynamic>))
           .toList();
-      return {'reviewers': allUsers, 'approvers': allUsers};
+      return {
+        'reviewers': allUsers.where((u) => data.any((row) => row['id'] == u.id && row['can_review'] == true)).toList(),
+        'approvers': allUsers.where((u) => data.any((row) => row['id'] == u.id && row['can_approve'] == true)).toList(),
+      };
     }
     throw Exception('Failed to load assignable users: ${response.statusCode}');
   }
@@ -441,7 +475,7 @@ class DocumentControlService {
     String? revNoDate,
     required int reviewerId,
     int? calibratorId,
-    required int approverId,
+    int? approverId,
   }) async {
     final uri = Uri.parse('$_baseUrl/change-requests/submit/');
     final body = {
@@ -477,7 +511,7 @@ class DocumentControlService {
 
   /// Submit review (CFT Reviewer action).
   Future<void> submitReview(
-    int dcrId, {
+    String dcrId, {
     required String action, // 'approve' or 'reject'
     String? comments,
     String? rejectedReason,
@@ -505,7 +539,7 @@ class DocumentControlService {
 
   /// Submit approval (Management Representative / Admin action).
   Future<void> submitApproval(
-    int dcrId, {
+    String dcrId, {
     required String action, // 'approve' or 'reject'
     String? comments,
     String? rejectedReason,
@@ -535,15 +569,21 @@ class DocumentControlService {
 
   /// Get list of notifications for current user.
   Future<List<DCRNotification>> getNotifications() async {
-    final uri = Uri.parse('$_baseUrl/notifications/');
-    final response = await http.get(uri, headers: await _headers());
-    if (response.statusCode == 200) {
-      final list = json.decode(response.body) as List;
-      return list
-          .map((e) => DCRNotification.fromJson(e as Map<String, dynamic>))
-          .toList();
+    final notifications = <DCRNotification>[];
+    Uri? uri = Uri.parse('$_baseUrl/notifications/?all=true');
+    while (uri != null) {
+      final response = await http.get(uri, headers: await _headers());
+      if (response.statusCode != 200) {
+        throw Exception('Failed to load notifications: ${response.statusCode}');
+      }
+      final data = json.decode(response.body);
+      final list = data is List ? data : data['results'] as List;
+      notifications.addAll(list.map((e) => DCRNotification.fromJson(e as Map<String, dynamic>)));
+      final next = data is Map ? data['next'] as String? : null;
+      // Use the configured API origin even if a proxy returns an internal URL.
+      uri = next == null ? null : uri.replace(query: Uri.parse(next).query);
     }
-    throw Exception('Failed to load notifications: ${response.statusCode}');
+    return notifications;
   }
 
   /// Get count of unread notifications.

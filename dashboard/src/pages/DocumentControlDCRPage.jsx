@@ -197,8 +197,11 @@ export default function DocumentControlDCRPage() {
   const isAssignedReviewer = selectedDcr?.assigned_cft_reviewer === user?.id;
   const isAssignedApprover = selectedDcr?.assigned_approver === user?.id;
 
-  const canPerformReview = selectedDcr?.status === 'awaiting_review' && isAssignedReviewer && can(user, 'document.dcr.review');
-  const canPerformApproval = selectedDcr?.status === 'awaiting_approval' && isAssignedApprover && can(user, 'document.dcr.approve');
+  const eligible = user?.role !== 'operator';
+  const canReview = eligible && (user?.role === 'inspector' || can(user, 'document.dcr.review'));
+  const canPerformReview = selectedDcr?.status === 'awaiting_review' && isAssignedReviewer && canReview;
+  const canPerformApproval = selectedDcr?.status === 'awaiting_approval' && isAssignedApprover && eligible &&
+    (user?.role === 'inspector' || can(user, 'document.dcr.approve') || (isAssignedReviewer && canReview));
 
   return (
     <>

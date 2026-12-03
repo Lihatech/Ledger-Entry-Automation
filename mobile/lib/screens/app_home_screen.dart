@@ -246,6 +246,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
       listen: false,
     );
     var searchQuery = '';
+    notificationProvider.loadDcrNotifications();
     var selectedFilter = 'all';
 
     showModalBottomSheet(
