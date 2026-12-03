@@ -582,8 +582,8 @@ class _DailyProductionReportScreenState
         ? _selectedCompany
         : null;
     final companyParts = _partsForCompanyAndMachine(machineId, activeCompany);
-    final activePartId = companyParts.any((p) => p['id'] == _selectedPart?['id'])
-        ? _selectedPart?['id'] as int?
+    final int? activePartId = companyParts.any((p) => p['id'] == _selectedPart?['id'])
+        ? (_selectedPart?['id'] as int?)
         : null;
     final hasStation =
         _selectedMachine != null &&
