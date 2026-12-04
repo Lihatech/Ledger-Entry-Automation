@@ -160,7 +160,9 @@ export default function GroupCreation({ onClose }) {
                       <div className="user-name">
                         {displayName}
                       </div>
-                      <div className="user-email">{user.email}</div>
+                      <div className="user-email">
+                        {user.email || (user.username ? `@${user.username}` : user.role || '')}
+                      </div>
                     </div>
                     <div className={`checkbox ${isSelected ? 'checked' : ''}`}>
                       {isSelected && '✓'}

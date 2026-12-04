@@ -9,7 +9,7 @@ class UserBasicSerializer(serializers.ModelSerializer):
     """Basic user info for messaging context."""
     class Meta:
         model = User
-        fields = ['id', 'email', 'first_name', 'last_name', 'role', 'profile_photo']
+        fields = ['id', 'username', 'email', 'first_name', 'last_name', 'role', 'profile_photo']
         read_only_fields = fields
 
 

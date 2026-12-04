@@ -216,7 +216,9 @@ export default function CreateMeet({ onClose }) {
                   <div className="cm-avatar">{initial}</div>
                   <div className="cm-user-info">
                     <span className="cm-user-name">{name}</span>
-                    <span className="cm-user-email">{u.email}</span>
+                    <span className="cm-user-email">
+                      {u.email || (u.username ? `@${u.username}` : u.role || '')}
+                    </span>
                   </div>
                   <div className={`cm-checkbox ${selected ? 'checked' : ''}`}>
                     {selected && <Check size={13} />}
