@@ -216,12 +216,15 @@ class MessagingConsumer(AsyncWebsocketConsumer):
                 {
                     'type': 'message_read',
                     'data': {
-                        'message_id': message_id,
+                        'message_id': str(message_id),
                         'read_by': {
-                            'id': self.user.id,
-                            'email': self.user.email,
-                            'first_name': self.user.first_name,
-                            'last_name': self.user.last_name,
+                            'user': {
+                                'id': self.user.id,
+                                'email': self.user.email,
+                                'first_name': self.user.first_name,
+                                'last_name': self.user.last_name,
+                            },
+                            'read_at': read_receipt['read_at'],
                         },
                         'read_at': read_receipt['read_at']
                     }
@@ -290,6 +293,20 @@ class MessagingConsumer(AsyncWebsocketConsumer):
         """Send reaction update to WebSocket clients."""
         await self.send(text_data=json.dumps({
             'type': 'message_reaction',
+            'data': event['data']
+        }))
+
+    async def message_updated(self, event):
+        """Send edited or attachment-updated message to WebSocket clients."""
+        await self.send(text_data=json.dumps({
+            'type': 'message_updated',
+            'data': event['data']
+        }))
+
+    async def pinned_messages_updated(self, event):
+        """Send updated pinned messages list to WebSocket clients."""
+        await self.send(text_data=json.dumps({
+            'type': 'pinned_messages_updated',
             'data': event['data']
         }))
 

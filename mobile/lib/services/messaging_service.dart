@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
@@ -15,12 +16,16 @@ class MessagingService {
   }
 
   WebSocketChannel? _channel;
+  int _reconnectAttempts = 0;
+  static const int _maxReconnectAttempts = 5;
   Function(Map<String, dynamic>)? onMessageReceived;
   Function(Map<String, dynamic>)? onMessageSent;
   Function(Map<String, dynamic>)? onTypingIndicator;
   Function(Map<String, dynamic>)? onMessageRead;
   Function(String)? onMessageDeleted;
   Function(Map<String, dynamic>)? onMessageReaction;
+  Function(Map<String, dynamic>)? onMessageUpdated;
+  Function(Map<String, dynamic>)? onPinnedMessagesUpdated;
 
   Future<String?> _getToken() async {
     return await ApiService.getToken();
@@ -62,12 +67,16 @@ class MessagingService {
     String conversationId, {
     int offset = 0,
     int limit = 50,
+    String? searchQuery,
   }) async {
     try {
       final headers = await _getHeaders();
+      final qParam = (searchQuery != null && searchQuery.trim().isNotEmpty)
+          ? '&q=${Uri.encodeQueryComponent(searchQuery.trim())}'
+          : '';
       final response = await http.get(
         Uri.parse(
-          '$baseUrl/messaging/conversations/$conversationId/messages/?offset=$offset&limit=$limit',
+          '$baseUrl/messaging/conversations/$conversationId/messages/?offset=$offset&limit=$limit$qParam',
         ),
         headers: headers,
       );
@@ -221,11 +230,14 @@ class MessagingService {
     }
 
     try {
+      await _channel?.sink.close();
       final uri = Uri.parse('$wsUrl/ws/messaging/$conversationId/');
-      _channel = WebSocketChannel.connect(uri);
-      _channel!.sink.add(json.encode({'type': 'auth', 'action': 'auth', 'token': token}));
+      final channel = WebSocketChannel.connect(uri);
+      _channel = channel;
+      await channel.ready;
+      channel.sink.add(json.encode({'type': 'auth', 'action': 'auth', 'token': token}));
 
-      _channel!.stream.listen(
+      channel.stream.listen(
         (message) {
           final data = json.decode(message);
           _handleWebSocketMessage(data);
@@ -234,14 +246,22 @@ class MessagingService {
           print('WebSocket error: $error');
         },
         onDone: () {
-          print('WebSocket connection closed');
-          // Only reconnect if shouldReconnect flag is true and callbacks are still set
+          final closeCode = channel.closeCode;
+          print('WebSocket connection closed (code: $closeCode)');
+          if (closeCode == 4001 || closeCode == 4003) {
+            _shouldReconnect = false;
+            return;
+          }
           if (_shouldReconnect &&
               _currentConversationId == conversationId &&
+              _reconnectAttempts < _maxReconnectAttempts &&
               (onMessageReceived != null || onTypingIndicator != null || onMessageRead != null)) {
-            Future.delayed(const Duration(seconds: 3), () {
-              // Double-check callbacks still exist before reconnecting
-              if (onMessageReceived != null || onTypingIndicator != null || onMessageRead != null) {
+            final delaySeconds = (1 << _reconnectAttempts).clamp(2, 30);
+            _reconnectAttempts++;
+            Future.delayed(Duration(seconds: delaySeconds), () {
+              if (_shouldReconnect &&
+                  _currentConversationId == conversationId &&
+                  (onMessageReceived != null || onTypingIndicator != null || onMessageRead != null)) {
                 connectWebSocket(conversationId);
               }
             });
@@ -256,6 +276,7 @@ class MessagingService {
   void _handleWebSocketMessage(Map<String, dynamic> data) {
     switch (data['type']) {
       case 'connection_established':
+        _reconnectAttempts = 0;
         print('WebSocket connected: ${data['message']}');
         break;
 
@@ -297,6 +318,18 @@ class MessagingService {
         }
         break;
 
+      case 'message_updated':
+        if (onMessageUpdated != null) {
+          onMessageUpdated!(data['data'] as Map<String, dynamic>);
+        }
+        break;
+
+      case 'pinned_messages_updated':
+        if (onPinnedMessagesUpdated != null) {
+          onPinnedMessagesUpdated!(data['data'] as Map<String, dynamic>);
+        }
+        break;
+
       case 'error':
         print('WebSocket error: ${data['message']}');
         break;
@@ -327,6 +360,7 @@ class MessagingService {
           body: json.encode({
             'content': content,
             'message_type': messageType,
+            if (replyTo != null) 'reply_to': replyTo,
           }),
         );
       } catch (e) {
@@ -338,10 +372,8 @@ class MessagingService {
   }
 
   // Send message with attachment (REST)
-  // Fix 5: Enforces a 20 MB size limit before buffering to avoid memory exhaustion.
-  // Fix 4: Deletes the created message if the upload step fails (non-atomic operation
-  //         made safe by compensating delete on failure).
-  static const int _maxAttachmentBytes = 20 * 1024 * 1024; // 20 MB
+  static const int _maxImageBytes = 10 * 1024 * 1024; // 10 MB
+  static const int _maxDocBytes = 5 * 1024 * 1024; // 5 MB
 
   Future<Map<String, dynamic>?> sendAttachment({
     required String conversationId,
@@ -349,10 +381,10 @@ class MessagingService {
     required String filename,
     required String messageType,
   }) async {
-    // Fix 5: Reject files larger than the size limit before creating any server state.
-    if (bytes.length > _maxAttachmentBytes) {
+    final maxBytes = messageType == 'image' ? _maxImageBytes : _maxDocBytes;
+    if (bytes.length > maxBytes) {
       throw ArgumentError(
-        'File "$filename" exceeds the ${_maxAttachmentBytes ~/ (1024 * 1024)} MB size limit.'
+        'File "$filename" exceeds the ${maxBytes ~/ (1024 * 1024)} MB size limit.'
       );
     }
 
@@ -492,22 +524,37 @@ class MessagingService {
   }
 
   WebSocketChannel? _presenceChannel;
+  Timer? _presencePingTimer;
+  bool _shouldReconnectPresence = false;
   Map<int, bool> onlineUsers = {};
   void Function(Map<int, bool>)? onPresenceUpdated;
 
   void connectPresenceWebSocket() async {
+    _shouldReconnectPresence = true;
     final token = await _getToken();
     if (token == null) return;
     try {
+      _presencePingTimer?.cancel();
+      await _presenceChannel?.sink.close();
       final uri = Uri.parse('$wsUrl/ws/presence/');
-      _presenceChannel = WebSocketChannel.connect(uri);
-      _presenceChannel!.sink.add(json.encode({'type': 'auth', 'action': 'auth', 'token': token}));
-      _presenceChannel!.stream.listen(
+      final channel = WebSocketChannel.connect(uri);
+      _presenceChannel = channel;
+      await channel.ready;
+      channel.sink.add(json.encode({'type': 'auth', 'action': 'auth', 'token': token}));
+      _presencePingTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+        try {
+          channel.sink.add(json.encode({'action': 'ping'}));
+        } catch (_) {}
+      });
+      channel.stream.listen(
         (message) {
           final data = json.decode(message);
           if (data['type'] == 'initial_presence') {
+            onlineUsers.clear();
             final users = data['data']['online_users'] as List;
-            for (var u in users) onlineUsers[u as int] = true;
+            for (var u in users) {
+              onlineUsers[u as int] = true;
+            }
             if (onPresenceUpdated != null) onPresenceUpdated!(onlineUsers);
           } else if (data['type'] == 'user_status_changed') {
             final userId = data['data']['user_id'] as int;
@@ -517,7 +564,14 @@ class MessagingService {
           }
         },
         onError: (e) => print('Presence WS error: $e'),
-        onDone: () => print('Presence WS closed'),
+        onDone: () {
+          _presencePingTimer?.cancel();
+          if (_shouldReconnectPresence) {
+            Future.delayed(const Duration(seconds: 5), () {
+              if (_shouldReconnectPresence) connectPresenceWebSocket();
+            });
+          }
+        },
       );
     } catch (e) {
       print('Presence WS connection error: $e');
@@ -525,8 +579,185 @@ class MessagingService {
   }
 
   void disconnectPresenceWebSocket() {
+    _shouldReconnectPresence = false;
+    _presencePingTimer?.cancel();
     _presenceChannel?.sink.close();
     _presenceChannel = null;
+  }
+
+  WebSocketChannel? _notificationChannel;
+  Timer? _notificationPingTimer;
+  bool _shouldReconnectNotifications = false;
+  Function(Map<String, dynamic>)? onNotificationReceived;
+
+  void connectNotificationWebSocket() async {
+    _shouldReconnectNotifications = true;
+    final token = await _getToken();
+    if (token == null) return;
+    try {
+      _notificationPingTimer?.cancel();
+      await _notificationChannel?.sink.close();
+      final uri = Uri.parse('$wsUrl/ws/messaging/notifications/');
+      final channel = WebSocketChannel.connect(uri);
+      _notificationChannel = channel;
+      await channel.ready;
+      channel.sink.add(json.encode({'type': 'auth', 'action': 'auth', 'token': token}));
+      _notificationPingTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+        try {
+          channel.sink.add(json.encode({'action': 'ping'}));
+        } catch (_) {}
+      });
+      channel.stream.listen(
+        (message) {
+          final data = json.decode(message);
+          if (data['type'] == 'new_message_notification' || data['type'] == 'conversation_updated') {
+            onNotificationReceived?.call(data);
+          }
+        },
+        onError: (e) => print('Notification WS error: $e'),
+        onDone: () {
+          _notificationPingTimer?.cancel();
+          if (_shouldReconnectNotifications) {
+            Future.delayed(const Duration(seconds: 5), () {
+              if (_shouldReconnectNotifications) connectNotificationWebSocket();
+            });
+          }
+        },
+      );
+    } catch (e) {
+      print('Notification WS error: $e');
+    }
+  }
+
+  void disconnectNotificationWebSocket() {
+    _shouldReconnectNotifications = false;
+    _notificationPingTimer?.cancel();
+    _notificationChannel?.sink.close();
+    _notificationChannel = null;
+  }
+
+  Future<Map<String, dynamic>?> editMessage(
+    String conversationId,
+    String messageId,
+    String content,
+  ) async {
+    try {
+      final headers = await _getHeaders();
+      final response = await http.patch(
+        Uri.parse('$baseUrl/messaging/conversations/$conversationId/messages/$messageId/'),
+        headers: headers,
+        body: json.encode({'content': content}),
+      );
+      if (response.statusCode == 200) {
+        return json.decode(response.body) as Map<String, dynamic>;
+      }
+      return null;
+    } catch (e) {
+      print('Error editing message: $e');
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> updateGroupInfo(
+    String conversationId, {
+    required String name,
+    String? description,
+  }) async {
+    try {
+      final headers = await _getHeaders();
+      final response = await http.patch(
+        Uri.parse('$baseUrl/messaging/conversations/$conversationId/'),
+        headers: headers,
+        body: json.encode({
+          'name': name,
+          if (description != null) 'description': description,
+        }),
+      );
+      if (response.statusCode == 200) {
+        return json.decode(response.body) as Map<String, dynamic>;
+      }
+      return null;
+    } catch (e) {
+      print('Error updating group: $e');
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> addGroupParticipant(String conversationId, int userId) async {
+    try {
+      final headers = await _getHeaders();
+      final response = await http.post(
+        Uri.parse('$baseUrl/messaging/conversations/$conversationId/add-participant/'),
+        headers: headers,
+        body: json.encode({'user_id': userId}),
+      );
+      if (response.statusCode == 200) {
+        return json.decode(response.body) as Map<String, dynamic>;
+      }
+      return null;
+    } catch (e) {
+      print('Error adding participant: $e');
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> removeGroupParticipant(String conversationId, int userId) async {
+    try {
+      final headers = await _getHeaders();
+      final response = await http.post(
+        Uri.parse('$baseUrl/messaging/conversations/$conversationId/remove-participant/'),
+        headers: headers,
+        body: json.encode({'user_id': userId}),
+      );
+      if (response.statusCode == 200) {
+        return json.decode(response.body) as Map<String, dynamic>;
+      }
+      return null;
+    } catch (e) {
+      print('Error removing participant: $e');
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> transferGroupAdmin(String conversationId, int userId) async {
+    try {
+      final headers = await _getHeaders();
+      final response = await http.post(
+        Uri.parse('$baseUrl/messaging/conversations/$conversationId/transfer-admin/'),
+        headers: headers,
+        body: json.encode({'user_id': userId}),
+      );
+      if (response.statusCode == 200) {
+        return json.decode(response.body) as Map<String, dynamic>;
+      }
+      return null;
+    } catch (e) {
+      print('Error transferring admin: $e');
+      return null;
+    }
+  }
+
+  Future<String?> downloadAttachmentToTemp(String attachmentId, String fileName) async {
+    try {
+      final headers = await _getHeaders();
+      final response = await http.get(
+        Uri.parse('$baseUrl/messaging/attachments/$attachmentId/download/'),
+        headers: headers,
+      );
+      if (response.statusCode != 200) return null;
+      final contentType = response.headers['content-type'] ?? '';
+      if (contentType.contains('application/json')) {
+        final data = json.decode(response.body);
+        return data['url']?.toString();
+      }
+      final safeName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+      final file = File('${Directory.systemTemp.path}/$attachmentId\_$safeName');
+      await file.writeAsBytes(response.bodyBytes);
+      return file.path;
+    } catch (e) {
+      print('Error downloading attachment: $e');
+      return null;
+    }
   }
 
   // Mark message as read via HTTP (fallback)

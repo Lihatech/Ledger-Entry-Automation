@@ -122,7 +122,15 @@
   color: #6b7280;
 }
 
+.mobile-back-btn {
+  display: none;
+}
+
 @media (max-width: 768px) {
+  .mobile-back-btn {
+    display: inline-flex;
+  }
+
   .messages-layout {
     grid-template-columns: 1fr;
   }
@@ -131,11 +139,13 @@
     display: none;
   }
 
-  .messages-layout.chat-open .conversations-panel {
+  .messages-layout.chat-open .conversations-panel,
+  .messages-layout.has-active-chat .conversations-panel {
     display: none;
   }
 
-  .messages-layout.chat-open .chat-panel {
+  .messages-layout.chat-open .chat-panel,
+  .messages-layout.has-active-chat .chat-panel {
     display: flex;
   }
 }
