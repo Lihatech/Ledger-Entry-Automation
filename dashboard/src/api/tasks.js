@@ -2,6 +2,8 @@ import api from './axios';
 
 export const getTasks = () => api.get('/api/tasks/');
 export const createTask = (data) => api.post('/api/tasks/', data);
+export const updateTask = (taskId, data) => api.patch(`/api/tasks/${taskId}/`, data);
+export const deleteTask = (taskId) => api.delete(`/api/tasks/${taskId}/`);
 export const acceptTask = (taskId) => api.post(`/api/tasks/${taskId}/accept/`);
 export const completeTask = (taskId, formData = null) => {
   if (formData) {

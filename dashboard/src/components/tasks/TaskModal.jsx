@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import Modal from '../common/Modal';
 import { getUsers } from '../../api/users';
-import { createTask } from '../../api/tasks';
+import { createTask, updateTask } from '../../api/tasks';
 import { useAuth } from '../../context/AuthContext';
 import { AlertCircle, CheckSquare, User } from 'lucide-react';
 
@@ -24,8 +24,9 @@ function getRoleLabel(role) {
   }
 }
 
-export default function TaskModal({ isOpen, onClose, onTaskCreated }) {
+export default function TaskModal({ isOpen, onClose, onTaskCreated, initialTask = null }) {
   const { user: currentUser } = useAuth();
+  const isEditing = Boolean(initialTask);
   const [allUsers, setAllUsers] = useState([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -39,6 +40,7 @@ export default function TaskModal({ isOpen, onClose, onTaskCreated }) {
     description: '',
     allocated_to: '',
     deadline: '',
+    priority: 'medium',
   });
 
   useEffect(() => {
@@ -46,9 +48,25 @@ export default function TaskModal({ isOpen, onClose, onTaskCreated }) {
       fetchUsers();
       setErrorMsg('');
       setRoleFilter('');
-      setFormData({ title: '', description: '', allocated_to: '', deadline: '' });
+      if (initialTask) {
+        let dlLocal = '';
+        if (initialTask.deadline) {
+          const d = new Date(initialTask.deadline);
+          const tzoffset = (new Date()).getTimezoneOffset() * 60000;
+          dlLocal = (new Date(d - tzoffset)).toISOString().slice(0, 16);
+        }
+        setFormData({
+          title: initialTask.title || '',
+          description: initialTask.description || '',
+          allocated_to: initialTask.allocated_to?.id ? String(initialTask.allocated_to.id) : '',
+          deadline: dlLocal,
+          priority: initialTask.priority || 'medium',
+        });
+      } else {
+        setFormData({ title: '', description: '', allocated_to: '', deadline: '', priority: 'medium' });
+      }
     }
-  }, [isOpen]);
+  }, [isOpen, initialTask]);
 
   const fetchUsers = async () => {
     setLoadingUsers(true);
@@ -88,14 +106,18 @@ export default function TaskModal({ isOpen, onClose, onTaskCreated }) {
     setSubmitting(true);
     setErrorMsg('');
 
-    if (new Date(formData.deadline) <= new Date()) {
+    if (!isEditing && new Date(formData.deadline) <= new Date()) {
       setErrorMsg('Deadline must be in the future.');
       setSubmitting(false);
       return;
     }
 
     try {
-      await createTask(formData);
+      if (isEditing) {
+        await updateTask(initialTask.id, formData);
+      } else {
+        await createTask(formData);
+      }
       onTaskCreated();
     } catch (err) {
       const errData = err.response?.data;
@@ -117,7 +139,7 @@ export default function TaskModal({ isOpen, onClose, onTaskCreated }) {
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Allocate New Task"
+      title={isEditing ? 'Edit Task' : 'Allocate New Task'}
       footer={
         <>
           <button className="btn btn-ghost" onClick={onClose} disabled={submitting}>
@@ -129,7 +151,7 @@ export default function TaskModal({ isOpen, onClose, onTaskCreated }) {
             disabled={submitting || !formData.title || !formData.allocated_to || !formData.deadline}
           >
             <CheckSquare size={15} />
-            {submitting ? 'Allocating...' : 'Allocate Task'}
+            {submitting ? (isEditing ? 'Saving...' : 'Allocating...') : (isEditing ? 'Save Changes' : 'Allocate Task')}
           </button>
         </>
       }
@@ -263,14 +285,28 @@ export default function TaskModal({ isOpen, onClose, onTaskCreated }) {
           </div>
         )}
 
-        <div style={{ marginTop: 16 }}>
+        <div style={{ marginTop: 16, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label">Priority</label>
+            <select
+              name="priority"
+              value={formData.priority}
+              onChange={handleChange}
+              className="form-select"
+            >
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="urgent">Urgent</option>
+            </select>
+          </div>
           <div className="form-group" style={{ marginBottom: 0 }}>
             <label className="form-label">Deadline *</label>
             <input
               type="datetime-local"
               name="deadline"
               required
-              min={minDeadline}
+              min={isEditing ? undefined : minDeadline}
               value={formData.deadline}
               onChange={handleChange}
               className="form-input"

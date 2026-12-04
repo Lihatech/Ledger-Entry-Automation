@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:file_picker/file_picker.dart';
 import '../providers/task_provider.dart';
 
 class TasksScreen extends StatefulWidget {
@@ -99,6 +100,180 @@ class _TasksScreenState extends State<TasksScreen> {
     );
   }
 
+  void _showCompleteTaskDialog(
+    BuildContext context,
+    int taskId,
+    String taskTitle,
+  ) {
+    final notesController = TextEditingController();
+    final List<PlatformFile> selectedFiles = [];
+    bool submitting = false;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              backgroundColor: Colors.white,
+              title: Text(
+                'Complete Task',
+                style: const TextStyle(color: Color(0xFF0F172A)),
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (taskTitle.isNotEmpty) ...[
+                      Text(
+                        taskTitle,
+                        style: const TextStyle(
+                          color: Color(0xFF475569),
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    TextField(
+                      controller: notesController,
+                      style: const TextStyle(color: Color(0xFF0F172A)),
+                      decoration: const InputDecoration(
+                        labelText: 'Completion Notes (Optional)',
+                        hintText: 'Add remarks or summary of work done...',
+                        hintStyle: TextStyle(color: Color(0xFF94A3B8)),
+                        border: OutlineInputBorder(),
+                      ),
+                      maxLines: 3,
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: submitting
+                          ? null
+                          : () async {
+                              final result =
+                                  await FilePicker.platform.pickFiles(
+                                allowMultiple: true,
+                              );
+                              if (result != null) {
+                                setDialogState(() {
+                                  for (final file in result.files) {
+                                    if (file.path != null &&
+                                        !selectedFiles.any(
+                                          (f) => f.path == file.path,
+                                        )) {
+                                      selectedFiles.add(file);
+                                    }
+                                  }
+                                });
+                              }
+                            },
+                      icon: const Icon(Icons.attach_file, size: 18),
+                      label: const Text('Attach Proof Files'),
+                    ),
+                    if (selectedFiles.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      ...selectedFiles.asMap().entries.map((entry) {
+                        final idx = entry.key;
+                        final file = entry.value;
+                        return Row(
+                          children: [
+                            const Icon(
+                              Icons.insert_drive_file,
+                              size: 15,
+                              color: Color(0xFF64748B),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                file.name,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFF334155),
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(
+                                Icons.close,
+                                size: 16,
+                                color: Colors.redAccent,
+                              ),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(),
+                              onPressed: submitting
+                                  ? null
+                                  : () {
+                                      setDialogState(() {
+                                        selectedFiles.removeAt(idx);
+                                      });
+                                    },
+                            ),
+                          ],
+                        );
+                      }),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: submitting
+                      ? null
+                      : () => Navigator.pop(dialogContext),
+                  child: const Text(
+                    'Cancel',
+                    style: TextStyle(color: Color(0xFF64748B)),
+                  ),
+                ),
+                ElevatedButton(
+                  onPressed: submitting
+                      ? null
+                      : () async {
+                          setDialogState(() => submitting = true);
+                          final paths = selectedFiles
+                              .map((f) => f.path)
+                              .whereType<String>()
+                              .toList();
+                          final ok = await Provider.of<TaskProvider>(
+                            context,
+                            listen: false,
+                          ).completeTask(
+                            taskId,
+                            completionNotes: notesController.text.trim(),
+                            filePaths: paths,
+                          );
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext);
+                          }
+                          if (!ok && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Failed to complete task'),
+                                backgroundColor: Colors.redAccent,
+                              ),
+                            );
+                          }
+                        },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.green,
+                  ),
+                  child: Text(
+                    submitting ? 'Submitting...' : 'Complete Task',
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final taskProvider = Provider.of<TaskProvider>(context);
@@ -173,6 +348,40 @@ class _TasksScreenState extends State<TasksScreen> {
                                 ),
                               ),
                             ),
+                            if (task['priority'] != null) ...[
+                              Container(
+                                margin: const EdgeInsets.only(right: 6),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: (task['priority'] == 'urgent'
+                                          ? Colors.red
+                                          : task['priority'] == 'high'
+                                              ? Colors.orange
+                                              : task['priority'] == 'low'
+                                                  ? Colors.blueGrey
+                                                  : Colors.blue)
+                                      .withOpacity(0.15),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  task['priority'].toString().toUpperCase(),
+                                  style: TextStyle(
+                                    color: task['priority'] == 'urgent'
+                                        ? Colors.red
+                                        : task['priority'] == 'high'
+                                            ? Colors.orange
+                                            : task['priority'] == 'low'
+                                                ? Colors.blueGrey
+                                                : Colors.blue,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
@@ -199,6 +408,28 @@ class _TasksScreenState extends State<TasksScreen> {
                           task['description'] ?? '',
                           style: const TextStyle(color: Color(0xFF64748B)),
                         ),
+                        if (status == 'completed' &&
+                            (task['completion_notes'] ?? '').toString().trim().isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: Colors.green.withOpacity(0.08),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: Colors.green.withOpacity(0.25),
+                              ),
+                            ),
+                            child: Text(
+                              'Notes: ${task['completion_notes']}',
+                              style: const TextStyle(
+                                color: Color(0xFF1E293B),
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 12),
                         if (deadline != null)
                           Row(
@@ -255,8 +486,11 @@ class _TasksScreenState extends State<TasksScreen> {
                               ),
                               const SizedBox(width: 8),
                               ElevatedButton(
-                                onPressed: () =>
-                                    taskProvider.completeTask(task['id']),
+                                onPressed: () => _showCompleteTaskDialog(
+                                  context,
+                                  task['id'],
+                                  task['title'] ?? '',
+                                ),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: Colors.green,
                                 ),

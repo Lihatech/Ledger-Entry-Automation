@@ -38,9 +38,17 @@ class TaskProvider with ChangeNotifier {
     }
   }
 
-  Future<bool> completeTask(int taskId) async {
+  Future<bool> completeTask(
+    int taskId, {
+    String? completionNotes,
+    List<String>? filePaths,
+  }) async {
     try {
-      final success = await ApiService.completeTask(taskId);
+      final success = await ApiService.completeTask(
+        taskId,
+        completionNotes: completionNotes,
+        filePaths: filePaths,
+      );
       if (success) {
         errorMessage = '';
         await fetchTasks();
