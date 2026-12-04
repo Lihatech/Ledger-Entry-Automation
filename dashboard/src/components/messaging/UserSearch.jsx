@@ -71,7 +71,9 @@ export default function UserSearch({ onClose }) {
                   <p className="user-result-name">
                     {user.first_name} {user.last_name}
                   </p>
-                  <p className="user-result-email">{user.email}</p>
+                  <p className="user-result-email">
+                    {user.email || (user.username ? `@${user.username}` : '')}
+                  </p>
                   <p className="user-result-role">{user.role}</p>
                 </div>
 

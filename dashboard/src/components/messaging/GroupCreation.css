@@ -158,7 +158,7 @@
 }
 
 .user-item.selected .user-name {
-  color: #000000;
+  color: #000000 !important;
 }
 
 .user-item.selected .user-email {
@@ -186,7 +186,7 @@
 
 .user-item .user-name {
   font-weight: 500;
-  color: #111827;
+  color: #111827 !important;
   font-size: 0.9375rem;
   overflow: hidden;
   text-overflow: ellipsis;
