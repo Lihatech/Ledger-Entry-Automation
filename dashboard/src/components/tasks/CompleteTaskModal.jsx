@@ -64,6 +64,7 @@ function FilePreview({ file, onRemove }) {
 
 export default function CompleteTaskModal({ task, onClose, onCompleted }) {
   const [files, setFiles] = useState([]);
+  const [completionNotes, setCompletionNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [dragOver, setDragOver] = useState(false);
@@ -96,9 +97,12 @@ export default function CompleteTaskModal({ task, onClose, onCompleted }) {
     setError('');
     try {
       let payload = null;
-      if (files.length > 0) {
+      if (files.length > 0 || completionNotes.trim()) {
         payload = new FormData();
         files.forEach(f => payload.append('files', f));
+        if (completionNotes.trim()) {
+          payload.append('completion_notes', completionNotes.trim());
+        }
       }
       await completeTask(task.id, payload);
       onCompleted();
@@ -171,6 +175,18 @@ export default function CompleteTaskModal({ task, onClose, onCompleted }) {
           <AlertCircle size={15} /> {error}
         </div>
       )}
+
+      {/* Completion notes */}
+      <div className="form-group" style={{ marginBottom: 14 }}>
+        <label className="form-label" style={{ fontSize: '0.8rem' }}>Completion Notes (Optional)</label>
+        <textarea
+          className="form-textarea"
+          placeholder="Add any remarks or summary of work done..."
+          value={completionNotes}
+          onChange={(e) => setCompletionNotes(e.target.value)}
+          style={{ minHeight: 64 }}
+        />
+      </div>
 
       {/* Drop zone */}
       <div

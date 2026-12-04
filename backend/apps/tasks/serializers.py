@@ -35,7 +35,10 @@ class TaskSerializer(serializers.ModelSerializer):
 class TaskCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Task
-        fields = ['title', 'description', 'allocated_to', 'deadline']
+        fields = ['title', 'description', 'allocated_to', 'deadline', 'priority']
+        extra_kwargs = {
+            'priority': {'required': False},
+        }
 
 
 class TaskCompleteSerializer(serializers.Serializer):

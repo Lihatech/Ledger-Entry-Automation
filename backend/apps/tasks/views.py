@@ -5,12 +5,48 @@ from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from django.db.models import Q
 from django.core.mail import send_mail
 from django.conf import settings
+from django.utils import timezone
 import threading
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from .models import Task, TaskAttachment
 from .serializers import TaskSerializer, TaskCreateSerializer, TaskCompleteSerializer
 from apps.users.permissions import HasAccess
+
+
+def _notify_task_event(recipient, title, message):
+    """Create a persistent notification and push it over WebSocket if available."""
+    if not recipient:
+        return
+    try:
+        from apps.document_control.models import DCRNotification
+
+        notification = DCRNotification.objects.create(
+            recipient=recipient,
+            title=title,
+            message=message,
+            action_type=DCRNotification.ActionType.GENERAL,
+            action_url='/tasks',
+        )
+        channel_layer = get_channel_layer()
+        if channel_layer is not None:
+            async_to_sync(channel_layer.group_send)(
+                f'user_notifications_{recipient.id}',
+                {
+                    'type': 'task_assigned_notification',
+                    'data': {
+                        'id': notification.id,
+                        'title': notification.title,
+                        'message': notification.message,
+                        'action_type': notification.action_type,
+                        'action_url': notification.action_url,
+                        'is_read': notification.is_read,
+                        'created_at': notification.created_at.isoformat(),
+                    },
+                },
+            )
+    except Exception:
+        pass
 
 class TaskViewSet(viewsets.ModelViewSet):
     serializer_class = TaskSerializer
@@ -36,10 +72,11 @@ class TaskViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
+        base_qs = Task.objects.select_related('allocated_by', 'allocated_to').prefetch_related('attachments')
         if user.has_access('tasks.view_all'):
-            return Task.objects.all()
+            return base_qs
         # For non-admins, return tasks they allocated or tasks allocated to them
-        return Task.objects.filter(Q(allocated_by=user) | Q(allocated_to=user)).distinct()
+        return base_qs.filter(Q(allocated_by=user) | Q(allocated_to=user)).distinct()
 
     def create(self, request, *args, **kwargs):
         user = request.user
@@ -50,36 +87,12 @@ class TaskViewSet(viewsets.ModelViewSet):
         if serializer.is_valid():
             task = serializer.save(allocated_by=user)
 
-            # Keep task assignments in the same global notification stream as
-            # document-control notifications. The WebSocket event makes the
-            # notification appear immediately; the database row preserves it
-            # for users who were offline when the task was assigned.
-            from apps.document_control.models import DCRNotification
-
-            notification = DCRNotification.objects.create(
-                recipient=task.allocated_to,
-                title='New task assigned',
-                message=f"{task.title} was assigned to you by {user.get_full_name() or user.username}.",
-                action_type=DCRNotification.ActionType.GENERAL,
-                action_url='/tasks',
+            actor_name = user.get_full_name() or user.username
+            _notify_task_event(
+                task.allocated_to,
+                'New task assigned',
+                f"{task.title} was assigned to you by {actor_name}.",
             )
-            channel_layer = get_channel_layer()
-            if channel_layer is not None:
-                async_to_sync(channel_layer.group_send)(
-                    f'user_notifications_{task.allocated_to_id}',
-                    {
-                        'type': 'task_assigned_notification',
-                        'data': {
-                            'id': notification.id,
-                            'title': notification.title,
-                            'message': notification.message,
-                            'action_type': notification.action_type,
-                            'action_url': notification.action_url,
-                            'is_read': notification.is_read,
-                            'created_at': notification.created_at.isoformat(),
-                        },
-                    },
-                )
             
             # Send email notification in background
             if task.allocated_to and task.allocated_to.email:
@@ -152,6 +165,10 @@ class TaskViewSet(viewsets.ModelViewSet):
                 return Response(file_serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         task.status = Task.Status.COMPLETED
+        task.completed_at = timezone.now()
+        notes = (request.data.get('completion_notes') or '').strip()
+        if notes:
+            task.completion_notes = notes
         task.save()
 
         # Save attachments
@@ -164,6 +181,13 @@ class TaskViewSet(viewsets.ModelViewSet):
                 file_size=f.size,
                 uploaded_by=request.user,
             )
+
+        actor_name = request.user.get_full_name() or request.user.username
+        _notify_task_event(
+            task.allocated_by,
+            'Task completed',
+            f"{task.title} was marked complete by {actor_name}.",
+        )
 
         return Response(TaskSerializer(task, context={'request': request}).data)
 
@@ -183,7 +207,13 @@ class TaskViewSet(viewsets.ModelViewSet):
         task.status = Task.Status.FLAGGED_ISSUE
         task.issue_description = issue_desc
         task.save()
-        # Note: WebSocket/Push notification logic can be triggered here.
+
+        actor_name = request.user.get_full_name() or request.user.username
+        _notify_task_event(
+            task.allocated_by,
+            'Task issue flagged',
+            f"{actor_name} flagged an issue on '{task.title}': {issue_desc}",
+        )
         return Response(TaskSerializer(task).data)
 
     @action(detail=True, methods=['post'])
@@ -213,4 +243,11 @@ class TaskViewSet(viewsets.ModelViewSet):
                 task.description = f"{task.description}\n\n[Update]: {instructions.strip()}"
 
         task.save()
+
+        actor_name = request.user.get_full_name() or request.user.username
+        _notify_task_event(
+            task.allocated_to,
+            'Task issue resolved',
+            f"{actor_name} {'cancelled' if action_type == 'cancel' else 'reopened'} task '{task.title}'.",
+        )
         return Response(TaskSerializer(task).data)
