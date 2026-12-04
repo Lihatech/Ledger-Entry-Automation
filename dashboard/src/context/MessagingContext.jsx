@@ -73,18 +73,24 @@ export const MessagingProvider = ({ children }) => {
   }, [user, API_BASE]);
 
   // Fetch messages for a conversation
-  const fetchMessages = useCallback(async (conversationId, offset = 0, limit = 50) => {
+  const fetchMessages = useCallback(async (conversationId, offset = 0, limit = 50, searchQuery = '') => {
     if (!user) return;
 
     try {
+      const qParam = searchQuery && searchQuery.trim() ? `&q=${encodeURIComponent(searchQuery.trim())}` : '';
       const response = await api.get(
-        `${API_BASE}/messaging/conversations/${conversationId}/messages/?offset=${offset}&limit=${limit}`
+        `${API_BASE}/messaging/conversations/${conversationId}/messages/?offset=${offset}&limit=${limit}${qParam}`
       );
 
+      const incoming = [...(response.data.results || [])].reverse();
       if (offset === 0) {
-        setMessages(response.data.results.reverse());
+        setMessages(incoming);
       } else {
-        setMessages(prev => [...response.data.results.reverse(), ...prev]);
+        setMessages(prev => {
+          const existingIds = new Set(prev.map(m => m.id));
+          const uniqueOlder = incoming.filter(m => !existingIds.has(m.id));
+          return [...uniqueOlder, ...prev];
+        });
       }
 
       return response.data;
@@ -93,6 +99,60 @@ export const MessagingProvider = ({ children }) => {
       return null;
     }
   }, [user, API_BASE]);
+
+  // Edit a message
+  const editMessage = useCallback(async (conversationId, messageId, content) => {
+    if (!user || !conversationId || !messageId) return null;
+    try {
+      const response = await api.patch(
+        `${API_BASE}/messaging/conversations/${conversationId}/messages/${messageId}/`,
+        { content }
+      );
+      setMessages(prev => prev.map(m => (m.id === messageId ? response.data : m)));
+      return response.data;
+    } catch (error) {
+      console.error('Failed to edit message:', error);
+      return null;
+    }
+  }, [user, API_BASE]);
+
+  // Update group name / description
+  const updateGroupInfo = useCallback(async (conversationId, payload) => {
+    if (!user || !conversationId) return null;
+    try {
+      const response = await api.patch(`${API_BASE}/messaging/conversations/${conversationId}/`, payload);
+      setConversations(prev => prev.map(c => (c.id === conversationId ? { ...c, ...response.data } : c)));
+      setActiveConversation(prev => (prev?.id === conversationId ? { ...prev, ...response.data } : prev));
+      return response.data;
+    } catch (error) {
+      console.error('Failed to update group info:', error);
+      throw error;
+    }
+  }, [user, API_BASE]);
+
+  // Add participant to group
+  const addGroupParticipant = useCallback(async (conversationId, userId) => {
+    const response = await api.post(`${API_BASE}/messaging/conversations/${conversationId}/add-participant/`, { user_id: userId });
+    setConversations(prev => prev.map(c => (c.id === conversationId ? { ...c, ...response.data } : c)));
+    setActiveConversation(prev => (prev?.id === conversationId ? { ...prev, ...response.data } : prev));
+    return response.data;
+  }, [API_BASE]);
+
+  // Remove participant from group
+  const removeGroupParticipant = useCallback(async (conversationId, userId) => {
+    const response = await api.post(`${API_BASE}/messaging/conversations/${conversationId}/remove-participant/`, { user_id: userId });
+    setConversations(prev => prev.map(c => (c.id === conversationId ? { ...c, ...response.data } : c)));
+    setActiveConversation(prev => (prev?.id === conversationId ? { ...prev, ...response.data } : prev));
+    return response.data;
+  }, [API_BASE]);
+
+  // Transfer group admin
+  const transferGroupAdmin = useCallback(async (conversationId, userId) => {
+    const response = await api.post(`${API_BASE}/messaging/conversations/${conversationId}/transfer-admin/`, { user_id: userId });
+    setConversations(prev => prev.map(c => (c.id === conversationId ? { ...c, ...response.data } : c)));
+    setActiveConversation(prev => (prev?.id === conversationId ? { ...prev, ...response.data } : prev));
+    return response.data;
+  }, [API_BASE]);
 
   // Clear history for a conversation
   const clearHistory = useCallback(async (conversationId) => {
@@ -219,9 +279,9 @@ export const MessagingProvider = ({ children }) => {
           break;
 
         case 'new_message':
-          // Broadcast message from another user (don't add if it's our own message)
-          if (data.data.sender.id !== user?.id) {
-            setMessages(prev => [...prev, data.data]);
+          // Broadcast message from another user or REST-created message (e.g. Meet invite)
+          if (data.data.sender?.id !== user?.id || data.data.message_type === 'meeting') {
+            setMessages(prev => (prev.some(m => m.id === data.data.id) ? prev : [...prev, data.data]));
 
             // Update conversation list (move to top and update last message)
             setConversations(prev => {
@@ -235,6 +295,30 @@ export const MessagingProvider = ({ children }) => {
           }
           break;
 
+        case 'message_updated':
+          setMessages(prev => prev.map(msg => (msg.id === data.data.id ? data.data : msg)));
+          setConversations(prev =>
+            prev.map(conv =>
+              conv.id === conversationId && conv.last_message?.id === data.data.id
+                ? { ...conv, last_message: data.data }
+                : conv
+            )
+          );
+          break;
+
+        case 'pinned_messages_updated':
+          if (data.data.conversation_id === conversationId) {
+            setActiveConversation(prev =>
+              prev?.id === conversationId ? { ...prev, pinned_messages: data.data.pinned_messages } : prev
+            );
+            setConversations(prev =>
+              prev.map(conv =>
+                conv.id === conversationId ? { ...conv, pinned_messages: data.data.pinned_messages } : conv
+              )
+            );
+          }
+          break;
+
         case 'message_deleted':
           // Remove message from local state for all clients
           setMessages(prev => prev.filter(msg => msg.id !== data.data.message_id));
@@ -243,16 +327,24 @@ export const MessagingProvider = ({ children }) => {
           setTimeout(() => fetchConversations(), 0);
           break;
 
-        case 'message_read':
-          // Update read status
+        case 'message_read': {
+          const rawRead = data.data.read_by;
+          const normalizedRead = rawRead?.user
+            ? rawRead
+            : { user: rawRead, read_at: data.data.read_at || new Date().toISOString() };
+          const readerId = normalizedRead?.user?.id;
           setMessages(prev =>
-            prev.map(msg =>
-              msg.id === data.data.message_id
-                ? { ...msg, read_by: [...(msg.read_by || []), data.data.read_by] }
-                : msg
-            )
+            prev.map(msg => {
+              if (msg.id !== data.data.message_id) return msg;
+              const existing = msg.read_by || [];
+              if (readerId && existing.some(r => (r?.user?.id ?? r?.id) === readerId)) {
+                return msg;
+              }
+              return { ...msg, read_by: [...existing, normalizedRead] };
+            })
           );
           break;
+        }
 
         case 'user_typing':
           // Show typing indicator
@@ -295,11 +387,14 @@ export const MessagingProvider = ({ children }) => {
     };
 
     ws.onclose = () => {
+      if (wsRef.current !== ws) return;
       console.log('WebSocket closed, attempting to reconnect...');
 
-      // Attempt to reconnect after 3 seconds
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current);
+      }
       reconnectTimeoutRef.current = setTimeout(() => {
-        if (activeConversation?.id === conversationId) {
+        if (activeConversationRef.current?.id === conversationId) {
           connectWebSocket(conversationId);
         }
       }, 3000);
@@ -312,7 +407,7 @@ export const MessagingProvider = ({ children }) => {
   const sendMessage = useCallback((content, messageType = 'text', replyTo = null) => {
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
       console.error('WebSocket is not connected');
-      return;
+      return false;
     }
 
     wsRef.current.send(JSON.stringify({
@@ -323,6 +418,7 @@ export const MessagingProvider = ({ children }) => {
         reply_to: replyTo
       }
     }));
+    return true;
   }, []);
 
   // Mark message as read
@@ -573,7 +669,7 @@ export const MessagingProvider = ({ children }) => {
             pushMessageNotification({
               id: `msg-${message.id}`,
               conversation_id,
-              sender_name: message.sender?.username || message.sender?.first_name || 'Someone',
+              sender_name: `${message.sender?.first_name || ''} ${message.sender?.last_name || ''}`.trim() || message.sender?.email || 'Someone',
               preview: message.content
                 ? message.content.length > 60
                   ? message.content.slice(0, 60) + '…'
@@ -795,6 +891,11 @@ export const MessagingProvider = ({ children }) => {
     updateMessageReactions,
     pinMessage,
     deleteMessage,
+    editMessage,
+    updateGroupInfo,
+    addGroupParticipant,
+    removeGroupParticipant,
+    transferGroupAdmin,
     clearHistory,
     leaveGroup,
     setPendingConversationId: (id) => {

@@ -68,10 +68,11 @@ export default function CreateMeet({ onClose }) {
   /**
    * Send a message to a conversation via REST API (no WS needed).
    */
-  const sendMessageViaRest = async (conversationId, content) => {
+  const sendMessageViaRest = async (conversationId, content, meetingLink) => {
     await api.post(`/api/messaging/conversations/${conversationId}/messages/`, {
       content,
-      message_type: 'text',
+      message_type: 'meeting',
+      meeting_link: meetingLink,
     });
   };
 
@@ -103,7 +104,7 @@ export default function CreateMeet({ onClose }) {
         try {
           const conversation = await getOrCreateDirectConversation(invitee.id);
           if (conversation) {
-            await sendMessageViaRest(conversation.id, meetMessage);
+            await sendMessageViaRest(conversation.id, meetMessage, meetUrl);
             sentToConvoIds.push(conversation.id);
             successCount++;
           } else {

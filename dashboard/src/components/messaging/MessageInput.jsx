@@ -9,11 +9,14 @@ export default function MessageInput({ replyingTo, onCancelReply }) {
   const [message, setMessage] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [selectedFile, setSelectedFile] = useState(null);
+  const [imagePreviewUrl, setImagePreviewUrl] = useState(null);
+  const [fileError, setFileError] = useState('');
   const [uploading, setUploading] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const fileInputRef = useRef(null);
   const emojiPickerRef = useRef(null);
   const textareaRef = useRef(null);
+  const lastTypingSentRef = useRef(0);
 
   // Close emoji picker when clicking outside
   useEffect(() => {
@@ -29,16 +32,30 @@ export default function MessageInput({ replyingTo, onCancelReply }) {
     }
   }, [showEmojiPicker]);
 
+  useEffect(() => {
+    if (!selectedFile || !selectedFile.type.startsWith('image/')) {
+      setImagePreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(selectedFile);
+    setImagePreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [selectedFile]);
+
   const handleInputChange = (e) => {
     const value = e.target.value;
     setMessage(value);
 
-    // Send typing indicator
-    if (value.length > 0 && !isTyping) {
-      setIsTyping(true);
-      sendTypingIndicator(true);
-    } else if (value.length === 0 && isTyping) {
+    const now = Date.now();
+    if (value.length > 0) {
+      if (!isTyping || now - lastTypingSentRef.current > 2000) {
+        setIsTyping(true);
+        lastTypingSentRef.current = now;
+        sendTypingIndicator(true);
+      }
+    } else if (isTyping) {
       setIsTyping(false);
+      lastTypingSentRef.current = 0;
       sendTypingIndicator(false);
     }
   };
@@ -75,21 +92,29 @@ export default function MessageInput({ replyingTo, onCancelReply }) {
     try {
       // If there's a file, prepare it for upload after message is sent
       if (selectedFile) {
-        // Store file in window for the WebSocket message handler to pick up
         window.pendingFileUpload = {
           file: selectedFile
         };
 
-        // Send message with appropriate type
         const textContent = message.trim() || selectedFile.name;
         const messageType = selectedFile.type.startsWith('image/') ? 'image' : 'file';
-        sendMessage(textContent, messageType, replyingTo?.id);
+        const ok = sendMessage(textContent, messageType, replyingTo?.id);
+        if (ok === false) {
+          window.pendingFileUpload = null;
+          setFileError('Connection lost. Please wait a moment and try again.');
+          setUploading(false);
+          return;
+        }
 
         setSelectedFile(null);
         setMessage('');
       } else {
-        // Send text-only message (with optional reply)
-        sendMessage(message.trim(), 'text', replyingTo?.id);
+        const ok = sendMessage(message.trim(), 'text', replyingTo?.id);
+        if (ok === false) {
+          setFileError('Connection lost. Please wait a moment and try again.');
+          setUploading(false);
+          return;
+        }
         setMessage('');
       }
 
@@ -120,23 +145,24 @@ export default function MessageInput({ replyingTo, onCancelReply }) {
   };
 
   const handleFileChange = (e) => {
+    setFileError('');
     const file = e.target.files?.[0];
     if (file) {
       // Validate file size (10MB for images, 5MB for documents)
       const maxSize = file.type.startsWith('image/') ? 10 * 1024 * 1024 : 5 * 1024 * 1024;
       if (file.size > maxSize) {
-        alert(`File too large. Maximum size is ${maxSize / (1024 * 1024)}MB`);
+        setFileError(`File too large. Maximum size is ${maxSize / (1024 * 1024)}MB.`);
+        e.target.value = '';
         return;
       }
       setSelectedFile(file);
-      console.log('File selected:', file.name);
     }
-    // Reset file input
     e.target.value = '';
   };
 
   const handleRemoveFile = () => {
     setSelectedFile(null);
+    setFileError('');
   };
 
   return (
@@ -146,7 +172,7 @@ export default function MessageInput({ replyingTo, onCancelReply }) {
         ref={fileInputRef}
         onChange={handleFileChange}
         style={{ display: 'none' }}
-        accept="image/*,.pdf,.doc,.docx,.txt"
+        accept="image/*,.pdf,.doc,.docx,.txt,.csv,.xls,.xlsx,.ppt,.pptx"
       />
 
       {replyingTo && (
@@ -166,10 +192,23 @@ export default function MessageInput({ replyingTo, onCancelReply }) {
         </div>
       )}
 
+      {fileError && (
+        <div style={{ color: '#ef4444', fontSize: '0.78rem', padding: '4px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>{fileError}</span>
+          <button type="button" onClick={() => setFileError('')} style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer' }}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
       {selectedFile && (
         <div className="selected-file-preview">
           <div className="file-info">
-            <Paperclip size={16} />
+            {imagePreviewUrl ? (
+              <img src={imagePreviewUrl} alt={selectedFile.name} style={{ width: 36, height: 36, objectFit: 'cover', borderRadius: 6 }} />
+            ) : (
+              <Paperclip size={16} />
+            )}
             <span className="file-name">{selectedFile.name}</span>
             <span className="file-size">
               ({(selectedFile.size / 1024).toFixed(1)} KB)

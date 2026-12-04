@@ -7,24 +7,30 @@ class MessageBubble extends StatelessWidget {
   final Map<String, dynamic> message;
   final bool isSent;
   final int currentUserId;
+  final bool showSenderName;
   final VoidCallback? onUnsend;
+  final VoidCallback? onEdit;
   final VoidCallback? onReply;
   final VoidCallback? onForward;
   final VoidCallback? onPin;
   final VoidCallback? onReact;
   final void Function(String emoji)? onRemoveReaction;
+  final Future<void> Function(Map<String, dynamic> attachment)? onDownloadAttachment;
 
   const MessageBubble({
     Key? key,
     required this.message,
     required this.isSent,
     required this.currentUserId,
+    this.showSenderName = false,
     this.onUnsend,
+    this.onEdit,
     this.onReply,
     this.onForward,
     this.onPin,
     this.onReact,
     this.onRemoveReaction,
+    this.onDownloadAttachment,
   }) : super(key: key);
 
   String _formatTime(String timestamp) {
@@ -293,6 +299,15 @@ class MessageBubble extends StatelessWidget {
                                 onReact!();
                               },
                             ),
+                          if (isSent && onEdit != null && (message['message_type'] ?? 'text') == 'text')
+                            ListTile(
+                              leading: const Icon(Icons.edit),
+                              title: const Text('Edit'),
+                              onTap: () {
+                                Navigator.pop(context);
+                                onEdit!();
+                              },
+                            ),
                           if (isSent && onUnsend != null)
                             ListTile(
                               leading: const Icon(Icons.delete, color: Colors.red),
@@ -330,6 +345,26 @@ class MessageBubble extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (showSenderName && !isSent) ...[
+                      Builder(
+                        builder: (_) {
+                          final sender = message['sender'] as Map<String, dynamic>? ?? {};
+                          final senderName = '${sender['first_name'] ?? ''} ${sender['last_name'] ?? ''}'.trim();
+                          final display = senderName.isNotEmpty ? senderName : (sender['email']?.toString() ?? 'User');
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Text(
+                              display,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.blue[700],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                     if (replyToMessage != null)
                       _buildReplyPreview(replyToMessage, isSent),
                     if (content.isNotEmpty)
@@ -403,6 +438,16 @@ class MessageBubble extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (message['edited_at'] != null) ...[
+                    Text(
+                      '(edited) ',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontStyle: FontStyle.italic,
+                        color: Colors.grey[600],
+                      ),
+                    ),
+                  ],
                   Text(
                     _formatTime(createdAt),
                     style: TextStyle(
@@ -480,32 +525,43 @@ class MessageBubble extends StatelessWidget {
         ),
       );
     } else {
-      return Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: isSent ? Colors.blue[700] : Colors.grey[400],
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.attach_file,
-              size: 20,
-              color: isSent ? Colors.white : Colors.black87,
-            ),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                fileName,
-                style: TextStyle(
-                  color: isSent ? Colors.white : Colors.black87,
-                  fontSize: 13,
-                ),
-                overflow: TextOverflow.ellipsis,
+      return GestureDetector(
+        onTap: () => onDownloadAttachment?.call(attachment),
+        child: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: isSent ? Colors.blue[700] : Colors.grey[400],
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.attach_file,
+                size: 20,
+                color: isSent ? Colors.white : Colors.black87,
               ),
-            ),
-          ],
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  fileName,
+                  style: TextStyle(
+                    color: isSent ? Colors.white : Colors.black87,
+                    fontSize: 13,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (onDownloadAttachment != null) ...[
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.download,
+                  size: 16,
+                  color: isSent ? Colors.white70 : Colors.black54,
+                ),
+              ],
+            ],
+          ),
         ),
       );
     }

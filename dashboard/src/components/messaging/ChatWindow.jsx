@@ -2,17 +2,23 @@ import { useMessaging } from '../../context/MessagingContext';
 import { useAuth } from '../../context/AuthContext';
 import { useEffect, useRef, useState } from 'react';
 import { format } from 'date-fns';
-import { MoreVertical, Download, X, Reply, Forward, Pin, Smile, Trash2, Paperclip } from 'lucide-react';
+import { MoreVertical, Download, X, Reply, Forward, Pin, Smile, Trash2, Paperclip, Pencil, Search, Video, ExternalLink, ArrowLeft, UserPlus, UserMinus, Shield } from 'lucide-react';
 import MessageInput from './MessageInput';
 import { BASE_URL } from '../../api/axios';
 import './ChatWindow.css';
 
 export default function ChatWindow() {
-  const { activeConversation, messages, typingUsers, onlineUsers, markAsRead, conversations, fetchConversations, fetchMessages, updateMessageReactions, pinMessage, deleteMessage, clearHistory, leaveGroup } = useMessaging();
+  const { activeConversation, setActiveConversation, messages, typingUsers, onlineUsers, markAsRead, conversations, fetchConversations, fetchMessages, updateMessageReactions, pinMessage, deleteMessage, editMessage, updateGroupInfo, addGroupParticipant, removeGroupParticipant, transferGroupAdmin, searchUsers, clearHistory, leaveGroup } = useMessaging();
   const { user } = useAuth();
   const messagesEndRef = useRef(null);
   const messagesContainerRef = useRef(null);
   const [userIsScrolling, setUserIsScrolling] = useState(false);
+  const [hasMoreMessages, setHasMoreMessages] = useState(true);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState('');
+  const [editingMessage, setEditingMessage] = useState(null);
+  const [editContent, setEditContent] = useState('');
   const [lightboxImage, setLightboxImage] = useState(null);
   const [lightboxImageName, setLightboxImageName] = useState('');
   const [contextMenu, setContextMenu] = useState(null);
@@ -27,8 +33,15 @@ export default function ChatWindow() {
   const [reactionModal, setReactionModal] = useState(null); // { message, reactions }
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [detailsModalOpen, setDetailsModalOpen] = useState(false);
+  const [editingGroup, setEditingGroup] = useState(false);
+  const [groupNameInput, setGroupNameInput] = useState('');
+  const [groupDescInput, setGroupDescInput] = useState('');
+  const [memberSearchQuery, setMemberSearchQuery] = useState('');
+  const [memberSearchResults, setMemberSearchResults] = useState([]);
+  const [groupActionError, setGroupActionError] = useState('');
   const messageRefs = useRef({});
   const previousMessageCountRef = useRef(0);
+  const sentReadIdsRef = useRef(new Set());
 
   // Convert URLs in text to clickable links
   const linkify = (text) => {
@@ -68,8 +81,30 @@ export default function ChatWindow() {
     return position < threshold;
   };
 
+  const loadOlderMessages = async () => {
+    if (!activeConversation || loadingOlder || !hasMoreMessages || chatSearchQuery.trim()) return;
+    const container = messagesContainerRef.current;
+    const prevScrollHeight = container?.scrollHeight || 0;
+    setLoadingOlder(true);
+    try {
+      const data = await fetchMessages(activeConversation.id, messages.length, 50);
+      setHasMoreMessages(Boolean(data?.next_offset !== null && data?.next_offset !== undefined));
+      if (container) {
+        requestAnimationFrame(() => {
+          container.scrollTop = container.scrollHeight - prevScrollHeight;
+        });
+      }
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
   // Handle scroll events to detect if user is manually scrolling
   const handleScroll = () => {
+    const container = messagesContainerRef.current;
+    if (container && container.scrollTop < 60 && hasMoreMessages && !loadingOlder && !chatSearchQuery.trim()) {
+      loadOlderMessages();
+    }
     if (isNearBottom()) {
       setUserIsScrolling(false);
     } else {
@@ -114,11 +149,45 @@ export default function ChatWindow() {
     if (activeConversation) {
       setUserIsScrolling(false);
       previousMessageCountRef.current = 0;
+      sentReadIdsRef.current = new Set();
+      setHasMoreMessages(true);
+      setSearchOpen(false);
+      setChatSearchQuery('');
+      setEditingMessage(null);
+      setEditingGroup(false);
+      setGroupActionError('');
       // Sync pinned messages from conversation object
       setPinnedMessages(activeConversation.pinned_messages || []);
       setActivePinIndex(0);
     }
   }, [activeConversation?.id]);
+
+  // Debounced in-chat message search
+  useEffect(() => {
+    if (!activeConversation || !searchOpen) return;
+    const timer = setTimeout(() => {
+      fetchMessages(activeConversation.id, 0, 50, chatSearchQuery);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [chatSearchQuery, searchOpen, activeConversation?.id]);
+
+  // Debounced member search for group admin
+  useEffect(() => {
+    if (!detailsModalOpen || !memberSearchQuery.trim()) {
+      setMemberSearchResults([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const users = await searchUsers(memberSearchQuery);
+        const existingIds = new Set((activeConversation?.participants || []).map(p => p.id));
+        setMemberSearchResults((users || []).filter(u => !existingIds.has(u.id)));
+      } catch {
+        setMemberSearchResults([]);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [memberSearchQuery, detailsModalOpen, activeConversation?.participants]);
 
   // Keep local pinnedMessages in sync when context updates pinned_messages (after pin/unpin)
   useEffect(() => {
@@ -127,16 +196,20 @@ export default function ChatWindow() {
 
   // Mark messages as read when they come into view
   useEffect(() => {
-    if (messages.length > 0 && activeConversation) {
+    if (messages.length > 0 && activeConversation && user?.id) {
       const unreadMessages = messages.filter(
-        msg => msg.sender.id !== user.id && !msg.read_by?.some(r => r?.user?.id === user.id)
+        msg =>
+          msg.sender?.id !== user.id &&
+          !sentReadIdsRef.current.has(msg.id) &&
+          !msg.read_by?.some(r => (r?.user?.id ?? r?.id) === user.id)
       );
 
       unreadMessages.forEach(msg => {
+        sentReadIdsRef.current.add(msg.id);
         markAsRead(msg.id);
       });
     }
-  }, [messages, activeConversation, user.id, markAsRead]);
+  }, [messages, activeConversation, user?.id, markAsRead]);
 
   // Close context menu when clicking outside
   useEffect(() => {
@@ -156,7 +229,7 @@ export default function ChatWindow() {
       document.addEventListener('click', handleClickOutside);
       return () => document.removeEventListener('click', handleClickOutside);
     }
-  }, [contextMenu, emojiPicker]);
+  }, [contextMenu, emojiPicker, headerMenuOpen]);
 
   if (!activeConversation) {
     return (
@@ -500,6 +573,19 @@ export default function ChatWindow() {
     }
   };
 
+  const handleStartEdit = (message) => {
+    setEditingMessage(message);
+    setEditContent(message.content || '');
+    closeContextMenu();
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingMessage || !editContent.trim()) return;
+    await editMessage(activeConversation.id, editingMessage.id, editContent.trim());
+    setEditingMessage(null);
+    setEditContent('');
+  };
+
   const handleReact = (message) => {
     setEmojiPicker({ message, x: contextMenu.x, y: contextMenu.y });
     closeContextMenu();
@@ -641,14 +727,37 @@ export default function ChatWindow() {
   return (
     <div className="chat-window">
       <div className="chat-header">
-        <div className="chat-header-info">
-          <h3>{getConversationName()}</h3>
-          <p className={`chat-status ${shouldShowStatusIndicator() ? (isUserOnline() ? 'online' : 'offline') : 'no-indicator'}`}>
-            {getOnlineStatus()}
-          </p>
+        <div className="chat-header-info" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button
+            className="icon-button mobile-back-btn"
+            onClick={() => setActiveConversation(null)}
+            title="Back to conversations"
+          >
+            <ArrowLeft size={20} />
+          </button>
+          <div>
+            <h3>{getConversationName()}</h3>
+            <p className={`chat-status ${shouldShowStatusIndicator() ? (isUserOnline() ? 'online' : 'offline') : 'no-indicator'}`}>
+              {getOnlineStatus()}
+            </p>
+          </div>
         </div>
 
-        <div className="chat-header-actions" style={{ position: 'relative' }}>
+        <div className="chat-header-actions" style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 4 }}>
+          <button
+            className="icon-button"
+            title="Search messages"
+            onClick={() => {
+              const next = !searchOpen;
+              setSearchOpen(next);
+              if (!next) {
+                setChatSearchQuery('');
+                fetchMessages(activeConversation.id, 0, 50);
+              }
+            }}
+          >
+            <Search size={18} />
+          </button>
           <button 
             className="icon-button" 
             title="More options"
@@ -702,6 +811,33 @@ export default function ChatWindow() {
         </div>
       </div>
 
+      {/* In-chat Search Bar */}
+      {searchOpen && (
+        <div style={{ padding: '8px 16px', borderBottom: '1px solid #e5e7eb', display: 'flex', alignItems: 'center', gap: 8, background: '#f8fafc' }}>
+          <Search size={15} color="#64748b" />
+          <input
+            type="text"
+            value={chatSearchQuery}
+            onChange={(e) => setChatSearchQuery(e.target.value)}
+            placeholder="Search messages in this chat..."
+            style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', fontSize: '0.88rem' }}
+            autoFocus
+          />
+          {chatSearchQuery && (
+            <button
+              className="icon-button"
+              onClick={() => {
+                setChatSearchQuery('');
+                fetchMessages(activeConversation.id, 0, 50);
+              }}
+              title="Clear search"
+            >
+              <X size={15} />
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Pinned Messages Banner */}
       {pinnedMessages.length > 0 && (
         <div className="pinned-banner">
@@ -737,6 +873,18 @@ export default function ChatWindow() {
       )}
 
       <div className="messages-container" ref={messagesContainerRef} onScroll={handleScroll}>
+        {hasMoreMessages && !chatSearchQuery.trim() && messages.length >= 50 && (
+          <div style={{ textAlign: 'center', padding: '8px 0' }}>
+            <button
+              type="button"
+              onClick={loadOlderMessages}
+              disabled={loadingOlder}
+              style={{ fontSize: '0.78rem', padding: '4px 12px', borderRadius: 12, border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer', color: '#475569' }}
+            >
+              {loadingOlder ? 'Loading older messages...' : 'Load older messages'}
+            </button>
+          </div>
+        )}
         {groupedMessages.map((group, groupIndex) => {
           const isSent = group.sender.id === user.id;
 
@@ -744,7 +892,11 @@ export default function ChatWindow() {
             <div key={groupIndex} className={`message-group ${isSent ? 'sent' : 'received'}`}>
               {!isSent && (
                 <div className="message-avatar">
-                  {group.sender.first_name?.charAt(0) || group.sender.email.charAt(0)}
+                  {group.sender.profile_photo ? (
+                    <img src={group.sender.profile_photo} alt="" style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }} />
+                  ) : (
+                    group.sender.first_name?.charAt(0) || group.sender.email.charAt(0)
+                  )}
                 </div>
               )}
 
@@ -779,7 +931,54 @@ export default function ChatWindow() {
                         </div>
                       )}
 
-                      <p className="message-text">{linkify(message.content)}</p>
+                      {editingMessage?.id === message.id ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 220 }}>
+                          <textarea
+                            value={editContent}
+                            onChange={(e) => setEditContent(e.target.value)}
+                            rows={2}
+                            style={{ width: '100%', padding: 6, borderRadius: 6, border: '1px solid #cbd5e1', color: '#0f172a', fontSize: '0.88rem' }}
+                            autoFocus
+                          />
+                          <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                            <button type="button" onClick={() => setEditingMessage(null)} style={{ fontSize: '0.75rem', padding: '3px 8px', borderRadius: 4, border: '1px solid #cbd5e1', background: '#fff', color: '#334155', cursor: 'pointer' }}>
+                              Cancel
+                            </button>
+                            <button type="button" onClick={handleSaveEdit} style={{ fontSize: '0.75rem', padding: '3px 8px', borderRadius: 4, border: 'none', background: '#2563eb', color: '#fff', cursor: 'pointer' }}>
+                              Save
+                            </button>
+                          </div>
+                        </div>
+                      ) : (message.message_type === 'meeting' || message.meeting_link) ? (
+                        (() => {
+                          const meetUrl = message.meeting_link || (message.content || '').match(/https?:\/\/[^\s]+/)?.[0];
+                          return (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '4px 2px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                                <Video size={16} />
+                                <span>Video Meeting Invite</span>
+                              </div>
+                              {meetUrl && (
+                                <a
+                                  href={meetUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  style={{
+                                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+                                    padding: '6px 12px', borderRadius: 6, background: isSent ? 'rgba(255,255,255,0.2)' : '#2563eb',
+                                    color: '#fff', textDecoration: 'none', fontSize: '0.82rem', fontWeight: 600
+                                  }}
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  Join Meeting <ExternalLink size={13} />
+                                </a>
+                              )}
+                            </div>
+                          );
+                        })()
+                      ) : (
+                        <p className="message-text">{linkify(message.content)}</p>
+                      )}
 
                       {message.attachments?.length > 0 && (
                         <div className="message-attachment">
@@ -833,6 +1032,7 @@ export default function ChatWindow() {
                     </div>
 
                     <div className="message-meta">
+                      {message.edited_at && <span style={{ marginRight: 4, fontStyle: 'italic' }}>(edited)</span>}
                       <span>{formatMessageTime(message.created_at)}</span>
                       {isSent && message.read_by?.length > 0 && <span>✓✓</span>}
                     </div>
@@ -911,6 +1111,12 @@ export default function ChatWindow() {
             <Smile size={18} />
             <span>React</span>
           </div>
+          {contextMenu.message?.sender?.id === user.id && contextMenu.message?.message_type === 'text' && (
+            <div className="context-menu-item" onClick={() => handleStartEdit(contextMenu.message)}>
+              <Pencil size={18} />
+              <span>Edit</span>
+            </div>
+          )}
           {contextMenu.message?.sender?.id === user.id && (
             <div className="context-menu-item delete-item" onClick={() => handleDelete(contextMenu.message)}>
               <Trash2 size={18} />
@@ -1112,12 +1318,111 @@ export default function ChatWindow() {
                   <div className="details-avatar large group">
                     {activeConversation.name?.charAt(0) || 'G'}
                   </div>
-                  <h2 className="details-name">{activeConversation.name || 'Unnamed Group'}</h2>
-                  
-                  {activeConversation.description && (
-                    <div className="details-description-box">
-                      <div className="details-label">Description</div>
-                      <div className="details-description">{activeConversation.description}</div>
+                  {editingGroup ? (
+                    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+                      <input
+                        type="text"
+                        value={groupNameInput}
+                        onChange={(e) => setGroupNameInput(e.target.value)}
+                        placeholder="Group name"
+                        style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: '0.95rem' }}
+                      />
+                      <textarea
+                        value={groupDescInput}
+                        onChange={(e) => setGroupDescInput(e.target.value)}
+                        placeholder="Group description (optional)"
+                        rows={2}
+                        style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: '0.85rem' }}
+                      />
+                      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                        <button type="button" onClick={() => setEditingGroup(false)} style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' }}>Cancel</button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              setGroupActionError('');
+                              await updateGroupInfo(activeConversation.id, { name: groupNameInput.trim(), description: groupDescInput.trim() });
+                              setEditingGroup(false);
+                            } catch (err) {
+                              setGroupActionError(err.response?.data?.error || 'Failed to update group');
+                            }
+                          }}
+                          style={{ padding: '4px 10px', borderRadius: 6, border: 'none', background: '#2563eb', color: '#fff', cursor: 'pointer' }}
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'center' }}>
+                        <h2 className="details-name" style={{ margin: 0 }}>{activeConversation.name || 'Unnamed Group'}</h2>
+                        {activeConversation.admin?.id === user.id && (
+                          <button
+                            type="button"
+                            className="icon-button"
+                            title="Edit group info"
+                            onClick={() => {
+                              setGroupNameInput(activeConversation.name || '');
+                              setGroupDescInput(activeConversation.description || '');
+                              setEditingGroup(true);
+                            }}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                        )}
+                      </div>
+                      {activeConversation.description && (
+                        <div className="details-description-box">
+                          <div className="details-label">Description</div>
+                          <div className="details-description">{activeConversation.description}</div>
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {groupActionError && (
+                    <div style={{ color: '#ef4444', fontSize: '0.8rem', marginBottom: 8 }}>{groupActionError}</div>
+                  )}
+
+                  {activeConversation.admin?.id === user.id && (
+                    <div style={{ width: '100%', marginBottom: 12 }}>
+                      <div className="details-label" style={{ marginBottom: 4 }}>Add Member</div>
+                      <input
+                        type="text"
+                        value={memberSearchQuery}
+                        onChange={(e) => setMemberSearchQuery(e.target.value)}
+                        placeholder="Search user by name or email..."
+                        style={{ width: '100%', padding: '6px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: '0.85rem', boxSizing: 'border-box' }}
+                      />
+                      {memberSearchResults.length > 0 && (
+                        <div style={{ border: '1px solid #e2e8f0', borderRadius: 6, marginTop: 4, maxHeight: 130, overflowY: 'auto', background: '#fff' }}>
+                          {memberSearchResults.map(u => (
+                            <div
+                              key={u.id}
+                              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px', borderBottom: '1px solid #f1f5f9', fontSize: '0.83rem' }}
+                            >
+                              <span>{`${u.first_name || ''} ${u.last_name || ''}`.trim() || u.email}</span>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    setGroupActionError('');
+                                    await addGroupParticipant(activeConversation.id, u.id);
+                                    setMemberSearchQuery('');
+                                    setMemberSearchResults([]);
+                                  } catch (err) {
+                                    setGroupActionError(err.response?.data?.error || 'Failed to add member');
+                                  }
+                                }}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 8px', borderRadius: 4, border: 'none', background: '#2563eb', color: '#fff', cursor: 'pointer', fontSize: '0.75rem' }}
+                              >
+                                <UserPlus size={12} /> Add
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -1129,9 +1434,13 @@ export default function ChatWindow() {
                       {activeConversation.participants?.map(p => (
                         <div key={p.id} className="details-participant-item">
                           <div className="participant-avatar small">
-                            {p.first_name?.charAt(0) || p.email?.charAt(0)}
+                            {p.profile_photo ? (
+                              <img src={p.profile_photo} alt="" style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }} />
+                            ) : (
+                              p.first_name?.charAt(0) || p.email?.charAt(0)
+                            )}
                           </div>
-                          <div className="participant-info">
+                          <div className="participant-info" style={{ flex: 1 }}>
                             <div className="participant-name">
                               {p.id === user.id ? 'You' : `${p.first_name || ''} ${p.last_name || ''}`.trim() || p.email}
                               {activeConversation.admin?.id === p.id && <span className="admin-badge">Admin</span>}
@@ -1139,6 +1448,42 @@ export default function ChatWindow() {
                             </div>
                             <div className="participant-role">{p.role}</div>
                           </div>
+                          {activeConversation.admin?.id === user.id && p.id !== user.id && (
+                            <div style={{ display: 'flex', gap: 4 }}>
+                              <button
+                                type="button"
+                                title="Transfer Admin"
+                                onClick={async () => {
+                                  if (!window.confirm(`Make ${p.first_name || p.email} the group admin?`)) return;
+                                  try {
+                                    setGroupActionError('');
+                                    await transferGroupAdmin(activeConversation.id, p.id);
+                                  } catch (err) {
+                                    setGroupActionError(err.response?.data?.error || 'Failed to transfer admin');
+                                  }
+                                }}
+                                style={{ padding: '4px 6px', borderRadius: 4, border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer', color: '#2563eb' }}
+                              >
+                                <Shield size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                title="Remove Member"
+                                onClick={async () => {
+                                  if (!window.confirm(`Remove ${p.first_name || p.email} from this group?`)) return;
+                                  try {
+                                    setGroupActionError('');
+                                    await removeGroupParticipant(activeConversation.id, p.id);
+                                  } catch (err) {
+                                    setGroupActionError(err.response?.data?.error || 'Failed to remove member');
+                                  }
+                                }}
+                                style={{ padding: '4px 6px', borderRadius: 4, border: '1px solid #fecaca', background: '#fff', cursor: 'pointer', color: '#ef4444' }}
+                              >
+                                <UserMinus size={13} />
+                              </button>
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>

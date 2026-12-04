@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../providers/messaging_provider.dart';
 import '../../services/messaging_service.dart';
 import 'chat_screen.dart';
 
@@ -12,8 +15,9 @@ class UserSearchScreen extends StatefulWidget {
 }
 
 class _UserSearchScreenState extends State<UserSearchScreen> {
-  final MessagingService _messagingService = MessagingService();
+  late final MessagingService _messagingService;
   final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
 
   List<dynamic> _allUsers = [];       // full org member list loaded on init
   List<dynamic> _filteredUsers = [];  // filtered by search query
@@ -22,12 +26,14 @@ class _UserSearchScreenState extends State<UserSearchScreen> {
   @override
   void initState() {
     super.initState();
+    _messagingService = Provider.of<MessagingProvider>(context, listen: false).globalService;
     _loadAllUsers();
     _searchController.addListener(_filterUsers);
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.removeListener(_filterUsers);
     _searchController.dispose();
     super.dispose();
@@ -51,7 +57,9 @@ class _UserSearchScreenState extends State<UserSearchScreen> {
   /// while the user types. Falls back to a remote search for longer queries
   /// in case the initial load was paginated / truncated.
   void _filterUsers() {
-    final query = _searchController.text.trim().toLowerCase();
+    final rawQuery = _searchController.text.trim();
+    final query = rawQuery.toLowerCase();
+    _searchDebounce?.cancel();
     if (query.isEmpty) {
       setState(() => _filteredUsers = _allUsers);
       return;
@@ -63,6 +71,12 @@ class _UserSearchScreenState extends State<UserSearchScreen> {
         final role = (user['role'] ?? '').toLowerCase();
         return name.contains(query) || email.contains(query) || role.contains(query);
       }).toList();
+    });
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () async {
+      final remote = await _messagingService.searchUsers(rawQuery);
+      if (mounted && _searchController.text.trim() == rawQuery) {
+        setState(() => _filteredUsers = remote);
+      }
     });
   }
 
