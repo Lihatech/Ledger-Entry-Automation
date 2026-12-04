@@ -43,6 +43,7 @@ export function canOpenPath(user, path) {
     ['/reports/run-chart', ['quality.reports.view']],
     ['/reports', ['quality.reports.view']],
     ['/calibration', ['calibration.view']],
+    ['/quality-analyzer/pdi', ['quality.reports.view']],
     ['/quality-analyzer', ['quality.live.view', 'quality.reports.view', 'quality.setup.view', 'quality.analytics.view', 'calibration.view']],
     ['/qa', ['quality.live.view', 'quality.reports.view', 'quality.setup.view', 'quality.analytics.view', 'calibration.view']],
     ['/analytics', ['quality.reports.view']],
