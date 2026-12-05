@@ -34,6 +34,7 @@ faster-whisper
 ffmpeg-python
 reportlab
 openpyxl
+xlrd
 pdfplumber
 pypdf
 openai

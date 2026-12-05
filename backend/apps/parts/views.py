@@ -1154,3 +1154,196 @@ class ControlPlanViewSet(viewsets.ModelViewSet):
         response['Content-Disposition'] = f'attachment; filename="{version.file_name or "control_plan.pdf"}"'
         return response
 
+
+# ─── Control Plan Bulk Excel Extraction & Approval ────────────────────────
+class ControlPlanImportParseView(APIView):
+    """POST /api/parts/control-plans/import/parse/ → Extract parameters from uploaded Control Plan Excel."""
+    permission_classes = [HasAccess(('quality.parameters.manage', 'development.parameters.manage', 'development.control_plans.manage'))]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        from apps.machines.models import Machine
+        from .control_plan_parser import parse_control_plan_workbook
+
+        uploaded = request.FILES.get('file')
+        if not uploaded:
+            return Response({'error': 'Please upload a Control Plan Excel (.xlsx or .xls) file.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        machines = list(
+            Machine.objects.filter(is_active=True)
+            .order_by('machine_name')
+            .values('id', 'machine_code', 'machine_name')
+        )
+        try:
+            result = parse_control_plan_workbook(uploaded, filename=uploaded.name, machines=machines)
+        except Exception as exc:
+            logger.exception('Failed to parse control plan %s', uploaded.name)
+            return Response({'error': f'Could not read Control Plan file: {exc}'}, status=status.HTTP_400_BAD_REQUEST)
+
+        result['machines'] = machines
+        return Response(result, status=status.HTTP_200_OK)
+
+
+class ControlPlanImportApproveView(APIView):
+    """POST /api/parts/control-plans/import/approve/ → Save approved Control Plan parameters into database."""
+    permission_classes = [HasAccess(('quality.parameters.manage', 'development.parameters.manage', 'development.control_plans.manage'))]
+
+    def post(self, request):
+        from decimal import Decimal, InvalidOperation
+        from django.db.models import Max
+        from django.utils import timezone
+        from apps.machines.models import Machine
+
+        params_data = request.data.get('parameters')
+        if not isinstance(params_data, list) or not params_data:
+            return Response({'error': 'Provide a non-empty list of parameters to approve.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        default_part_no = str(request.data.get('part_number') or '').strip()
+        default_part_name = str(request.data.get('part_name') or '').strip()
+
+        def _dec(val, fallback='0'):
+            try:
+                return Decimal(str(val).strip())
+            except (InvalidOperation, ValueError, TypeError):
+                return Decimal(fallback)
+
+        fallback_machine = next((p.get('machine_id') for p in params_data if p.get('machine_id')), None)
+        if not fallback_machine:
+            first_active = Machine.objects.filter(is_active=True).order_by('id').first()
+            fallback_machine = first_active.id if first_active else None
+
+        created_count = 0
+        skipped_duplicates = 0
+        touched_templates = set()
+
+        with transaction.atomic():
+            parts_cache = {}
+            templates_cache = {}
+
+            for idx, item in enumerate(params_data, start=1):
+                part_no = str(item.get('part_number') or default_part_no).strip()
+                part_name = str(item.get('part_name') or default_part_name or part_no).strip()
+                param_name = str(item.get('parameter_name') or '').strip()
+                if not part_no or not param_name:
+                    continue
+
+                machine_id = item.get('machine_id') or fallback_machine
+                if not machine_id:
+                    return Response(
+                        {'error': 'At least one active Machine must exist or be selected before saving parameters.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                part = parts_cache.get(part_no.lower())
+                if not part:
+                    part = Part.objects.filter(part_number__iexact=part_no).first()
+                    if not part:
+                        part = Part.objects.create(
+                            part_number=part_no[:50],
+                            part_name=part_name[:150] or part_no[:50],
+                            machine_id=machine_id,
+                            created_by=request.user,
+                        )
+                    parts_cache[part_no.lower()] = part
+
+                op_no_raw = str(item.get('operation_number') or '').strip()
+                op_num = int(op_no_raw) if op_no_raw.isdigit() else None
+                op_name = str(item.get('operation_name') or '').strip() or (f"Op {op_no_raw}" if op_no_raw else 'General Operation')
+
+                tmpl_key = (part.id, op_num, op_name.lower(), int(machine_id))
+                template = templates_cache.get(tmpl_key)
+                if not template:
+                    qs = InspectionTemplate.objects.filter(
+                        part=part,
+                        inspection_type=InspectionTemplate.InspectionType.FIRST_PIECE,
+                        operation_number=op_num,
+                    )
+                    if op_num is None:
+                        qs = qs.filter(name__iexact=op_name[:150])
+                    template = qs.order_by('-version').first()
+
+                    if not template:
+                        latest_ver = (
+                            InspectionTemplate.objects.filter(
+                                part=part,
+                                inspection_type=InspectionTemplate.InspectionType.FIRST_PIECE,
+                                operation_number=op_num,
+                            )
+                            .order_by('-version')
+                            .values_list('version', flat=True)
+                            .first()
+                            or 0
+                        )
+                        template = InspectionTemplate.objects.create(
+                            part=part,
+                            machine_id=machine_id,
+                            name=op_name[:150],
+                            operation_number=op_num,
+                            inspection_type=InspectionTemplate.InspectionType.FIRST_PIECE,
+                            version=latest_ver + 1,
+                            status=InspectionTemplate.Status.APPROVED,
+                            is_published=True,
+                            is_active=True,
+                            approved_by=request.user,
+                            approved_at=timezone.now(),
+                            created_by=request.user,
+                        )
+                    elif machine_id and template.machine_id != int(machine_id):
+                        template.machine_id = machine_id
+                        template.save(update_fields=['machine'])
+                    templates_cache[tmpl_key] = template
+
+                if InspectionParameter.objects.filter(template=template, parameter_name__iexact=param_name[:150]).exists():
+                    skipped_duplicates += 1
+                    continue
+
+                mtype = str(item.get('measurement_type') or 'dimensional').lower()
+                if mtype == 'visual':
+                    nom = Decimal('1.0000')
+                    up_tol = Decimal('0.0000')
+                    lo_tol = Decimal('0.0000')
+                elif mtype == 'min_limit':
+                    nom = _dec(item.get('lower_limit'), str(item.get('nominal_value') or '0'))
+                    up_tol = Decimal('0.0000')
+                    lo_tol = Decimal('0.0000')
+                elif mtype in ('max_limit', 'surface'):
+                    nom = _dec(item.get('upper_limit'), str(item.get('nominal_value') or '0'))
+                    up_tol = Decimal('0.0000')
+                    lo_tol = Decimal('0.0000')
+                else:
+                    nom = _dec(item.get('nominal_value'), '0')
+                    hi = _dec(item.get('upper_limit'), str(nom))
+                    lo = _dec(item.get('lower_limit'), str(nom))
+                    up_tol = hi - nom
+                    lo_tol = lo - nom
+
+                next_seq = (template.parameters.aggregate(Max('sequence_order'))['sequence_order__max'] or 0) + 1
+                InspectionParameter.objects.create(
+                    template=template,
+                    parameter_name=param_name[:150],
+                    unit=str(item.get('unit') or ('mm' if mtype == 'dimensional' else ''))[:20],
+                    nominal_value=nom,
+                    upper_tolerance=up_tol,
+                    lower_tolerance=lo_tol,
+                    measurement_type=mtype,
+                    is_critical=bool(item.get('is_critical')),
+                    sequence_order=next_seq,
+                    measurement_technique=str(item.get('measurement_technique') or '')[:100],
+                    sample_size=str(item.get('sample_size') or '')[:100],
+                    control_method=str(item.get('control_method') or '')[:100],
+                )
+                created_count += 1
+                touched_templates.add(template.id)
+
+            for tmpl in templates_cache.values():
+                if tmpl.id in touched_templates:
+                    tmpl.target_parameter_count = tmpl.parameters.count()
+                    tmpl.save(update_fields=['target_parameter_count'])
+
+        return Response({
+            'created_count': created_count,
+            'skipped_duplicates': skipped_duplicates,
+            'templates_count': len(touched_templates),
+        }, status=status.HTTP_201_CREATED)
+
+

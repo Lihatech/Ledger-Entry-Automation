@@ -466,49 +466,73 @@ class MonthlyOEEReportView(APIView):
     access_key = 'quality.analytics.view'
 
     def get(self, request):
+        import calendar
+        from datetime import date, datetime
         machine_code = request.query_params.get('machine')
+        shift_filter = (request.query_params.get('shift') or 'ALL').strip().upper()
+        start_str = request.query_params.get('start_date')
+        end_str = request.query_params.get('end_date')
         year_str = request.query_params.get('year')
         month_str = request.query_params.get('month')
 
-        if not all([machine_code, year_str, month_str]):
-            return Response(
-                {"error": "machine, year, and month parameters are required."},
-                status=400
-            )
+        if not machine_code:
+            return Response({"error": "machine parameter is required."}, status=400)
 
-        try:
-            year = int(year_str)
-            month = int(month_str)
-        except ValueError:
+        if start_str and end_str:
+            try:
+                start_date = datetime.strptime(start_str, "%Y-%m-%d").date()
+                end_date = datetime.strptime(end_str, "%Y-%m-%d").date()
+            except ValueError:
+                return Response({"error": "start_date and end_date must be YYYY-MM-DD."}, status=400)
+            if start_date > end_date:
+                return Response({"error": "start_date cannot be after end_date."}, status=400)
+            if (end_date - start_date).days > 366:
+                return Response({"error": "Date range cannot exceed 366 days."}, status=400)
+        elif all([year_str, month_str]):
+            try:
+                year = int(year_str)
+                month = int(month_str)
+            except ValueError:
+                return Response(
+                    {"error": "year and month must be valid integers."},
+                    status=400
+                )
+            num_days = calendar.monthrange(year, month)[1]
+            start_date = date(year, month, 1)
+            end_date = date(year, month, num_days)
+        else:
             return Response(
-                {"error": "year and month must be valid integers."},
+                {"error": "machine and either (start_date, end_date) or (year, month) are required."},
                 status=400
             )
 
         from apps.inspections.models import DailyProductionReport
-        has_reports = DailyProductionReport.objects.filter(
-            machine__machine_code=machine_code,
-            date__year=year,
-            date__month=month,
+        reports_qs = DailyProductionReport.objects.filter(
+            date__range=[start_date, end_date],
             status=DailyProductionReport.Status.SUBMITTED,
-        ).exists()
-        if not has_reports:
+        )
+        if machine_code.upper() != 'ALL':
+            reports_qs = reports_qs.filter(machine__machine_code=machine_code)
+        if shift_filter and shift_filter != 'ALL':
+            reports_qs = reports_qs.filter(shift=shift_filter)
+
+        if not reports_qs.exists():
             return Response(
-                {"error": "No submitted production reports found for this machine and month."},
+                {"error": "No submitted production reports found for the selected filters."},
                 status=404,
             )
 
-        from apps.analytics.oee_excel_generator import generate_monthly_oee_excel
+        from apps.analytics.oee_excel_generator import generate_oee_excel
         from django.http import HttpResponse
         
         try:
-            excel_buffer = generate_monthly_oee_excel(machine_code, year, month)
+            excel_buffer = generate_oee_excel(machine_code, start_date, end_date, shift_filter)
             
             response = HttpResponse(
                 excel_buffer,
                 content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
             )
-            filename = f"OEE_Report_{machine_code}_{year}_{month:02d}.xlsx"
+            filename = f"OEE_Report_{machine_code}_{start_date}_to_{end_date}.xlsx"
             response['Content-Disposition'] = f'attachment; filename="{filename}"'
             return response
             
@@ -525,38 +549,68 @@ class OEEDataAPIView(APIView):
     access_key = 'quality.analytics.view'
 
     def get(self, request):
+        from datetime import date, datetime, timedelta
+        import calendar
+        import uuid
+
         machine_code = request.query_params.get('machine')
+        start_str = request.query_params.get('start_date')
+        end_str = request.query_params.get('end_date')
         year_str = request.query_params.get('year')
         month_str = request.query_params.get('month')
 
-        if not all([machine_code, year_str, month_str]):
+        if not machine_code:
+            return Response({"error": "machine parameter is required."}, status=400)
+
+        if start_str and end_str:
+            try:
+                start_date = datetime.strptime(start_str, "%Y-%m-%d").date()
+                end_date = datetime.strptime(end_str, "%Y-%m-%d").date()
+            except ValueError:
+                return Response({"error": "start_date and end_date must be YYYY-MM-DD."}, status=400)
+            if start_date > end_date:
+                return Response({"error": "start_date cannot be after end_date."}, status=400)
+            if (end_date - start_date).days > 366:
+                return Response({"error": "Date range cannot exceed 366 days."}, status=400)
+            year = start_date.year
+            month = start_date.month
+        elif all([year_str, month_str]):
+            try:
+                year = int(year_str)
+                month = int(month_str)
+            except ValueError:
+                return Response(
+                    {"error": "year and month must be valid integers."},
+                    status=400
+                )
+            num_days = calendar.monthrange(year, month)[1]
+            start_date = date(year, month, 1)
+            end_date = date(year, month, num_days)
+        else:
             return Response(
-                {"error": "machine, year, and month parameters are required."},
+                {"error": "machine and either (start_date, end_date) or (year, month) are required."},
                 status=400
             )
 
-        try:
-            year = int(year_str)
-            month = int(month_str)
-        except ValueError:
-            return Response(
-                {"error": "year and month must be valid integers."},
-                status=400
-            )
-            
         from apps.inspections.models import DailyProductionReport
         from apps.machines.models import Machine
         from apps.parts.models import InspectionTemplate
-        import calendar
 
-        machine = Machine.objects.filter(machine_code=machine_code).first()
-        reports = DailyProductionReport.objects.filter(
-            machine__machine_code=machine_code,
-            date__year=year,
-            date__month=month,
+        shift_filter = (request.query_params.get('shift') or 'ALL').strip().upper()
+        is_all_machines = machine_code.upper() == 'ALL'
+
+        reports_qs = DailyProductionReport.objects.filter(
+            date__range=[start_date, end_date],
             status=DailyProductionReport.Status.SUBMITTED
-        ).select_related('downtime_report', 'part').order_by('date', 'shift')
+        ).select_related('downtime_report', 'part', 'machine', 'machine__plant', 'machine__plant__factory').order_by('date', 'machine__machine_code', 'shift')
 
+        if not is_all_machines:
+            reports_qs = reports_qs.filter(machine__machine_code=machine_code)
+
+        if shift_filter and shift_filter != 'ALL':
+            reports_qs = reports_qs.filter(shift=shift_filter)
+
+        reports = list(reports_qs)
         part_ids = {r.part_id for r in reports if r.part_id}
         templates = InspectionTemplate.objects.filter(part_id__in=part_ids)
         template_map = {}
@@ -567,114 +621,119 @@ class OEEDataAPIView(APIView):
 
         reports_dict = {}
         for r in reports:
-            reports_dict[(r.date.day, r.shift)] = r
-            
-        num_days = calendar.monthrange(year, month)[1]
+            m_code = r.machine.machine_code if r.machine else machine_code
+            reports_dict[(m_code, r.date, r.shift)] = r
 
-        default_available = 480
-        total_shifts_per_day = 3
-        if machine and machine.plant:
-            if hasattr(machine.plant, 'factory') and machine.plant.factory:
-                fac = machine.plant.factory
-                if fac.shift_hours:
-                    default_available = fac.shift_hours * 60
-                if fac.total_shifts_per_day:
-                    total_shifts_per_day = fac.total_shifts_per_day
-            elif machine.plant.shift_duration_hours:
-                default_available = machine.plant.shift_duration_hours * 60
-                if machine.plant.shift_duration_hours > 0:
-                    total_shifts_per_day = 24 // machine.plant.shift_duration_hours
-
-        dynamic_shifts_list = ['I', 'II', 'III', 'IV'][:total_shifts_per_day]
+        if is_all_machines:
+            seen_codes = []
+            target_machines = []
+            for r in reports:
+                if r.machine and r.machine.machine_code not in seen_codes:
+                    seen_codes.append(r.machine.machine_code)
+                    target_machines.append(r.machine)
+        else:
+            single_machine = Machine.objects.select_related('plant', 'plant__factory').filter(machine_code=machine_code).first()
+            target_machines = [single_machine] if single_machine else [None]
 
         data = []
-        import uuid
-        from datetime import date
-        for day in range(1, num_days + 1):
-            date_obj = date(year, month, day)
+        date_obj = start_date
+        while date_obj <= end_date:
             date_str = date_obj.strftime("%Y-%m-%d")
-            
-            for shift_val in dynamic_shifts_list:
-                report = reports_dict.get((day, shift_val))
-                
-                available_time = default_available
-                planned_downtime = 0
-                cycle_time = 0.0
-                
-                if report:
-                    planned_downtime = 60
-                    if machine and machine.plant:
-                        if hasattr(machine.plant, 'factory') and machine.plant.factory and machine.plant.factory.shift_hours:
-                            fac = machine.plant.factory
+
+            for machine in target_machines:
+                m_code = machine.machine_code if machine else machine_code
+                m_name = machine.name if machine else ''
+
+                default_available = 480
+                total_shifts_per_day = 3
+                planned_downtime = 60
+                if machine and machine.plant:
+                    if hasattr(machine.plant, 'factory') and machine.plant.factory:
+                        fac = machine.plant.factory
+                        if fac.shift_hours:
+                            default_available = fac.shift_hours * 60
                             planned_downtime = fac.lunch_break_minutes + fac.tea_break_minutes
-                        elif machine.plant.shift_duration_hours:
-                            planned_downtime = machine.plant.total_break_mins or 0
-                            
-                    if report.part_id:
+                        if fac.total_shifts_per_day:
+                            total_shifts_per_day = fac.total_shifts_per_day
+                    elif machine.plant.shift_duration_hours:
+                        default_available = machine.plant.shift_duration_hours * 60
+                        planned_downtime = machine.plant.total_break_mins or 0
+                        if machine.plant.shift_duration_hours > 0:
+                            total_shifts_per_day = 24 // machine.plant.shift_duration_hours
+
+                dynamic_shifts_list = ['I', 'II', 'III', 'IV'][:total_shifts_per_day]
+                if shift_filter and shift_filter != 'ALL':
+                    dynamic_shifts_list = [shift_filter]
+
+                for shift_val in dynamic_shifts_list:
+                    report = reports_dict.get((m_code, date_obj, shift_val))
+                    if is_all_machines and report is None:
+                        continue
+
+                    available_time = default_available
+                    cycle_time = 0.0
+                    if report and report.part_id:
                         template = template_map.get((report.part_id, report.operation)) or template_map.get((report.part_id, None))
                         if template and getattr(template, 'cycle_time_mins', 0) > 0:
                             cycle_time = template.cycle_time_mins
-                else:
-                    planned_downtime = 60
-                    if machine and machine.plant:
-                        if hasattr(machine.plant, 'factory') and machine.plant.factory and machine.plant.factory.shift_hours:
-                            fac = machine.plant.factory
-                            planned_downtime = fac.lunch_break_minutes + fac.tea_break_minutes
-                        elif machine.plant.shift_duration_hours:
-                            planned_downtime = machine.plant.total_break_mins or 0
-                
-                net_available = available_time - planned_downtime
-                
-                if report:
-                    dt = getattr(report, 'downtime_report', None)
-                    st = dt.setting if dt and dt.setting else 0
-                    nl = dt.no_load if dt and dt.no_load else 0
-                    no = dt.no_operator if dt and dt.no_operator else 0
-                    mm = dt.um if dt and dt.um else 0
-                    ow = dt.inspection_wait if dt and dt.inspection_wait else 0
-                    pf = dt.power_off if dt and dt.power_off else 0
-                    hidden = (dt.tool_change or 0) + (dt.rework or 0) + (dt.tool_problem or 0) if dt else 0
-                    downtime_losses = dt.total_downtime if dt and dt.total_downtime else (st + nl + no + mm + ow + pf + hidden)
-                    total_qty = report.jobs_completed or 0
-                    rejection = report.incorrect_jobs or 0
-                else:
-                    st = nl = no = mm = ow = pf = downtime_losses = 0
-                    total_qty = 0
-                    rejection = 0
-                
-                operating_time = net_available - downtime_losses
-                
-                availability = operating_time / net_available if net_available > 0 else 0
-                performance = (total_qty * cycle_time) / operating_time if operating_time > 0 else 0
-                quality_rate = (total_qty - rejection) / total_qty if total_qty > 0 else 0
-                oee = availability * performance * quality_rate
-                
-                data.append({
-                    "id": report.id if report else str(uuid.uuid4()),
-                    "has_report": report is not None,
-                    "shift": shift_val,
-                    "date": date_str,
-                    "available_time": available_time,
-                    "planned_downtime": planned_downtime,
-                    "net_available": net_available,
-                    "downtime_losses": downtime_losses,
-                    "downtimes": {
-                        "st": st, "nl": nl, "no": no, "mm": mm, "ow": ow, "pf": pf
-                    },
-                    "operating_time": operating_time,
-                    "availability": round(availability * 100, 2),
-                    "total_qty": total_qty,
-                    "cycle_time": round(cycle_time, 5),
-                    "performance": round(performance * 100, 2),
-                    "rejection": rejection,
-                    "quality_rate": round(quality_rate * 100, 2),
-                    "oee": round(oee * 100, 2)
-                })
+
+                    net_available = available_time - planned_downtime
+
+                    if report:
+                        dt = getattr(report, 'downtime_report', None)
+                        st = dt.setting if dt and dt.setting else 0
+                        nl = dt.no_load if dt and dt.no_load else 0
+                        no = dt.no_operator if dt and dt.no_operator else 0
+                        mm = dt.um if dt and dt.um else 0
+                        ow = dt.inspection_wait if dt and dt.inspection_wait else 0
+                        pf = dt.power_off if dt and dt.power_off else 0
+                        hidden = (dt.tool_change or 0) + (dt.rework or 0) + (dt.tool_problem or 0) if dt else 0
+                        downtime_losses = dt.total_downtime if dt and dt.total_downtime else (st + nl + no + mm + ow + pf + hidden)
+                        total_qty = report.jobs_completed or 0
+                        rejection = report.incorrect_jobs or 0
+                    else:
+                        st = nl = no = mm = ow = pf = downtime_losses = 0
+                        total_qty = 0
+                        rejection = 0
+
+                    operating_time = net_available - downtime_losses
+
+                    availability = operating_time / net_available if net_available > 0 else 0
+                    performance = (total_qty * cycle_time) / operating_time if operating_time > 0 else 0
+                    quality_rate = (total_qty - rejection) / total_qty if total_qty > 0 else 0
+                    oee = availability * performance * quality_rate
+
+                    data.append({
+                        "id": report.id if report else str(uuid.uuid4()),
+                        "has_report": report is not None,
+                        "machine_code": m_code,
+                        "machine_name": m_name,
+                        "shift": shift_val,
+                        "date": date_str,
+                        "available_time": available_time,
+                        "planned_downtime": planned_downtime,
+                        "net_available": net_available,
+                        "downtime_losses": downtime_losses,
+                        "downtimes": {
+                            "st": st, "nl": nl, "no": no, "mm": mm, "ow": ow, "pf": pf
+                        },
+                        "operating_time": operating_time,
+                        "availability": round(availability * 100, 2),
+                        "total_qty": total_qty,
+                        "cycle_time": round(cycle_time, 5),
+                        "performance": round(performance * 100, 2),
+                        "rejection": rejection,
+                        "quality_rate": round(quality_rate * 100, 2),
+                        "oee": round(oee * 100, 2)
+                    })
+            date_obj += timedelta(days=1)
 
         return Response({
             "machine": machine_code,
             "month": month,
             "year": year,
+            "start_date": start_date.strftime("%Y-%m-%d"),
+            "end_date": end_date.strftime("%Y-%m-%d"),
             "month_name": calendar.month_name[month],
             "data": data
         })

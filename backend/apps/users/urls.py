@@ -16,6 +16,7 @@ from .views import (
     ResetPasswordConfirmView,
     AccessCatalogView, AccessRoleListView, AccessRoleDetailView,
     UserAccessView, AccessEventListView,
+    EmployeeImportTemplateView, EmployeeImportParseView, EmployeeImportApproveView,
 )
 
 urlpatterns = [
@@ -46,6 +47,9 @@ urlpatterns = [
     path('access/roles/', AccessRoleListView.as_view(), name='access-roles'),
     path('access/roles/<slug:slug>/', AccessRoleDetailView.as_view(), name='access-role-detail'),
     path('access/events/', AccessEventListView.as_view(), name='access-events'),
+    path('import/template/', EmployeeImportTemplateView.as_view(), name='employee-import-template'),
+    path('import/parse/', EmployeeImportParseView.as_view(), name='employee-import-parse'),
+    path('import/approve/', EmployeeImportApproveView.as_view(), name='employee-import-approve'),
     path('',                 UserListView.as_view(),       name='user-list'),
     path('<int:pk>/access/', UserAccessView.as_view(), name='user-access'),
     path('<int:pk>/',        UserDetailView.as_view(),     name='user-detail'),

@@ -5,6 +5,7 @@ Views for the users app : auth, profile, user management.
 import logging
 
 from rest_framework import generics, status
+from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated, AllowAny
@@ -755,3 +756,460 @@ class ResetPasswordConfirmView(APIView):
             return Response({"message": "Password has been reset successfully."}, status=status.HTTP_200_OK)
         else:
             return Response({"error": "Invalid or expired token."}, status=status.HTTP_400_BAD_REQUEST)
+
+
+# ─── Employee Bulk Excel Onboarding (Template / Parse / Approve) ───────────
+_EMPLOYEE_HEADER_ALIASES = {
+    'firstname': 'first_name',
+    'first_name': 'first_name',
+    'name': 'first_name',
+    'lastname': 'last_name',
+    'last_name': 'last_name',
+    'surname': 'last_name',
+    'username': 'username',
+    'username_auto_if_blank': 'username',
+    'user_name': 'username',
+    'login': 'username',
+    'employeeid': 'employee_id',
+    'employee_id': 'employee_id',
+    'employee_id_auto_if_blank': 'employee_id',
+    'empid': 'employee_id',
+    'emp_id': 'employee_id',
+    'empcode': 'employee_id',
+    'emp_code': 'employee_id',
+    'email': 'email',
+    'emailid': 'email',
+    'email_id': 'email',
+    'emailaddress': 'email',
+    'phone': 'phone',
+    'phonenumber': 'phone',
+    'phone_number': 'phone',
+    'mobile': 'phone',
+    'mobilenumber': 'phone',
+    'contact': 'phone',
+    'role': 'role',
+    'designation': 'role',
+    'plant': 'plant',
+    'plantname': 'plant',
+    'plant_name': 'plant',
+    'plantcode': 'plant',
+    'plant_code': 'plant',
+    'password': 'password',
+    'initialpassword': 'password',
+}
+
+
+def _normalize_emp_header(raw_header):
+    import re
+    cleaned = re.sub(r'[^a-z0-9]+', '_', str(raw_header or '').strip().lower()).strip('_')
+    compact = cleaned.replace('_', '')
+    return _EMPLOYEE_HEADER_ALIASES.get(cleaned) or _EMPLOYEE_HEADER_ALIASES.get(compact)
+
+
+def _clean_emp_cell(val):
+    if val is None:
+        return ''
+    if isinstance(val, float) and val.is_integer():
+        return str(int(val))
+    return str(val).strip()
+
+
+def _next_emp_id_number(existing_emp_ids):
+    import re
+    max_num = 0
+    for eid in existing_emp_ids:
+        m = re.search(r'(\d+)$', str(eid or '').strip())
+        if m:
+            max_num = max(max_num, int(m.group(1)))
+    return max_num + 1
+
+
+def _validate_employee_rows(raw_rows):
+    """Validate extracted/edited employee rows against DB and within-batch uniqueness."""
+    import re
+    from django.core.validators import validate_email as django_validate_email
+    from apps.machines.models import Plant
+
+    roles_by_key = {}
+    for r in AccessRole.objects.all():
+        roles_by_key[r.slug.lower()] = r
+        roles_by_key[r.name.lower()] = r
+    valid_role_slugs = {c[0] for c in User.Role.choices}
+
+    plants_by_key = {}
+    for p in Plant.objects.all():
+        plants_by_key[str(p.id)] = p
+        plants_by_key[p.code.lower()] = p
+        plants_by_key[p.name.lower()] = p
+
+    existing_usernames = {u.lower() for u in User.objects.values_list('username', flat=True)}
+    existing_emp_ids_raw = list(
+        User.objects.exclude(employee_id__isnull=True).exclude(employee_id='').values_list('employee_id', flat=True)
+    )
+    existing_emp_ids = {e.lower() for e in existing_emp_ids_raw}
+    existing_emails = {
+        em.lower() for em in User.objects.exclude(email__isnull=True).exclude(email='').values_list('email', flat=True)
+    }
+    existing_phones = {
+        p.strip() for p in User.objects.exclude(phone__isnull=True).exclude(phone='').values_list('phone', flat=True)
+    }
+
+    seen_usernames = set()
+    seen_emp_ids = set()
+    seen_emails = set()
+    seen_phones = set()
+
+    # Reserve any explicitly provided employee_ids in the batch before auto-generating
+    all_taken_emp_ids = set(existing_emp_ids)
+    for raw in raw_rows:
+        explicit_eid = _clean_emp_cell(raw.get('employee_id'))
+        if explicit_eid:
+            all_taken_emp_ids.add(explicit_eid.lower())
+    next_num = _next_emp_id_number(list(existing_emp_ids_raw) + [_clean_emp_cell(r.get('employee_id')) for r in raw_rows])
+
+    validated = []
+    for idx, raw in enumerate(raw_rows, start=1):
+        errors = []
+        first_name = _clean_emp_cell(raw.get('first_name'))
+        last_name = _clean_emp_cell(raw.get('last_name'))
+        employee_id = _clean_emp_cell(raw.get('employee_id'))
+        username = _clean_emp_cell(raw.get('username'))
+        email = _clean_emp_cell(raw.get('email'))
+        phone = _clean_emp_cell(raw.get('phone'))
+        role_raw = _clean_emp_cell(raw.get('role')) or 'operator'
+        plant_raw = _clean_emp_cell(raw.get('plant'))
+        password = _clean_emp_cell(raw.get('password')) or 'Employee@123'
+
+        if not first_name:
+            errors.append('First Name is required.')
+
+        if not employee_id:
+            while f"emp-{next_num:03d}" in all_taken_emp_ids:
+                next_num += 1
+            employee_id = f"EMP-{next_num:03d}"
+            all_taken_emp_ids.add(employee_id.lower())
+            next_num += 1
+
+        if not username and (first_name or employee_id):
+            base = re.sub(r'[^a-z0-9]+', '.', f"{first_name}.{employee_id}".lower()).strip('.')
+            username = base[:150]
+        if not username:
+            errors.append('Username is required.')
+
+        if email:
+            try:
+                django_validate_email(email)
+            except ValidationError:
+                errors.append(f'Invalid email "{email}".')
+
+        if phone and len(phone) > 15:
+            errors.append('Phone must be at most 15 characters.')
+
+        role_obj = roles_by_key.get(role_raw.lower())
+        role_slug = role_obj.slug if role_obj else (role_raw.lower() if role_raw.lower() in valid_role_slugs else '')
+        if not role_slug:
+            errors.append(f'Unknown role "{role_raw}".')
+
+        plant_obj = None
+        if plant_raw:
+            plant_obj = plants_by_key.get(plant_raw.lower())
+            if not plant_obj:
+                errors.append(f'Unknown plant "{plant_raw}".')
+
+        if username:
+            u_low = username.lower()
+            if u_low in existing_usernames:
+                errors.append(f'Username "{username}" already exists.')
+            elif u_low in seen_usernames:
+                errors.append(f'Duplicate username "{username}" in file.')
+            seen_usernames.add(u_low)
+
+        if employee_id:
+            e_low = employee_id.lower()
+            if e_low in existing_emp_ids:
+                errors.append(f'Employee ID "{employee_id}" already exists.')
+            elif e_low in seen_emp_ids:
+                errors.append(f'Duplicate Employee ID "{employee_id}" in file.')
+            seen_emp_ids.add(e_low)
+
+        if email:
+            em_low = email.lower()
+            if em_low in existing_emails:
+                errors.append(f'Email "{email}" already exists.')
+            elif em_low in seen_emails:
+                errors.append(f'Duplicate email "{email}" in file.')
+            seen_emails.add(em_low)
+
+        if phone:
+            p_norm = phone.strip()
+            if p_norm in existing_phones:
+                errors.append(f'Phone "{phone}" already exists.')
+            elif p_norm in seen_phones:
+                errors.append(f'Duplicate phone "{phone}" in file.')
+            seen_phones.add(p_norm)
+
+        validated.append({
+            'row_number': raw.get('row_number', idx),
+            'first_name': first_name,
+            'last_name': last_name,
+            'username': username,
+            'employee_id': employee_id,
+            'email': email,
+            'phone': phone,
+            'role': role_slug or role_raw,
+            'plant': plant_obj.id if plant_obj else None,
+            'plant_name': plant_obj.name if plant_obj else plant_raw,
+            'password': password,
+            'is_valid': len(errors) == 0,
+            'errors': errors,
+        })
+
+    return validated
+
+
+class EmployeeImportTemplateView(APIView):
+    """GET /api/users/import/template/ → Downloadable Excel template with Role & Plant dropdowns."""
+    permission_classes = [HasAccess('users.manage')]
+
+    def get(self, request):
+        import io
+        import openpyxl
+        from openpyxl.styles import Alignment, Font, PatternFill
+        from openpyxl.utils import get_column_letter
+        from openpyxl.worksheet.datavalidation import DataValidation
+        from django.http import HttpResponse
+        from apps.machines.models import Plant
+
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = 'Employees'
+
+        headers = [
+            'First Name *',
+            'Last Name',
+            'Username (Auto if blank)',
+            'Email',
+            'Phone',
+            'Role',
+            'Plant',
+            'Password',
+        ]
+        ws.append(headers)
+
+        header_fill = PatternFill(start_color='1E3A8A', end_color='1E3A8A', fill_type='solid')
+        header_font = Font(color='FFFFFF', bold=True, size=11)
+        for col_idx in range(1, len(headers) + 1):
+            cell = ws.cell(row=1, column=col_idx)
+            cell.fill = header_fill
+            cell.font = header_font
+            cell.alignment = Alignment(horizontal='center', vertical='center')
+
+        active_plants = list(Plant.objects.filter(is_active=True).order_by('name'))
+        role_names = list(AccessRole.objects.order_by('name').values_list('name', flat=True))
+        if not role_names:
+            role_names = [label for _, label in User.Role.choices]
+
+        ws.append([
+            'Rahul',
+            'Sharma',
+            '',
+            'rahul.sharma@company.com',
+            '9876543210',
+            role_names[0] if role_names else 'Operator',
+            active_plants[0].name if active_plants else '',
+            'Employee@123',
+        ])
+        ws.freeze_panes = 'A2'
+
+        widths = [18, 18, 24, 28, 16, 20, 24, 16]
+        for idx, width in enumerate(widths, start=1):
+            ws.column_dimensions[get_column_letter(idx)].width = width
+
+        # Hidden reference sheet powering Excel Data Validation dropdowns
+        lists_ws = wb.create_sheet(title='Lists')
+        lists_ws.sheet_state = 'hidden'
+        lists_ws.append(['Roles', 'Plants'])
+        max_len = max(len(role_names), len(active_plants), 1)
+        for i in range(max_len):
+            r_val = role_names[i] if i < len(role_names) else None
+            p_val = active_plants[i].name if i < len(active_plants) else None
+            lists_ws.append([r_val, p_val])
+
+        if role_names:
+            role_dv = DataValidation(
+                type='list',
+                formula1=f'=Lists!$A$2:$A${len(role_names) + 1}',
+                allow_blank=True,
+            )
+            role_dv.promptTitle = 'Select Role'
+            role_dv.prompt = 'Choose a valid employee role from the dropdown.'
+            ws.add_data_validation(role_dv)
+            role_dv.add('F2:F500')
+
+        if active_plants:
+            plant_dv = DataValidation(
+                type='list',
+                formula1=f'=Lists!$B$2:$B${len(active_plants) + 1}',
+                allow_blank=True,
+            )
+            plant_dv.promptTitle = 'Select Plant'
+            plant_dv.prompt = 'Choose a plant from the dropdown.'
+            ws.add_data_validation(plant_dv)
+            plant_dv.add('G2:G500')
+
+        # Instructions sheet with valid reference values
+        info_ws = wb.create_sheet(title='Instructions')
+        info_ws.append(['Field', 'Required', 'Valid Values / Notes'])
+        for col_idx in range(1, 4):
+            c = info_ws.cell(row=1, column=col_idx)
+            c.fill = header_fill
+            c.font = header_font
+
+        roles_list = ', '.join(role_names)
+        plants_list = ', '.join(p.name for p in active_plants) or 'None configured'
+        instructions = [
+            ('First Name *', 'Yes', 'Employee first name'),
+            ('Last Name', 'No', 'Employee last name'),
+            ('Username', 'No', 'Leave blank to auto-generate from First Name + assigned Employee ID'),
+            ('Email', 'No', 'Unique work email address'),
+            ('Phone', 'No', 'Contact number (max 15 digits)'),
+            ('Role', 'No', f'Use dropdown in Role column (defaults to Operator). Valid: {roles_list}'),
+            ('Plant', 'No', f'Use dropdown in Plant column. Active plants: {plants_list}'),
+            ('Password', 'No', 'Initial password (defaults to Employee@123 if left blank)'),
+        ]
+        for row in instructions:
+            info_ws.append(list(row))
+        info_ws.column_dimensions['A'].width = 18
+        info_ws.column_dimensions['B'].width = 12
+        info_ws.column_dimensions['C'].width = 72
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        response = HttpResponse(
+            buf.getvalue(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        response['Content-Disposition'] = 'attachment; filename="employee_onboarding_template.xlsx"'
+        return response
+
+
+class EmployeeImportParseView(APIView):
+    """POST /api/users/import/parse/ → Parse uploaded Excel into preview rows without saving to DB."""
+    permission_classes = [HasAccess('users.manage')]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        import openpyxl
+
+        uploaded = request.FILES.get('file')
+        if not uploaded:
+            return Response({'error': 'Please upload an Excel (.xlsx) file.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            wb = openpyxl.load_workbook(uploaded, data_only=True)
+        except Exception:
+            return Response({'error': 'Could not read Excel file. Please upload a valid .xlsx workbook.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        ws = wb['Employees'] if 'Employees' in wb.sheetnames else wb.active
+        rows_iter = ws.iter_rows(values_only=True)
+        try:
+            header_row = next(rows_iter)
+        except StopIteration:
+            return Response({'error': 'The uploaded Excel sheet is empty.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        col_map = {}
+        for col_idx, cell_val in enumerate(header_row):
+            field_name = _normalize_emp_header(cell_val)
+            if field_name and field_name not in col_map.values():
+                col_map[col_idx] = field_name
+
+        if 'first_name' not in col_map.values() and 'employee_id' not in col_map.values():
+            return Response(
+                {'error': 'Could not find expected columns (First Name, Employee ID, Username). Please use the downloadable template.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        raw_rows = []
+        for excel_row_num, row_vals in enumerate(rows_iter, start=2):
+            if not row_vals or all(_clean_emp_cell(v) == '' for v in row_vals):
+                continue
+            item = {'row_number': excel_row_num}
+            for col_idx, field_name in col_map.items():
+                if col_idx < len(row_vals):
+                    item[field_name] = row_vals[col_idx]
+            raw_rows.append(item)
+
+        if not raw_rows:
+            return Response({'error': 'No employee data rows found in the uploaded file.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        validated = _validate_employee_rows(raw_rows)
+        valid_count = sum(1 for r in validated if r['is_valid'])
+        return Response({
+            'rows': validated,
+            'total_count': len(validated),
+            'valid_count': valid_count,
+            'error_count': len(validated) - valid_count,
+        })
+
+
+class EmployeeImportApproveView(APIView):
+    """POST /api/users/import/approve/ → Validate and commit approved employee rows into the database."""
+    permission_classes = [HasAccess('users.manage')]
+
+    def post(self, request):
+        employees = request.data.get('employees')
+        if not isinstance(employees, list) or not employees:
+            return Response({'error': 'Provide a non-empty list of employees to approve.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        validated = _validate_employee_rows(employees)
+        valid_rows = [r for r in validated if r['is_valid']]
+        failed_rows = [r for r in validated if not r['is_valid']]
+
+        if not valid_rows:
+            return Response({
+                'error': 'No valid employee rows to import.',
+                'failed': failed_rows,
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        roles_map = {r.slug: r for r in AccessRole.objects.all()}
+        created_users = []
+
+        with transaction.atomic():
+            for row in valid_rows:
+                user = User(
+                    username=row['username'],
+                    email=row['email'] or '',
+                    first_name=row['first_name'],
+                    last_name=row['last_name'] or '',
+                    employee_id=row['employee_id'],
+                    phone=row['phone'] or '',
+                    role=row['role'],
+                    plant_id=row['plant'],
+                )
+                user.set_password(row['password'])
+                user.save()
+
+                AccessEvent.objects.create(
+                    actor=request.user,
+                    target_user=user,
+                    role=roles_map.get(user.role),
+                    action='user_created',
+                    before={},
+                    after={
+                        'username': user.username,
+                        'employee_id': user.employee_id,
+                        'role': user.role,
+                        'plant_id': user.plant_id,
+                        'source': 'excel_import',
+                    },
+                )
+                created_users.append(UserListSerializer(user).data)
+
+        return Response({
+            'created_count': len(created_users),
+            'created_users': created_users,
+            'failed_count': len(failed_rows),
+            'failed': failed_rows,
+        }, status=status.HTTP_201_CREATED)
+
