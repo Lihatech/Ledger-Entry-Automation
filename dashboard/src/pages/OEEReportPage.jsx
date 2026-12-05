@@ -509,22 +509,22 @@ export default function OEEReportPage() {
                       OEE
                     </div>
                     {(() => {
-                      const r = 46;
+                      const r = 56;
                       const c = 2 * Math.PI * r;
                       const pct = Math.max(0, Math.min(100, analytics.summary.oee));
                       const offset = c - (pct / 100) * c;
                       const ringColor = pct >= 85 ? '#16a34a' : pct >= 75 ? '#65a30d' : pct >= 60 ? '#d97706' : '#dc2626';
                       return (
-                        <div style={{ position: 'relative', width: 112, height: 112 }}>
-                          <svg width="112" height="112" viewBox="0 0 112 112" style={{ transform: 'rotate(-90deg)' }}>
-                            <circle cx="56" cy="56" r={r} fill="none" stroke="#E2E8F0" strokeWidth="11" />
+                        <div style={{ position: 'relative', width: 136, height: 136 }}>
+                          <svg width="136" height="136" viewBox="0 0 136 136" style={{ transform: 'rotate(-90deg)' }}>
+                            <circle cx="68" cy="68" r={r} fill="none" stroke="#E2E8F0" strokeWidth="12" />
                             <circle
-                              cx="56"
-                              cy="56"
+                              cx="68"
+                              cy="68"
                               r={r}
                               fill="none"
                               stroke={ringColor}
-                              strokeWidth="11"
+                              strokeWidth="12"
                               strokeDasharray={c}
                               strokeDashoffset={offset}
                               strokeLinecap="round"
@@ -538,10 +538,10 @@ export default function OEEReportPage() {
                             alignItems: 'center',
                             justifyContent: 'center',
                           }}>
-                            <span style={{ fontSize: '21px', fontWeight: 800, color: '#0F172A', lineHeight: 1.1 }}>
+                            <span style={{ fontSize: '24px', fontWeight: 800, color: '#0F172A', lineHeight: 1.1 }}>
                               {analytics.summary.oee}%
                             </span>
-                            <span style={{ fontSize: '10.5px', fontWeight: 700, color: ringColor, letterSpacing: '0.04em', marginTop: '2px' }}>
+                            <span style={{ fontSize: '11px', fontWeight: 700, color: ringColor, letterSpacing: '0.05em', marginTop: '3px' }}>
                               {analytics.summary.oeeStatus}
                             </span>
                           </div>
