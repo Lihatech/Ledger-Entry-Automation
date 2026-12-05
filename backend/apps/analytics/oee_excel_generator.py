@@ -1,30 +1,30 @@
 import calendar
-from datetime import date
+from datetime import date, timedelta
 from io import BytesIO
 import openpyxl
 from openpyxl.styles import Font, Alignment, Border, Side, PatternFill
-from django.db.models import Prefetch
 
 from apps.inspections.models import DailyProductionReport, DowntimeReport
 from apps.machines.models import Machine
 from apps.parts.models import InspectionTemplate
 
-def generate_monthly_oee_excel(machine_code: str, year: int, month: int) -> BytesIO:
-    """
-    Generates a monthly OEE report Excel file for the given machine, year, and month.
-    """
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = machine_code
 
-    machine = Machine.objects.filter(machine_code=machine_code).first()
+def _populate_oee_sheet(ws, machine_code: str, start_date: date, end_date: date, shift_filter: str = 'ALL'):
+    """Populate a single worksheet with OEE rows for one machine across [start_date, end_date]."""
+    ws.title = machine_code[:31]
+
+    machine = Machine.objects.select_related('plant', 'plant__factory').filter(machine_code=machine_code).first()
     company_name = "AUTO ASSEMBLY CENTRE"
     if machine and machine.plant and hasattr(machine.plant, 'factory') and machine.plant.factory:
         company_name = machine.plant.factory.name
     elif machine and machine.plant:
         company_name = machine.plant.name
 
-    month_name = calendar.month_abbr[month].upper()
+    period_label = (
+        f"{start_date.strftime('%d %b %Y').upper()} TO {end_date.strftime('%d %b %Y').upper()}"
+        if (start_date.year != end_date.year or start_date.month != end_date.month)
+        else f"{calendar.month_abbr[start_date.month].upper()} {start_date.year}"
+    )
     
     # Define Styles
     bold_font = Font(bold=True)
@@ -51,9 +51,9 @@ def generate_monthly_oee_excel(machine_code: str, year: int, month: int) -> Byte
     ws.merge_cells('N1:T1')
     set_cell(1, 14, "Form No.: SGF/AAC/PRD/F/06", alignment=Alignment(horizontal='right'))
 
-    # Row 2: Month & Machine
+    # Row 2: Period & Machine
     ws.merge_cells('A2:H2')
-    set_cell(2, 1, f"MONTH - {month_name} {year}", font=bold_font, alignment=Alignment(horizontal='left'))
+    set_cell(2, 1, f"PERIOD - {period_label}", font=bold_font, alignment=Alignment(horizontal='left'))
     ws.merge_cells('I2:T2')
     set_cell(2, 9, f"MACHINE - {machine_code}", font=bold_font, alignment=Alignment(horizontal='left'))
 
@@ -118,14 +118,15 @@ def generate_monthly_oee_excel(machine_code: str, year: int, month: int) -> Byte
         ws.column_dimensions[col_letter].width = width
 
     # Fetch Data
-    reports = DailyProductionReport.objects.filter(
+    reports_qs = DailyProductionReport.objects.filter(
         machine__machine_code=machine_code,
-        date__year=year,
-        date__month=month,
+        date__range=[start_date, end_date],
         status=DailyProductionReport.Status.SUBMITTED
     ).select_related('downtime_report', 'part').order_by('date', 'shift')
+    if shift_filter and shift_filter.upper() != 'ALL':
+        reports_qs = reports_qs.filter(shift=shift_filter.upper())
+    reports = list(reports_qs)
 
-    from apps.parts.models import InspectionTemplate
     part_ids = {r.part_id for r in reports if r.part_id}
     templates = InspectionTemplate.objects.filter(part_id__in=part_ids)
     template_map = {}
@@ -135,13 +136,10 @@ def generate_monthly_oee_excel(machine_code: str, year: int, month: int) -> Byte
             template_map[(t.part_id, None)] = t
 
     current_row = 7
-    last_date = None
 
     reports_dict = {}
     for r in reports:
-        reports_dict[(r.date.day, r.shift)] = r
-
-    num_days = calendar.monthrange(year, month)[1]
+        reports_dict[(r.date, r.shift)] = r
 
     default_available = 480
     total_shifts_per_day = 3
@@ -158,15 +156,17 @@ def generate_monthly_oee_excel(machine_code: str, year: int, month: int) -> Byte
                 total_shifts_per_day = 24 // machine.plant.shift_duration_hours
 
     dynamic_shifts_list = ['I', 'II', 'III', 'IV'][:total_shifts_per_day]
+    if shift_filter and shift_filter.upper() != 'ALL':
+        dynamic_shifts_list = [shift_filter.upper()]
 
-    for day in range(1, num_days + 1):
-        date_obj = date(year, month, day)
-        date_str = f"{day}-{date_obj.strftime('%b-%y')}"
-        
+    date_obj = start_date
+    while date_obj <= end_date:
+        date_str = f"{date_obj.day}-{date_obj.strftime('%b-%y')}"
+
         start_row_for_day = current_row
-        
+
         for shift_val in dynamic_shifts_list:
-            report = reports_dict.get((day, shift_val))
+            report = reports_dict.get((date_obj, shift_val))
             
             set_cell(current_row, 1, shift_val)
             set_cell(current_row, 2, date_str)
@@ -251,12 +251,46 @@ def generate_monthly_oee_excel(machine_code: str, year: int, month: int) -> Byte
             
             current_row += 1
 
-        ws.merge_cells(start_row=start_row_for_day, start_column=2, end_row=start_row_for_day + (len(dynamic_shifts_list) - 1), end_column=2)
+        if len(dynamic_shifts_list) > 1:
+            ws.merge_cells(start_row=start_row_for_day, start_column=2, end_row=start_row_for_day + (len(dynamic_shifts_list) - 1), end_column=2)
+        date_obj += timedelta(days=1)
 
     # Freeze panes below headers
     ws.freeze_panes = 'A7'
+
+
+def generate_oee_excel(machine_code: str, start_date: date, end_date: date, shift_filter: str = 'ALL') -> BytesIO:
+    """
+    Generates an OEE Excel workbook for either a single machine or ALL machines
+    (one sheet per machine) over the given date range and optional shift filter.
+    """
+    wb = openpyxl.Workbook()
+
+    if machine_code.upper() == 'ALL':
+        qs = DailyProductionReport.objects.filter(
+            date__range=[start_date, end_date],
+            status=DailyProductionReport.Status.SUBMITTED,
+        )
+        if shift_filter and shift_filter.upper() != 'ALL':
+            qs = qs.filter(shift=shift_filter.upper())
+        machine_codes = list(
+            qs.values_list('machine__machine_code', flat=True).distinct().order_by('machine__machine_code')
+        )
+        if not machine_codes:
+            machine_codes = ['ALL']
+        for idx, m_code in enumerate(machine_codes):
+            ws = wb.active if idx == 0 else wb.create_sheet()
+            _populate_oee_sheet(ws, m_code, start_date, end_date, shift_filter)
+    else:
+        _populate_oee_sheet(wb.active, machine_code, start_date, end_date, shift_filter)
 
     buffer = BytesIO()
     wb.save(buffer)
     buffer.seek(0)
     return buffer
+
+
+def generate_monthly_oee_excel(machine_code: str, year: int, month: int) -> BytesIO:
+    """Backwards-compatible wrapper for single-month OEE Excel export."""
+    num_days = calendar.monthrange(year, month)[1]
+    return generate_oee_excel(machine_code, date(year, month, 1), date(year, month, num_days))

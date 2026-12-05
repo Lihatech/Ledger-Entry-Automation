@@ -466,21 +466,29 @@ class MonthlyOEEReportView(APIView):
     access_key = 'quality.analytics.view'
 
     def get(self, request):
-        from datetime import datetime
+        import calendar
+        from datetime import date, datetime
         machine_code = request.query_params.get('machine')
+        shift_filter = (request.query_params.get('shift') or 'ALL').strip().upper()
         start_str = request.query_params.get('start_date')
         end_str = request.query_params.get('end_date')
         year_str = request.query_params.get('year')
         month_str = request.query_params.get('month')
 
+        if not machine_code:
+            return Response({"error": "machine parameter is required."}, status=400)
+
         if start_str and end_str:
             try:
-                start_dt = datetime.strptime(start_str, "%Y-%m-%d").date()
-                year = start_dt.year
-                month = start_dt.month
+                start_date = datetime.strptime(start_str, "%Y-%m-%d").date()
+                end_date = datetime.strptime(end_str, "%Y-%m-%d").date()
             except ValueError:
-                return Response({"error": "start_date must be YYYY-MM-DD."}, status=400)
-        elif all([machine_code, year_str, month_str]):
+                return Response({"error": "start_date and end_date must be YYYY-MM-DD."}, status=400)
+            if start_date > end_date:
+                return Response({"error": "start_date cannot be after end_date."}, status=400)
+            if (end_date - start_date).days > 366:
+                return Response({"error": "Date range cannot exceed 366 days."}, status=400)
+        elif all([year_str, month_str]):
             try:
                 year = int(year_str)
                 month = int(month_str)
@@ -489,39 +497,42 @@ class MonthlyOEEReportView(APIView):
                     {"error": "year and month must be valid integers."},
                     status=400
                 )
+            num_days = calendar.monthrange(year, month)[1]
+            start_date = date(year, month, 1)
+            end_date = date(year, month, num_days)
         else:
             return Response(
                 {"error": "machine and either (start_date, end_date) or (year, month) are required."},
                 status=400
             )
 
-        if not machine_code:
-            return Response({"error": "machine parameter is required."}, status=400)
-
         from apps.inspections.models import DailyProductionReport
-        has_reports = DailyProductionReport.objects.filter(
-            machine__machine_code=machine_code,
-            date__year=year,
-            date__month=month,
+        reports_qs = DailyProductionReport.objects.filter(
+            date__range=[start_date, end_date],
             status=DailyProductionReport.Status.SUBMITTED,
-        ).exists()
-        if not has_reports:
+        )
+        if machine_code.upper() != 'ALL':
+            reports_qs = reports_qs.filter(machine__machine_code=machine_code)
+        if shift_filter and shift_filter != 'ALL':
+            reports_qs = reports_qs.filter(shift=shift_filter)
+
+        if not reports_qs.exists():
             return Response(
-                {"error": "No submitted production reports found for this machine and month."},
+                {"error": "No submitted production reports found for the selected filters."},
                 status=404,
             )
 
-        from apps.analytics.oee_excel_generator import generate_monthly_oee_excel
+        from apps.analytics.oee_excel_generator import generate_oee_excel
         from django.http import HttpResponse
         
         try:
-            excel_buffer = generate_monthly_oee_excel(machine_code, year, month)
+            excel_buffer = generate_oee_excel(machine_code, start_date, end_date, shift_filter)
             
             response = HttpResponse(
                 excel_buffer,
                 content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
             )
-            filename = f"OEE_Report_{machine_code}_{year}_{month:02d}.xlsx"
+            filename = f"OEE_Report_{machine_code}_{start_date}_to_{end_date}.xlsx"
             response['Content-Disposition'] = f'attachment; filename="{filename}"'
             return response
             

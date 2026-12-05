@@ -124,6 +124,7 @@ export default function OEEReportPage() {
       const response = await api.get('/api/analytics/oee-report/export/', {
         params: {
           machine: selectedMachine,
+          shift: selectedShift,
           start_date: fromDate,
           end_date: toDate,
         },
@@ -360,19 +361,19 @@ export default function OEEReportPage() {
 
               <button
                 onClick={handleDownload}
-                disabled={downloading || !selectedMachine || selectedMachine === 'ALL' || !hasSubmittedReports}
-                title={selectedMachine === 'ALL' ? 'Select a specific machine to download Excel' : 'Download Excel'}
+                disabled={downloading || !selectedMachine || !hasSubmittedReports}
+                title="Download Excel"
                 style={{
                   display: 'flex',
                   alignItems: 'center',
                   gap: '8px',
                   padding: '10px 20px',
-                  background: (downloading || !selectedMachine || selectedMachine === 'ALL' || !hasSubmittedReports) ? '#9CA3AF' : '#1D4ED8',
+                  background: (downloading || !selectedMachine || !hasSubmittedReports) ? '#9CA3AF' : '#1D4ED8',
                   color: 'white',
                   border: 'none',
                   borderRadius: '8px',
                   fontWeight: 600,
-                  cursor: (downloading || !selectedMachine || selectedMachine === 'ALL' || !hasSubmittedReports) ? 'not-allowed' : 'pointer',
+                  cursor: (downloading || !selectedMachine || !hasSubmittedReports) ? 'not-allowed' : 'pointer',
                   transition: 'background 0.2s'
                 }}
               >
