@@ -171,14 +171,42 @@ export default function OEEReportPage() {
     const sumOf = (arr, key) =>
       arr.reduce((sum, r) => sum + (Number(r[key]) || 0), 0);
 
+    const formatHMS = (totalMins) => {
+      const totalSecs = Math.max(0, Math.round(totalMins * 60));
+      const hrs = Math.floor(totalSecs / 3600);
+      const mins = Math.floor((totalSecs % 3600) / 60);
+      const secs = totalSecs % 60;
+      return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    };
+
+    const totalQty = sumOf(rows, 'total_qty');
+    const totalRejection = sumOf(rows, 'rejection');
+    const totalDowntime = sumOf(rows, 'downtime_losses');
+    const speedLossMins = rows.reduce((sum, r) => {
+      const op = Number(r.operating_time) || 0;
+      const ideal = (Number(r.total_qty) || 0) * (Number(r.cycle_time) || 0);
+      return sum + Math.max(0, op - ideal);
+    }, 0);
+    const plannedProduction = Math.round(rows.reduce((sum, r) => {
+      const ct = Number(r.cycle_time) || 0;
+      return sum + (ct > 0 ? (Number(r.net_available) || 0) / ct : 0);
+    }, 0));
+    const oeeVal = avg(rows, 'oee');
+
     const summary = {
-      oee: avg(rows, 'oee'),
+      oee: oeeVal,
+      oeeStatus: oeeVal >= 85 ? 'WORLD CLASS' : oeeVal >= 75 ? 'GOOD' : oeeVal >= 60 ? 'AVERAGE' : 'LOW',
       availability: avg(rows, 'availability'),
       performance: avg(rows, 'performance'),
       quality: avg(rows, 'quality_rate'),
-      totalQty: sumOf(rows, 'total_qty'),
-      totalRejection: sumOf(rows, 'rejection'),
-      totalDowntime: sumOf(rows, 'downtime_losses'),
+      totalQty,
+      totalRejection,
+      totalDowntime,
+      lossTimeHMS: formatHMS(totalDowntime),
+      speedLossHMS: formatHMS(speedLossMins),
+      rejectRate: totalQty > 0 ? Number(((totalRejection / totalQty) * 100).toFixed(1)) : 0,
+      plannedProduction,
+      productionPct: plannedProduction > 0 ? Number(((totalQty / plannedProduction) * 100).toFixed(1)) : 0,
       totalOperating: sumOf(rows, 'operating_time'),
       shiftsCount: rows.length,
     };
@@ -458,57 +486,191 @@ export default function OEEReportPage() {
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                {/* 4 KPI Summary Cards */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
-                  <div style={{ background: 'white', borderRadius: '12px', padding: '18px 20px', border: '1px solid #E5E7EB', borderLeft: `4px solid ${getOeeColor(analytics.summary.oee)}` }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#6B7280', fontSize: '13px', fontWeight: 600 }}>
-                      <span>Overall OEE</span>
-                      <Activity size={16} color={getOeeColor(analytics.summary.oee)} />
+                {/* Top 5-Panel OEE Gauge & KPI Bar (Light Theme) */}
+                <div style={{
+                  background: '#FFFFFF',
+                  borderRadius: '14px',
+                  border: '1px solid #E2E8F0',
+                  boxShadow: '0 1px 3px rgba(15, 23, 42, 0.06)',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                  overflow: 'hidden',
+                }}>
+                  {/* Panel 1: OEE Donut Gauge */}
+                  <div style={{
+                    padding: '20px 16px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderRight: '1px solid #E2E8F0',
+                  }}>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#64748B', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: '10px' }}>
+                      OEE
                     </div>
-                    <div style={{ fontSize: '28px', fontWeight: 800, color: getOeeColor(analytics.summary.oee), margin: '6px 0 4px' }}>
-                      {analytics.summary.oee}%
+                    {(() => {
+                      const r = 46;
+                      const c = 2 * Math.PI * r;
+                      const pct = Math.max(0, Math.min(100, analytics.summary.oee));
+                      const offset = c - (pct / 100) * c;
+                      const ringColor = pct >= 85 ? '#16a34a' : pct >= 75 ? '#65a30d' : pct >= 60 ? '#d97706' : '#dc2626';
+                      return (
+                        <div style={{ position: 'relative', width: 112, height: 112 }}>
+                          <svg width="112" height="112" viewBox="0 0 112 112" style={{ transform: 'rotate(-90deg)' }}>
+                            <circle cx="56" cy="56" r={r} fill="none" stroke="#E2E8F0" strokeWidth="11" />
+                            <circle
+                              cx="56"
+                              cy="56"
+                              r={r}
+                              fill="none"
+                              stroke={ringColor}
+                              strokeWidth="11"
+                              strokeDasharray={c}
+                              strokeDashoffset={offset}
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                          <div style={{
+                            position: 'absolute',
+                            inset: 0,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}>
+                            <span style={{ fontSize: '21px', fontWeight: 800, color: '#0F172A', lineHeight: 1.1 }}>
+                              {analytics.summary.oee}%
+                            </span>
+                            <span style={{ fontSize: '10.5px', fontWeight: 700, color: ringColor, letterSpacing: '0.04em', marginTop: '2px' }}>
+                              {analytics.summary.oeeStatus}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  {/* Panel 2: Availability + Loss Time */}
+                  <div style={{
+                    padding: '20px 18px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    textAlign: 'center',
+                    borderRight: '1px solid #E2E8F0',
+                  }}>
+                    <div>
+                      <div style={{ fontSize: '12px', fontWeight: 700, color: '#64748B', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+                        Availability
+                      </div>
+                      <div style={{ fontSize: '30px', fontWeight: 800, color: '#16a34a', marginTop: '6px', fontVariantNumeric: 'tabular-nums' }}>
+                        {analytics.summary.availability}%
+                      </div>
                     </div>
-                    <div style={{ fontSize: '12px', color: '#6B7280' }}>
-                      Across {analytics.summary.shiftsCount} submitted shift(s) (Target: 85%)
+                    <div style={{ width: '80%', borderTop: '1px solid #F1F5F9', paddingTop: '12px', marginTop: '12px' }}>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                        Loss Time
+                      </div>
+                      <div style={{ fontSize: '18px', fontWeight: 700, color: '#2563EB', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
+                        {analytics.summary.lossTimeHMS}
+                      </div>
                     </div>
                   </div>
 
-                  <div style={{ background: 'white', borderRadius: '12px', padding: '18px 20px', border: '1px solid #E5E7EB', borderLeft: '4px solid #0ea5e9' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#6B7280', fontSize: '13px', fontWeight: 600 }}>
-                      <span>Availability</span>
-                      <Clock size={16} color="#0ea5e9" />
+                  {/* Panel 3: Performance + Speed Loss */}
+                  <div style={{
+                    padding: '20px 18px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    textAlign: 'center',
+                    borderRight: '1px solid #E2E8F0',
+                  }}>
+                    <div>
+                      <div style={{ fontSize: '12px', fontWeight: 700, color: '#64748B', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+                        Performance
+                      </div>
+                      <div style={{ fontSize: '30px', fontWeight: 800, color: '#d97706', marginTop: '6px', fontVariantNumeric: 'tabular-nums' }}>
+                        {analytics.summary.performance}%
+                      </div>
                     </div>
-                    <div style={{ fontSize: '28px', fontWeight: 800, color: '#0f172a', margin: '6px 0 4px' }}>
-                      {analytics.summary.availability}%
-                    </div>
-                    <div style={{ fontSize: '12px', color: '#6B7280' }}>
-                      {analytics.summary.totalDowntime} mins downtime loss
+                    <div style={{ width: '80%', borderTop: '1px solid #F1F5F9', paddingTop: '12px', marginTop: '12px' }}>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                        Speed Loss
+                      </div>
+                      <div style={{ fontSize: '18px', fontWeight: 700, color: '#d97706', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
+                        {analytics.summary.speedLossHMS}
+                      </div>
                     </div>
                   </div>
 
-                  <div style={{ background: 'white', borderRadius: '12px', padding: '18px 20px', border: '1px solid #E5E7EB', borderLeft: '4px solid #8b5cf6' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#6B7280', fontSize: '13px', fontWeight: 600 }}>
-                      <span>Performance</span>
-                      <PackageCheck size={16} color="#8b5cf6" />
+                  {/* Panel 4: Quality + Reject Rate */}
+                  <div style={{
+                    padding: '20px 18px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    textAlign: 'center',
+                    borderRight: '1px solid #E2E8F0',
+                  }}>
+                    <div>
+                      <div style={{ fontSize: '12px', fontWeight: 700, color: '#64748B', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+                        Quality
+                      </div>
+                      <div style={{ fontSize: '30px', fontWeight: 800, color: '#16a34a', marginTop: '6px', fontVariantNumeric: 'tabular-nums' }}>
+                        {analytics.summary.quality}%
+                      </div>
                     </div>
-                    <div style={{ fontSize: '28px', fontWeight: 800, color: '#0f172a', margin: '6px 0 4px' }}>
-                      {analytics.summary.performance}%
-                    </div>
-                    <div style={{ fontSize: '12px', color: '#6B7280' }}>
-                      {analytics.summary.totalQty.toLocaleString()} total parts produced
+                    <div style={{ width: '80%', borderTop: '1px solid #F1F5F9', paddingTop: '12px', marginTop: '12px' }}>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                        Reject Rate
+                      </div>
+                      <div style={{ fontSize: '18px', fontWeight: 700, color: '#16a34a', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
+                        {analytics.summary.rejectRate}%
+                      </div>
                     </div>
                   </div>
 
-                  <div style={{ background: 'white', borderRadius: '12px', padding: '18px 20px', border: '1px solid #E5E7EB', borderLeft: '4px solid #10b981' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#6B7280', fontSize: '13px', fontWeight: 600 }}>
-                      <span>Quality Rate</span>
-                      <ShieldCheck size={16} color="#10b981" />
+                  {/* Panel 5: Planned Production vs Actual Production */}
+                  <div style={{
+                    padding: '20px 18px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    textAlign: 'center',
+                  }}>
+                    <div>
+                      <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#64748B', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                        Planned Production
+                      </div>
+                      <div style={{ fontSize: '26px', fontWeight: 800, color: '#0F172A', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
+                        {analytics.summary.plannedProduction.toLocaleString()}
+                      </div>
                     </div>
-                    <div style={{ fontSize: '28px', fontWeight: 800, color: '#0f172a', margin: '6px 0 4px' }}>
-                      {analytics.summary.quality}%
-                    </div>
-                    <div style={{ fontSize: '12px', color: '#6B7280' }}>
-                      {analytics.summary.totalRejection.toLocaleString()} rejected parts
+                    <div style={{ width: '100%', borderTop: '1px solid #F1F5F9', paddingTop: '10px', marginTop: '10px' }}>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                        Actual Production
+                      </div>
+                      <div style={{ fontSize: '22px', fontWeight: 800, color: '#2563EB', marginTop: '2px', fontVariantNumeric: 'tabular-nums' }}>
+                        {analytics.summary.totalQty.toLocaleString()}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px' }}>
+                        <div style={{ flex: 1, height: '8px', background: '#E2E8F0', borderRadius: '999px', overflow: 'hidden' }}>
+                          <div style={{
+                            width: `${Math.min(100, analytics.summary.productionPct)}%`,
+                            height: '100%',
+                            background: 'linear-gradient(90deg, #65a30d 0%, #2563EB 100%)',
+                            borderRadius: '999px',
+                          }} />
+                        </div>
+                        <span style={{ fontSize: '12px', fontWeight: 700, color: '#2563EB', fontVariantNumeric: 'tabular-nums' }}>
+                          {analytics.summary.productionPct}%
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>
