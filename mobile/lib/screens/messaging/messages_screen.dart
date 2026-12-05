@@ -36,15 +36,17 @@ class _MessagesScreenState extends State<MessagesScreen> {
       listen: false,
     ).globalService;
     _loadConversations();
-    // Refresh every 10 seconds for near-live unread badge updates
-    _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
-      _silentRefresh();
-    });
+    _messagingService.onNotificationReceived = (_) {
+      if (mounted) _silentRefresh();
+    };
+    _messagingService.connectNotificationWebSocket();
   }
 
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    _messagingService.onNotificationReceived = null;
+    _messagingService.disconnectNotificationWebSocket();
     super.dispose();
   }
 
@@ -258,15 +260,22 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   return ListTile(
                     leading: CircleAvatar(
                       backgroundColor: Colors.blue,
-                      child: Text(
-                        _getConversationName(
-                          conversation,
-                          currentUserId,
-                        )[0].toUpperCase(),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                        ),
+                      child: Builder(
+                        builder: (_) {
+                          final convName = _getConversationName(
+                            conversation,
+                            currentUserId,
+                          );
+                          return Text(
+                            convName.isNotEmpty
+                                ? convName[0].toUpperCase()
+                                : '?',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          );
+                        },
                       ),
                     ),
                     title: Text(

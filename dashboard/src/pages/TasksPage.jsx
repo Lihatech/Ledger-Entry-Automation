@@ -4,14 +4,14 @@ import Breadcrumbs from '../components/layout/Breadcrumbs';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import { useAuth } from '../context/AuthContext';
 import { can } from '../utils/access';
-import { getTasks, resolveIssue, acceptTask, flagIssue } from '../api/tasks';
+import { getTasks, resolveIssue, acceptTask, flagIssue, deleteTask } from '../api/tasks';
 import { formatDateTime } from '../utils/formatters';
 import TaskModal from '../components/tasks/TaskModal';
 import CompleteTaskModal from '../components/tasks/CompleteTaskModal';
 import {
   Plus, RefreshCw, CheckCircle2, Clock, AlertTriangle,
   ListTodo, ChevronDown, ChevronUp, User, ClipboardList, Send,
-  Paperclip, ExternalLink, FileText
+  Paperclip, ExternalLink, FileText, Pencil, Trash2, Search
 } from 'lucide-react';
 
 function ResolveModal({ task, onClose, onConfirm }) {
@@ -132,6 +132,13 @@ const STATUS_CONFIG = {
   cancelled:     { label: 'Cancelled',     badgeClass: 'badge-manual',   rowClass: '' },
 };
 
+const PRIORITY_CONFIG = {
+  low:    { label: 'Low',    color: '#64748b', bg: 'rgba(100,116,139,0.12)' },
+  medium: { label: 'Medium', color: '#3b82f6', bg: 'rgba(59,130,246,0.12)' },
+  high:   { label: 'High',   color: '#f59e0b', bg: 'rgba(245,158,11,0.15)' },
+  urgent: { label: 'Urgent', color: '#ef4444', bg: 'rgba(239,68,68,0.15)' },
+};
+
 function getDeadlineInfo(deadlineStr, status) {
   if (!deadlineStr) return { label: '-', urgent: false, overdue: false };
   const now = new Date();
@@ -155,11 +162,12 @@ function DeadlinePill({ deadlineStr, status }) {
 }
 
 // Expandable issue row used in all table views
-function TaskRow({ task, currentUser, onResolve, onAccept, onComplete, onFlagIssue, showAllocatedBy = true }) {
+function TaskRow({ task, currentUser, onResolve, onAccept, onComplete, onFlagIssue, onEdit, onDelete, showAllocatedBy = true }) {
   const [expanded, setExpanded] = useState(false);
   const [descExpanded, setDescExpanded] = useState(false);
   const [attachmentsExpanded, setAttachmentsExpanded] = useState(false);
   const cfg = STATUS_CONFIG[task.status] || STATUS_CONFIG.pending;
+  const priorityCfg = PRIORITY_CONFIG[task.priority] || PRIORITY_CONFIG.medium;
   const isAllocator = can(currentUser, 'tasks.allocate') &&
     (task.allocated_by?.id === currentUser?.id || can(currentUser, 'tasks.manage_all'));
   const isAssignee = task.allocated_to?.id === currentUser?.id;
@@ -170,7 +178,15 @@ function TaskRow({ task, currentUser, onResolve, onAccept, onComplete, onFlagIss
     <>
       <tr className={cfg.rowClass}>
         <td style={{ verticalAlign: 'top' }}>
-          <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: 4 }}>{task.title}</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
+            <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{task.title}</span>
+            <span style={{
+              fontSize: '0.66rem', fontWeight: 700, padding: '1px 7px', borderRadius: 999,
+              color: priorityCfg.color, background: priorityCfg.bg, textTransform: 'uppercase', letterSpacing: '0.03em'
+            }}>
+              {priorityCfg.label}
+            </span>
+          </div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', maxWidth: 280 }}>
             <div style={{ 
               overflow: 'hidden', 
@@ -188,6 +204,18 @@ function TaskRow({ task, currentUser, onResolve, onAccept, onComplete, onFlagIss
               </button>
             )}
           </div>
+          {task.status === 'completed' && (task.completed_at || task.completion_notes) && (
+            <div style={{ marginTop: 6, padding: '4px 8px', borderRadius: 6, background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.2)', fontSize: '0.72rem', color: 'var(--text-secondary)', maxWidth: 280 }}>
+              {task.completed_at && (
+                <div style={{ color: 'var(--accent-green)', fontWeight: 600 }}>
+                  Completed: {formatDateTime(task.completed_at)}
+                </div>
+              )}
+              {task.completion_notes && (
+                <div style={{ marginTop: 2, whiteSpace: 'pre-wrap' }}>{task.completion_notes}</div>
+              )}
+            </div>
+          )}
         </td>
         {showAllocatedBy && (
           <td>
@@ -249,6 +277,30 @@ function TaskRow({ task, currentUser, onResolve, onAccept, onComplete, onFlagIss
               <span style={{ color: 'var(--accent-green)', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: 4, fontWeight: 600 }}>
                 <CheckCircle2 size={15} /> Done
               </span>
+            </div>
+          )}
+          {isAllocator && (
+            <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end', marginTop: 4 }}>
+              {task.status !== 'completed' && task.status !== 'cancelled' && onEdit && (
+                <button
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => onEdit(task)}
+                  title="Edit Task"
+                  style={{ padding: '4px 6px' }}
+                >
+                  <Pencil size={13} />
+                </button>
+              )}
+              {onDelete && (
+                <button
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => onDelete(task)}
+                  title="Delete Task"
+                  style={{ padding: '4px 6px', color: 'var(--accent-red)' }}
+                >
+                  <Trash2 size={13} />
+                </button>
+              )}
             </div>
           )}
         </td>
@@ -346,9 +398,22 @@ function TaskRow({ task, currentUser, onResolve, onAccept, onComplete, onFlagIss
 
 // ─── ADMIN VIEW: Full analytics + all tasks ────────────────────────────────────
 
-function AdminTasksView({ tasks, loading, refreshing, onRefresh, onAllocate, onResolve, onAccept, onComplete, onFlagIssue, currentUser }) {
+function AdminTasksView({ tasks, loading, refreshing, onRefresh, onAllocate, onResolve, onAccept, onComplete, onFlagIssue, onEdit, onDelete, currentUser }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [viewTab, setViewTab] = useState('all');
+  const [search, setSearch] = useState('');
+  const [assigneeFilter, setAssigneeFilter] = useState('all');
+  const [overdueOnly, setOverdueOnly] = useState(false);
+
+  const assignees = useMemo(() => {
+    const map = new Map();
+    tasks.forEach(t => {
+      if (t.allocated_to?.id) map.set(t.allocated_to.id, t.allocated_to);
+    });
+    return Array.from(map.values()).sort((a, b) =>
+      `${a.first_name} ${a.last_name}`.localeCompare(`${b.first_name} ${b.last_name}`)
+    );
+  }, [tasks]);
 
   const stats = {
     total:     tasks.length,
@@ -369,8 +434,20 @@ function AdminTasksView({ tasks, loading, refreshing, onRefresh, onAllocate, onR
     if (viewTab === 'mine') list = list.filter(t => t.allocated_by?.id === currentUser?.id);
     if (viewTab === 'assigned') list = list.filter(t => t.allocated_to?.id === currentUser?.id);
     if (statusFilter !== 'all') list = list.filter(t => t.status === statusFilter);
+    if (assigneeFilter !== 'all') list = list.filter(t => String(t.allocated_to?.id) === String(assigneeFilter));
+    if (overdueOnly) list = list.filter(t => getDeadlineInfo(t.deadline, t.status).overdue);
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      list = list.filter(t =>
+        (t.title || '').toLowerCase().includes(q) ||
+        (t.description || '').toLowerCase().includes(q) ||
+        `${t.allocated_to?.first_name || ''} ${t.allocated_to?.last_name || ''}`.toLowerCase().includes(q) ||
+        (t.allocated_to?.username || '').toLowerCase().includes(q) ||
+        `${t.allocated_by?.first_name || ''} ${t.allocated_by?.last_name || ''}`.toLowerCase().includes(q)
+      );
+    }
     return list;
-  }, [tasks, viewTab, statusFilter, currentUser]);
+  }, [tasks, viewTab, statusFilter, assigneeFilter, overdueOnly, search, currentUser]);
 
   return (
     <>
@@ -420,14 +497,43 @@ function AdminTasksView({ tasks, loading, refreshing, onRefresh, onAllocate, onR
               </button>
             ))}
           </div>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginLeft: 'auto' }}>
-            <select className="form-select" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ width: 160, padding: '6px 12px' }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginLeft: 'auto', flexWrap: 'wrap' }}>
+            <div style={{ position: 'relative' }}>
+              <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+              <input
+                type="text"
+                className="form-input"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Search tasks..."
+                style={{ paddingLeft: 30, width: 180, paddingTop: 6, paddingBottom: 6 }}
+              />
+            </div>
+            <select className="form-select" value={assigneeFilter} onChange={e => setAssigneeFilter(e.target.value)} style={{ width: 160, padding: '6px 12px' }}>
+              <option value="all">All Assignees</option>
+              {assignees.map(a => (
+                <option key={a.id} value={a.id}>{a.first_name} {a.last_name}</option>
+              ))}
+            </select>
+            <select className="form-select" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ width: 150, padding: '6px 12px' }}>
               <option value="all">All Statuses</option>
               <option value="pending">Pending</option>
               <option value="accepted">Accepted</option>
               <option value="flagged_issue">Flagged Issue</option>
               <option value="completed">Completed</option>
+              <option value="cancelled">Cancelled</option>
             </select>
+            <button
+              className="btn btn-sm"
+              onClick={() => setOverdueOnly(v => !v)}
+              style={{
+                background: overdueOnly ? 'rgba(239,68,68,0.15)' : 'var(--bg-elevated)',
+                color: overdueOnly ? 'var(--accent-red)' : 'var(--text-secondary)',
+                border: overdueOnly ? '1px solid var(--accent-red)' : '1px solid var(--border)',
+              }}
+            >
+              Overdue
+            </button>
             <button className="btn btn-ghost btn-sm" onClick={onRefresh} disabled={refreshing} title="Refresh">
               <RefreshCw size={14} style={{ animation: refreshing ? 'spin 1s linear infinite' : 'none' }} />
             </button>
@@ -459,7 +565,7 @@ function AdminTasksView({ tasks, loading, refreshing, onRefresh, onAllocate, onR
               </thead>
               <tbody>
                 {filteredTasks.map(task => (
-                  <TaskRow key={task.id} task={task} currentUser={currentUser} onResolve={onResolve} onAccept={onAccept} onComplete={onComplete} onFlagIssue={onFlagIssue} showAllocatedBy={true} />
+                  <TaskRow key={task.id} task={task} currentUser={currentUser} onResolve={onResolve} onAccept={onAccept} onComplete={onComplete} onFlagIssue={onFlagIssue} onEdit={onEdit} onDelete={onDelete} showAllocatedBy={true} />
                 ))}
               </tbody>
             </table>
@@ -472,13 +578,27 @@ function AdminTasksView({ tasks, loading, refreshing, onRefresh, onAllocate, onR
 
 // ─── SUPERVISOR / INSPECTOR VIEW: My tasks only + allocate ─────────────────────
 
-function UserTasksView({ tasks, loading, refreshing, onRefresh, onAllocate, onResolve, onAccept, onComplete, onFlagIssue, currentUser }) {
+function UserTasksView({ tasks, loading, refreshing, onRefresh, onAllocate, onResolve, onAccept, onComplete, onFlagIssue, onEdit, onDelete, currentUser }) {
   const [activeTab, setActiveTab] = useState('assigned');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
 
   const assignedToMe = useMemo(() => tasks.filter(t => t.allocated_to?.id === currentUser?.id), [tasks, currentUser]);
   const allocatedByMe = useMemo(() => tasks.filter(t => t.allocated_by?.id === currentUser?.id), [tasks, currentUser]);
 
-  const displayTasks = activeTab === 'assigned' ? assignedToMe : allocatedByMe;
+  const baseTasks = activeTab === 'assigned' ? assignedToMe : allocatedByMe;
+  const displayTasks = useMemo(() => {
+    let list = baseTasks;
+    if (statusFilter !== 'all') list = list.filter(t => t.status === statusFilter);
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      list = list.filter(t =>
+        (t.title || '').toLowerCase().includes(q) ||
+        (t.description || '').toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [baseTasks, statusFilter, search]);
 
   return (
     <div className="card">
@@ -521,7 +641,26 @@ function UserTasksView({ tasks, loading, refreshing, onRefresh, onAllocate, onRe
         </div>
 
         {/* Right controls */}
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginLeft: 'auto' }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginLeft: 'auto', flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative' }}>
+            <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+            <input
+              type="text"
+              className="form-input"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search tasks..."
+              style={{ paddingLeft: 30, width: 170, paddingTop: 6, paddingBottom: 6 }}
+            />
+          </div>
+          <select className="form-select" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ width: 145, padding: '6px 12px' }}>
+            <option value="all">All Statuses</option>
+            <option value="pending">Pending</option>
+            <option value="accepted">Accepted</option>
+            <option value="flagged_issue">Flagged Issue</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
           <button className="btn btn-ghost btn-sm" onClick={onRefresh} disabled={refreshing} title="Refresh">
             <RefreshCw size={14} style={{ animation: refreshing ? 'spin 1s linear infinite' : 'none' }} />
           </button>
@@ -563,6 +702,8 @@ function UserTasksView({ tasks, loading, refreshing, onRefresh, onAllocate, onRe
                   onAccept={onAccept}
                   onComplete={onComplete}
                   onFlagIssue={onFlagIssue}
+                  onEdit={onEdit}
+                  onDelete={onDelete}
                   showAllocatedBy={activeTab === 'assigned'}
                 />
               ))}
@@ -582,6 +723,7 @@ export default function TasksPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showModal, setShowModal] = useState(false);
+  const [editingTask, setEditingTask] = useState(null);
   const [resolvingTask, setResolvingTask] = useState(null);
   const [flaggingTask, setFlaggingTask] = useState(null);
   const [completeTaskTarget, setCompleteTaskTarget] = useState(null);
@@ -641,6 +783,16 @@ export default function TasksPage() {
     }
   };
 
+  const handleDeleteTask = async (task) => {
+    if (!window.confirm(`Delete task "${task.title}"?`)) return;
+    try {
+      await deleteTask(task.id);
+      fetchTasks(true);
+    } catch (err) {
+      alert(err.response?.data?.detail || 'Failed to delete task');
+    }
+  };
+
   return (
     <div className="page-container">
       <Header title="Tasks Management" />
@@ -653,11 +805,13 @@ export default function TasksPage() {
             loading={loading}
             refreshing={refreshing}
             onRefresh={() => fetchTasks(true)}
-            onAllocate={() => setShowModal(true)}
+            onAllocate={() => { setEditingTask(null); setShowModal(true); }}
             onResolve={task => setResolvingTask(task)}
             onAccept={handleAcceptTask}
             onComplete={handleCompleteTask}
             onFlagIssue={task => setFlaggingTask(task)}
+            onEdit={task => { setEditingTask(task); setShowModal(true); }}
+            onDelete={handleDeleteTask}
             currentUser={user}
           />
         ) : (
@@ -666,11 +820,13 @@ export default function TasksPage() {
             loading={loading}
             refreshing={refreshing}
             onRefresh={() => fetchTasks(true)}
-            onAllocate={() => setShowModal(true)}
+            onAllocate={() => { setEditingTask(null); setShowModal(true); }}
             onResolve={task => setResolvingTask(task)}
             onAccept={handleAcceptTask}
             onComplete={handleCompleteTask}
             onFlagIssue={task => setFlaggingTask(task)}
+            onEdit={task => { setEditingTask(task); setShowModal(true); }}
+            onDelete={handleDeleteTask}
             currentUser={user}
           />
         )}
@@ -679,8 +835,9 @@ export default function TasksPage() {
       {showModal && (
         <TaskModal
           isOpen={showModal}
-          onClose={() => setShowModal(false)}
-          onTaskCreated={() => { fetchTasks(true); setShowModal(false); }}
+          initialTask={editingTask}
+          onClose={() => { setShowModal(false); setEditingTask(null); }}
+          onTaskCreated={() => { fetchTasks(true); setShowModal(false); setEditingTask(null); }}
         />
       )}
       

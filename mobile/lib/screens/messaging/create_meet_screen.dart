@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -59,8 +60,11 @@ class _CreateMeetScreenState extends State<CreateMeetScreen> {
     _searchCtrl.addListener(_filter);
   }
 
+  Timer? _searchDebounce;
+
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchCtrl.removeListener(_filter);
     _searchCtrl.dispose();
     super.dispose();
@@ -79,7 +83,9 @@ class _CreateMeetScreenState extends State<CreateMeetScreen> {
   }
 
   void _filter() {
-    final q = _searchCtrl.text.trim().toLowerCase();
+    final raw = _searchCtrl.text.trim();
+    final q = raw.toLowerCase();
+    _searchDebounce?.cancel();
     setState(() {
       _filtered = q.isEmpty
           ? _allUsers
@@ -89,6 +95,14 @@ class _CreateMeetScreenState extends State<CreateMeetScreen> {
               return name.contains(q) || email.contains(q);
             }).toList();
     });
+    if (raw.isNotEmpty) {
+      _searchDebounce = Timer(const Duration(milliseconds: 300), () async {
+        final remote = await _service.searchUsers(raw);
+        if (mounted && _searchCtrl.text.trim() == raw) {
+          setState(() => _filtered = remote);
+        }
+      });
+    }
   }
 
   void _toggleUser(Map<String, dynamic> u) {

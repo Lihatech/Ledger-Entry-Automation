@@ -1533,14 +1533,53 @@ class ApiService {
     return response.statusCode == 200;
   }
 
-  static Future<bool> completeTask(int taskId) async {
-    final response = await authenticatedRequest(
-      (headers) => http.post(
+  static Future<bool> completeTask(
+    int taskId, {
+    String? completionNotes,
+    List<String>? filePaths,
+  }) async {
+    final hasFiles = filePaths != null && filePaths.isNotEmpty;
+    if (!hasFiles) {
+      final response = await authenticatedRequest(
+        (headers) => http.post(
+          Uri.parse('$baseUrl/tasks/$taskId/complete/'),
+          headers: headers,
+          body: jsonEncode({
+            if (completionNotes != null && completionNotes.trim().isNotEmpty)
+              'completion_notes': completionNotes.trim(),
+          }),
+        ),
+      );
+      return response.statusCode == 200;
+    }
+
+    Future<http.Response> sendMultipart(String? token) async {
+      final request = http.MultipartRequest(
+        'POST',
         Uri.parse('$baseUrl/tasks/$taskId/complete/'),
-        headers: headers,
-        body: jsonEncode({}),
-      ),
-    );
+      );
+      if (token != null) {
+        request.headers['Authorization'] = 'Bearer $token';
+      }
+      if (completionNotes != null && completionNotes.trim().isNotEmpty) {
+        request.fields['completion_notes'] = completionNotes.trim();
+      }
+      for (final path in filePaths) {
+        request.files.add(await http.MultipartFile.fromPath('attachments', path));
+      }
+      final streamedResponse = await request.send();
+      return http.Response.fromStream(streamedResponse);
+    }
+
+    var response = await sendMultipart(await getToken());
+    if (response.statusCode == 401) {
+      final refreshed = await refreshToken();
+      if (refreshed == true) {
+        response = await sendMultipart(await getToken());
+      } else {
+        await clearTokens();
+      }
+    }
     return response.statusCode == 200;
   }
 

@@ -35,8 +35,11 @@ class MessagingProvider extends ChangeNotifier {
   @override
   void dispose() {
     _globalService?.disconnectWebSocket();
+    _globalService?.disconnectPresenceWebSocket();
+    _globalService?.disconnectNotificationWebSocket();
     for (var service in _services.values) {
       service.disconnectWebSocket();
+      service.disconnectPresenceWebSocket();
     }
     _services.clear();
     super.dispose();

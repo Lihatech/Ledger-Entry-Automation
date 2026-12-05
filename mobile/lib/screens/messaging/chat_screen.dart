@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../services/messaging_service.dart';
 import '../../providers/messaging_provider.dart';
 import '../../providers/auth_provider.dart';
@@ -7,7 +11,6 @@ import '../../widgets/messaging/message_bubble.dart';
 import '../../widgets/messaging/typing_indicator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
-import 'dart:io';
 import 'user_search_screen.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -25,6 +28,7 @@ class ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> {
+  late MessagingProvider _messagingProvider;
   late MessagingService _messagingService;
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
@@ -32,7 +36,11 @@ class _ChatScreenState extends State<ChatScreen> {
 
   List<Map<String, dynamic>> _messages = [];
   Map<int, String> _typingUsers = {};
+  final Map<int, Timer> _typingTimers = {};
   bool _loading = true;
+  bool _hasMoreMessages = true;
+  bool _loadingOlder = false;
+  bool _uploadingAttachment = false;
   bool _isTyping = false;
   bool _disposed = false; // Track disposal state
   
@@ -51,29 +59,45 @@ class _ChatScreenState extends State<ChatScreen> {
     super.initState();
 
     // Get conversation-specific MessagingService from provider
-    final messagingProvider = Provider.of<MessagingProvider>(context, listen: false);
-    _messagingService = messagingProvider.getService(widget.conversationId);
+    _messagingProvider = Provider.of<MessagingProvider>(context, listen: false);
+    _messagingService = _messagingProvider.getService(widget.conversationId);
 
+    _scrollController.addListener(_onScroll);
     _loadMessages();
     _connectWebSocket();
+  }
+
+  void _onScroll() {
+    if (_scrollController.hasClients &&
+        _scrollController.position.pixels <= 80 &&
+        _hasMoreMessages &&
+        !_loadingOlder) {
+      _loadOlderMessages();
+    }
   }
 
   @override
   void dispose() {
     _disposed = true;
+    for (final timer in _typingTimers.values) {
+      timer.cancel();
+    }
+    _typingTimers.clear();
 
     // Clear ALL callbacks before disconnecting to prevent setState() on disposed widget.
-    // onMessageDeleted must also be cleared — the service may outlive this screen.
     _messagingService.onMessageReceived = null;
     _messagingService.onMessageSent = null;
     _messagingService.onTypingIndicator = null;
     _messagingService.onMessageRead = null;
     _messagingService.onMessageReaction = null;
-    _messagingService.onMessageDeleted = null; // Fix: was missing — caused stale callback leak
+    _messagingService.onMessageDeleted = null;
+    _messagingService.onMessageUpdated = null;
+    _messagingService.onPinnedMessagesUpdated = null;
     _messagingService.onPresenceUpdated = null;
 
-    _messagingService.disconnectWebSocket();
     _messagingService.disconnectPresenceWebSocket();
+    _messagingProvider.disposeService(widget.conversationId);
+    _scrollController.removeListener(_onScroll);
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -81,53 +105,99 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _loadMessages() async {
     setState(() => _loading = true);
-    final result = await _messagingService.fetchMessages(widget.conversationId);
-    final messages = result['results'] as List? ?? [];
-    
-    final conv = await _messagingService.getConversation(widget.conversationId);
-    final pinned = conv != null ? (conv['pinned_messages'] as List? ?? []) : [];
+    try {
+      final result = await _messagingService.fetchMessages(widget.conversationId);
+      final messages = result['results'] as List? ?? [];
+      final nextOffset = result['next_offset'];
 
-    if (_disposed) return;
+      final conv = await _messagingService.getConversation(widget.conversationId);
+      final pinned = conv != null ? (conv['pinned_messages'] as List? ?? []) : [];
 
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final currentUserId = int.tryParse(authProvider.userId ?? '0') ?? 0;
+      if (_disposed) return;
 
-    setState(() {
-      _messages = messages.cast<Map<String, dynamic>>().reversed.toList();
-      _pinnedMessages = pinned.cast<Map<String, dynamic>>();
-      _loading = false;
-      if (conv != null) {
-        _conversationDetails = conv;
-        _isGroup = conv['type'] == 'group';
-        _participants = conv['participants'] as List? ?? [];
-        if (!_isGroup) {
-          final other = _participants.firstWhere((p) => (p['id'] as int?) != currentUserId, orElse: () => null);
-          if (other != null) _otherUserId = other['id'] as int?;
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      final currentUserId = int.tryParse(authProvider.userId ?? '0') ?? 0;
+
+      setState(() {
+        _messages = messages.cast<Map<String, dynamic>>().reversed.toList();
+        _hasMoreMessages = nextOffset != null;
+        _pinnedMessages = pinned.cast<Map<String, dynamic>>();
+        _loading = false;
+        if (conv != null) {
+          _conversationDetails = conv;
+          _isGroup = conv['type'] == 'group';
+          _participants = conv['participants'] as List? ?? [];
+          if (!_isGroup) {
+            final other = _participants.firstWhere((p) => (p['id'] as int?) != currentUserId, orElse: () => null);
+            if (other != null) _otherUserId = other['id'] as int?;
+          }
         }
-      }
-    });
+      });
 
-    _scrollToBottom();
-    _markUnreadAsRead();
+      _scrollToBottom();
+      _markUnreadAsRead();
+    } catch (e) {
+      if (!_disposed && mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _loadOlderMessages() async {
+    if (_loadingOlder || !_hasMoreMessages) return;
+    setState(() => _loadingOlder = true);
+    final prevMaxScroll = _scrollController.hasClients
+        ? _scrollController.position.maxScrollExtent
+        : 0.0;
+    try {
+      final result = await _messagingService.fetchMessages(
+        widget.conversationId,
+        offset: _messages.length,
+        limit: 50,
+      );
+      final older = (result['results'] as List? ?? [])
+          .cast<Map<String, dynamic>>()
+          .reversed
+          .toList();
+      final nextOffset = result['next_offset'];
+      if (_disposed) return;
+      final existingIds = _messages.map((m) => m['id']?.toString()).toSet();
+      final uniqueOlder = older.where((m) => !existingIds.contains(m['id']?.toString())).toList();
+      setState(() {
+        _messages.insertAll(0, uniqueOlder);
+        _hasMoreMessages = nextOffset != null;
+        _loadingOlder = false;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scrollController.hasClients) {
+          final newMaxScroll = _scrollController.position.maxScrollExtent;
+          _scrollController.jumpTo(newMaxScroll - prevMaxScroll);
+        }
+      });
+    } catch (_) {
+      if (!_disposed && mounted) {
+        setState(() => _loadingOlder = false);
+      }
+    }
   }
 
   void _markUnreadAsRead() {
     if (_messages.isEmpty) return;
-    
+
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final currentUserId = int.tryParse(authProvider.userId ?? '0') ?? 0;
 
     for (var msg in _messages) {
       final sender = msg['sender'] as Map<String, dynamic>? ?? {};
       final senderId = sender['id'] as int? ?? 0;
-      
-      // If we didn't send it, check if we've read it
+
       if (senderId != currentUserId) {
         final readBy = msg['read_by'] as List? ?? [];
-        final hasRead = readBy.any((r) => r['user']?['id']?.toString() == currentUserId.toString());
-        
+        final hasRead = readBy.any((r) =>
+            (r['user']?['id']?.toString() ?? r['id']?.toString()) == currentUserId.toString());
+
         if (!hasRead) {
-          _messagingService.markMessageAsReadHttp(widget.conversationId, msg['id'].toString());
+          _messagingService.markAsRead(msg['id'].toString());
         }
       }
     }
@@ -135,7 +205,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _connectWebSocket() {
     _messagingService.connectWebSocket(widget.conversationId);
-    
+
     _messagingService.onPresenceUpdated = (onlineUsers) {
       if (_disposed) return;
       setState(() {
@@ -148,8 +218,6 @@ class _ChatScreenState extends State<ChatScreen> {
     _messagingService.onMessageSent = (message) {
       if (_disposed) return;
       setState(() {
-        // Fix: Deduplicate — server echoes the saved message back as 'message_sent'.
-        // Without this check, the message would appear twice when sent via WebSocket.
         final exists = _messages.any((m) => m['id']?.toString() == message['id']?.toString());
         if (!exists) _messages.add(message);
       });
@@ -157,24 +225,33 @@ class _ChatScreenState extends State<ChatScreen> {
     };
 
     _messagingService.onMessageReceived = (message) {
-      if (_disposed) return; // Prevent setState on disposed widget
+      if (_disposed) return;
       setState(() {
-        // Avoid duplicates: server may echo back a message we already added optimistically
         final exists = _messages.any((m) => m['id']?.toString() == message['id']?.toString());
         if (!exists) _messages.add(message);
       });
+      if (message['id'] != null) {
+        _messagingService.markAsRead(message['id'].toString());
+      }
       _scrollToBottomIfNeeded();
     };
 
     _messagingService.onTypingIndicator = (data) {
-      if (_disposed) return; // Prevent setState on disposed widget
-      final user = data['user'] as Map<String, dynamic>;
-      final isTyping = data['is_typing'] as bool;
-      final userId = user['id'] as int;
+      if (_disposed) return;
+      final user = data['user'] as Map<String, dynamic>? ?? {};
+      final isTyping = data['is_typing'] as bool? ?? false;
+      final userId = user['id'] as int?;
+      if (userId == null) return;
 
+      _typingTimers[userId]?.cancel();
       setState(() {
         if (isTyping) {
-          _typingUsers[userId] = user['first_name'] ?? user['email'];
+          _typingUsers[userId] = (user['first_name'] ?? user['email'] ?? 'Someone').toString();
+          _typingTimers[userId] = Timer(const Duration(seconds: 5), () {
+            if (!_disposed && mounted) {
+              setState(() => _typingUsers.remove(userId));
+            }
+          });
         } else {
           _typingUsers.remove(userId);
         }
@@ -182,17 +259,48 @@ class _ChatScreenState extends State<ChatScreen> {
     };
 
     _messagingService.onMessageRead = (data) {
-      if (_disposed) return; // Prevent setState on disposed widget
-      final messageId = data['message_id'] as String;
-      final readBy = data['read_by'] as Map<String, dynamic>;
+      if (_disposed) return;
+      final messageId = data['message_id']?.toString();
+      final rawReadBy = data['read_by'];
+      if (messageId == null || rawReadBy is! Map<String, dynamic>) return;
+
+      final normalizedRead = rawReadBy.containsKey('user')
+          ? rawReadBy
+          : {'user': rawReadBy, 'read_at': data['read_at']};
+      final readerId = normalizedRead['user']?['id']?.toString();
 
       setState(() {
-        final messageIndex = _messages.indexWhere((m) => m['id'] == messageId);
+        final messageIndex = _messages.indexWhere((m) => m['id']?.toString() == messageId);
         if (messageIndex != -1) {
-          final readByList = _messages[messageIndex]['read_by'] as List? ?? [];
-          readByList.add(readBy);
-          _messages[messageIndex]['read_by'] = readByList;
+          final readByList = List<dynamic>.from(_messages[messageIndex]['read_by'] as List? ?? []);
+          final alreadyAdded = readerId != null &&
+              readByList.any((r) => (r['user']?['id']?.toString() ?? r['id']?.toString()) == readerId);
+          if (!alreadyAdded) {
+            readByList.add(normalizedRead);
+            _messages[messageIndex]['read_by'] = readByList;
+          }
         }
+      });
+    };
+
+    _messagingService.onMessageUpdated = (updatedMsg) {
+      if (_disposed) return;
+      final updatedId = updatedMsg['id']?.toString();
+      if (updatedId == null) return;
+      setState(() {
+        final idx = _messages.indexWhere((m) => m['id']?.toString() == updatedId);
+        if (idx != -1) {
+          _messages[idx] = updatedMsg;
+        }
+      });
+    };
+
+    _messagingService.onPinnedMessagesUpdated = (data) {
+      if (_disposed) return;
+      final pinned = (data['pinned_messages'] as List? ?? []).cast<Map<String, dynamic>>();
+      setState(() {
+        _pinnedMessages = pinned;
+        _currentPinIndex = 0;
       });
     };
 
@@ -283,6 +391,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final XFile? image = await _imagePicker.pickImage(source: ImageSource.gallery);
     if (image != null) {
       final bytes = await image.readAsBytes();
+      if (mounted) setState(() => _uploadingAttachment = true);
       try {
         final message = await _messagingService.sendAttachment(
           conversationId: widget.conversationId,
@@ -297,28 +406,34 @@ class _ChatScreenState extends State<ChatScreen> {
           );
         } else if (message != null && mounted) {
           setState(() {
-            _messages.add(message);
+            final exists = _messages.any((m) => m['id']?.toString() == message['id']?.toString());
+            if (!exists) _messages.add(message);
           });
           _scrollToBottom();
         }
       } on ArgumentError catch (e) {
-        // Fix 5: File size limit exceeded
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(e.message.toString())),
           );
         }
+      } finally {
+        if (mounted) setState(() => _uploadingAttachment = false);
       }
     }
   }
 
   Future<void> _pickFile() async {
-    final result = await FilePicker.platform.pickFiles();
+    final result = await FilePicker.platform.pickFiles(withData: true);
     if (result != null && result.files.isNotEmpty) {
       final file = result.files.first;
-      final bytes = file.bytes;
+      var bytes = file.bytes;
+      if (bytes == null && file.path != null) {
+        bytes = await File(file.path!).readAsBytes();
+      }
 
       if (bytes != null) {
+        if (mounted) setState(() => _uploadingAttachment = true);
         try {
           final message = await _messagingService.sendAttachment(
             conversationId: widget.conversationId,
@@ -333,17 +448,19 @@ class _ChatScreenState extends State<ChatScreen> {
             );
           } else if (message != null && mounted) {
             setState(() {
-              _messages.add(message);
+              final exists = _messages.any((m) => m['id']?.toString() == message['id']?.toString());
+              if (!exists) _messages.add(message);
             });
             _scrollToBottom();
           }
         } on ArgumentError catch (e) {
-          // Fix 5: File size limit exceeded
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(content: Text(e.message.toString())),
             );
           }
+        } finally {
+          if (mounted) setState(() => _uploadingAttachment = false);
         }
       } else {
         if (mounted) {
@@ -353,6 +470,76 @@ class _ChatScreenState extends State<ChatScreen> {
         }
       }
     }
+  }
+
+  Future<void> _downloadAttachment(Map<String, dynamic> attachment) async {
+    final id = attachment['id']?.toString();
+    final fileName = attachment['file_name']?.toString() ?? 'file';
+    if (id == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Downloading $fileName...'), duration: const Duration(seconds: 1)),
+    );
+    final result = await _messagingService.downloadAttachmentToTemp(id, fileName);
+    if (!mounted) return;
+    if (result == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Failed to download file')),
+      );
+      return;
+    }
+    final uri = result.startsWith('http') ? Uri.parse(result) : Uri.file(result);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } else if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Saved to: $result')),
+      );
+    }
+  }
+
+  void _showEditDialog(Map<String, dynamic> message) {
+    final ctrl = TextEditingController(text: message['content']?.toString() ?? '');
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Edit Message'),
+        content: TextField(
+          controller: ctrl,
+          maxLines: 3,
+          autofocus: true,
+          decoration: const InputDecoration(border: OutlineInputBorder()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final text = ctrl.text.trim();
+              if (text.isEmpty) return;
+              Navigator.pop(dialogCtx);
+              final updated = await _messagingService.editMessage(
+                widget.conversationId,
+                message['id'].toString(),
+                text,
+              );
+              if (updated != null && mounted) {
+                setState(() {
+                  final idx = _messages.indexWhere((m) => m['id']?.toString() == updated['id']?.toString());
+                  if (idx != -1) _messages[idx] = updated;
+                });
+              } else if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Failed to edit message')),
+                );
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _pinMessage(String messageId) async {
@@ -491,7 +678,22 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    Text(name, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Flexible(
+                          child: Text(name, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                        ),
+                        if (admin != null && admin['id'] == currentUserId)
+                          IconButton(
+                            icon: const Icon(Icons.edit, size: 20),
+                            onPressed: () {
+                              Navigator.pop(context);
+                              _showEditGroupDialog(name, desc ?? '');
+                            },
+                          ),
+                      ],
+                    ),
                     
                     if (desc != null && desc.isNotEmpty) ...[
                       const SizedBox(height: 24),
@@ -514,9 +716,20 @@ class _ChatScreenState extends State<ChatScreen> {
                     ],
                     
                     const SizedBox(height: 24),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text('Participants (${_participants.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('Participants (${_participants.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                        if (admin != null && admin['id'] == currentUserId)
+                          TextButton.icon(
+                            onPressed: () {
+                              Navigator.pop(context);
+                              _showAddMemberSheet();
+                            },
+                            icon: const Icon(Icons.person_add, size: 18),
+                            label: const Text('Add'),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 12),
                     ..._participants.map((p) {
@@ -525,6 +738,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       final isYou = (p['id'] as int?) == currentUserId;
                       final isAdmin = admin != null && admin['id'] == p['id'];
                       final isCreator = creator != null && creator['id'] == p['id'];
+                      final viewerIsAdmin = admin != null && admin['id'] == currentUserId;
                       
                       return ListTile(
                         contentPadding: EdgeInsets.zero,
@@ -555,6 +769,24 @@ class _ChatScreenState extends State<ChatScreen> {
                           ],
                         ),
                         subtitle: Text(p['role'] ?? ''),
+                        trailing: (viewerIsAdmin && !isYou)
+                            ? PopupMenuButton<String>(
+                                onSelected: (act) async {
+                                  Navigator.pop(context);
+                                  if (act == 'admin') {
+                                    final updated = await _messagingService.transferGroupAdmin(widget.conversationId, p['id'] as int);
+                                    if (updated != null && mounted) _loadMessages();
+                                  } else if (act == 'remove') {
+                                    final updated = await _messagingService.removeGroupParticipant(widget.conversationId, p['id'] as int);
+                                    if (updated != null && mounted) _loadMessages();
+                                  }
+                                },
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(value: 'admin', child: Text('Make Admin')),
+                                  PopupMenuItem(value: 'remove', child: Text('Remove', style: TextStyle(color: Colors.red))),
+                                ],
+                              )
+                            : null,
                       );
                     }).toList(),
                   ],
@@ -565,6 +797,85 @@ class _ChatScreenState extends State<ChatScreen> {
         );
       },
     );
+  }
+
+  void _showEditGroupDialog(String currentName, String currentDesc) {
+    final nameCtrl = TextEditingController(text: currentName);
+    final descCtrl = TextEditingController(text: currentDesc);
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Edit Group Info'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              decoration: const InputDecoration(labelText: 'Group Name'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: descCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(labelText: 'Description'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogCtx), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () async {
+              if (nameCtrl.text.trim().isEmpty) return;
+              Navigator.pop(dialogCtx);
+              final updated = await _messagingService.updateGroupInfo(
+                widget.conversationId,
+                name: nameCtrl.text.trim(),
+                description: descCtrl.text.trim(),
+              );
+              if (updated != null && mounted) {
+                _loadMessages();
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showAddMemberSheet() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => UserSearchScreen(
+          onUserSelected: (selectedUser) async {
+            Navigator.pop(context);
+            final updated = await _messagingService.addGroupParticipant(
+              widget.conversationId,
+              selectedUser['id'] as int,
+            );
+            if (updated != null && mounted) {
+              _loadMessages();
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  String _formatDateHeader(String? iso) {
+    if (iso == null) return '';
+    try {
+      final dt = DateTime.parse(iso).toLocal();
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final msgDay = DateTime(dt.year, dt.month, dt.day);
+      if (msgDay == today) return 'Today';
+      if (msgDay == today.subtract(const Duration(days: 1))) return 'Yesterday';
+      return DateFormat('MMM d, yyyy').format(dt);
+    } catch (_) {
+      return '';
+    }
   }
 
   Widget _buildDetailRow(String label, String value) {
@@ -725,6 +1036,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               ),
             ),
+          if (_loadingOlder || _uploadingAttachment)
+            const LinearProgressIndicator(minHeight: 2),
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
@@ -734,49 +1047,75 @@ class _ChatScreenState extends State<ChatScreen> {
                     itemCount: _messages.length + (_typingUsers.isNotEmpty ? 1 : 0),
                     itemBuilder: (context, index) {
                       if (index == _messages.length) {
-                        // Show typing indicator
                         final typingUserName = _typingUsers.values.first;
                         return TypingIndicator(userName: typingUserName);
                       }
 
                       final message = _messages[index];
-                      final isSent = (message['sender'] as Map)['id'] == currentUserId;
+                      final isSent = (message['sender'] as Map?)?['id'] == currentUserId;
+                      final currentHeader = _formatDateHeader(message['created_at']?.toString());
+                      final prevHeader = index > 0
+                          ? _formatDateHeader(_messages[index - 1]['created_at']?.toString())
+                          : '';
+                      final showDateHeader = currentHeader.isNotEmpty && currentHeader != prevHeader;
 
-                      return MessageBubble(
-                        message: message,
-                        isSent: isSent,
-                        currentUserId: currentUserId,
-                        onUnsend: () async {
-                          final success = await _messagingService.deleteMessage(message['id'].toString());
-                          if (!success && mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Failed to unsend message')),
-                            );
-                          }
-                        },
-                        onReply: () {
-                          setState(() {
-                            _replyingTo = message;
-                          });
-                        },
-                        onForward: () {
-                          _showForwardDialog(message['id'].toString(), message['content'] ?? '');
-                        },
-                        onPin: () {
-                          _pinMessage(message['id'].toString());
-                        },
-                        onReact: () {
-                          _showReactionPicker(message['id'].toString());
-                        },
-                        onRemoveReaction: (emoji) async {
-                          final success = await _messagingService.removeReaction(
-                              widget.conversationId, message['id'].toString(), emoji);
-                          if (!success && mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Failed to remove reaction')),
-                            );
-                          }
-                        },
+                      return Column(
+                        children: [
+                          if (showDateHeader)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: Colors.grey[200],
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  currentHeader,
+                                  style: TextStyle(fontSize: 11, color: Colors.grey[700], fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            ),
+                          MessageBubble(
+                            message: message,
+                            isSent: isSent,
+                            currentUserId: currentUserId,
+                            showSenderName: _isGroup,
+                            onDownloadAttachment: _downloadAttachment,
+                            onEdit: () => _showEditDialog(message),
+                            onUnsend: () async {
+                              final success = await _messagingService.deleteMessage(message['id'].toString());
+                              if (!success && mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Failed to unsend message')),
+                                );
+                              }
+                            },
+                            onReply: () {
+                              setState(() {
+                                _replyingTo = message;
+                              });
+                            },
+                            onForward: () {
+                              _showForwardDialog(message['id'].toString(), message['content'] ?? '');
+                            },
+                            onPin: () {
+                              _pinMessage(message['id'].toString());
+                            },
+                            onReact: () {
+                              _showReactionPicker(message['id'].toString());
+                            },
+                            onRemoveReaction: (emoji) async {
+                              final success = await _messagingService.removeReaction(
+                                  widget.conversationId, message['id'].toString(), emoji);
+                              if (!success && mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Failed to remove reaction')),
+                                );
+                              }
+                            },
+                          ),
+                        ],
                       );
                     },
                   ),
@@ -984,7 +1323,7 @@ class _ForwardConversationSheetState extends State<_ForwardConversationSheet> {
       (p) => p['id'] != widget.currentUserId,
       orElse: () => <String, dynamic>{'first_name': 'Unknown', 'last_name': '', 'email': ''},
     );
-    final full = ' '.trim();
+    final full = '${other['first_name'] ?? ''} ${other['last_name'] ?? ''}'.trim();
     return full.isNotEmpty ? full : (other['email'] ?? 'Unknown');
   }
 
@@ -1000,7 +1339,7 @@ class _ForwardConversationSheetState extends State<_ForwardConversationSheet> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(success
-            ? 'Message forwarded to '
+            ? 'Message forwarded to ${_convName(conv)}'
             : 'Failed to forward message'),
       ),
     );
@@ -1067,7 +1406,7 @@ class _ForwardConversationSheetState extends State<_ForwardConversationSheet> {
                               ),
                               title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
                               subtitle: Text(
-                                isGroup ? ' members' : 'Direct message',
+                                isGroup ? '${(conv['participants'] as List?)?.length ?? 0} members' : 'Direct message',
                                 style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                               ),
                               trailing: _forwarding

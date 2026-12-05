@@ -30,6 +30,7 @@ import {
   approveControlPlanAction
 } from '../api/parts';
 import { getUsers } from '../api/users';
+import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { can } from '../utils/access';
 import Header from '../components/layout/Header';
@@ -48,6 +49,27 @@ export default function ControlPlansPage() {
   };
   const openUploadModal = () => {
     if (requireManageAccess('upload a control plan')) setIsUploadModalOpen(true);
+  };
+
+  const handleDownloadFile = async (fileUrl, fallbackName = 'control_plan') => {
+    if (!fileUrl) return;
+    try {
+      const response = await api.get(fileUrl, { responseType: 'blob' });
+      const disposition = response.headers?.['content-disposition'] || '';
+      const match = disposition.match(/filename="?([^"]+)"?/i);
+      const fileName = match?.[1] || fallbackName;
+      const blobUrl = window.URL.createObjectURL(new Blob([response.data]));
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.setAttribute('download', fileName);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(blobUrl);
+    } catch (err) {
+      console.error('Download failed:', err);
+      alert(err.response?.data?.error || 'Failed to download file.');
+    }
   };
 
   const [controlPlans, setControlPlans] = useState([]);
@@ -849,11 +871,9 @@ export default function ControlPlansPage() {
 
                             {/* Download Button */}
                             {latestFileUrl && (
-                              <a
-                                href={latestFileUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                download
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadFile(latestFileUrl, cp.latest_version?.file_name || `${cp.control_plan_number || 'control_plan'}`)}
                                 style={{
                                   background: '#F1F5F9',
                                   color: '#0F172A',
@@ -862,7 +882,7 @@ export default function ControlPlansPage() {
                                   borderRadius: '6px',
                                   fontSize: '12px',
                                   fontWeight: '600',
-                                  textDecoration: 'none',
+                                  cursor: 'pointer',
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   gap: '4px'
@@ -870,7 +890,7 @@ export default function ControlPlansPage() {
                                 title="Download Active Plan Document"
                               >
                                 <Download size={13} /> File
-                              </a>
+                              </button>
                             )}
 
                             {/* Delete (Draft only or Admin) */}
@@ -1796,26 +1816,25 @@ export default function ControlPlansPage() {
                         )}
                       </div>
                       {ver.file_url && (
-                        <a
-                          href={ver.file_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          download
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadFile(ver.file_url, ver.file_name || 'control_plan')}
                           style={{
                             background: '#0F172A',
                             color: '#FFFFFF',
+                            border: 'none',
                             padding: '4px 10px',
                             borderRadius: '4px',
                             fontSize: '11.5px',
                             fontWeight: '600',
-                            textDecoration: 'none',
+                            cursor: 'pointer',
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: '4px'
                           }}
                         >
                           <Download size={12} /> Download
-                        </a>
+                        </button>
                       )}
                     </div>
 

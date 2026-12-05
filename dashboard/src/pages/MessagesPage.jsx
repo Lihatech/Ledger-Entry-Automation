@@ -1,5 +1,4 @@
 import { useState, useRef, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { useMessaging } from '../context/MessagingContext';
 import ConversationList from '../components/messaging/ConversationList';
 import ChatWindow from '../components/messaging/ChatWindow';
@@ -18,20 +17,8 @@ export default function MessagesPage() {
   const [showMeetCreation, setShowMeetCreation] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
   const dropdownRef = useRef(null);
-  const [searchParams] = useSearchParams();
   const { markAllMessageNotificationsRead } = useMessageNotifications();
-
-  const initialConversationId = searchParams.get('conversation')
-    ? parseInt(searchParams.get('conversation'), 10)
-    : null;
-
-  const { setPendingConversationId } = useMessaging();
-
-  useEffect(() => {
-    if (initialConversationId) {
-      setPendingConversationId(initialConversationId);
-    }
-  }, [initialConversationId, setPendingConversationId]);
+  const { activeConversation } = useMessaging();
 
   // Mark all message notifications read when user opens the messages page
   useEffect(() => {
@@ -74,7 +61,7 @@ export default function MessagesPage() {
         showLiveStatus={false}
       />
       <div className="messages-page" style={{ paddingTop: 'var(--header-height)', height: '100vh', boxSizing: 'border-box' }}>
-        <div className="messages-layout">
+        <div className={`messages-layout${activeConversation ? ' has-active-chat' : ''}`}>
           <div className="conversations-panel">
             <div style={{ padding: '12px 16px 4px' }}>
               <Breadcrumbs items={[{ label: 'Messages' }]} className="mb-0" />

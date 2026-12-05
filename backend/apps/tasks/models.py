@@ -10,13 +10,22 @@ class Task(models.Model):
         CANCELLED = 'cancelled', 'Cancelled'
 
 
+    class Priority(models.TextChoices):
+        LOW = 'low', 'Low'
+        MEDIUM = 'medium', 'Medium'
+        HIGH = 'high', 'High'
+        URGENT = 'urgent', 'Urgent'
+
     title = models.CharField(max_length=255)
     description = models.TextField()
     allocated_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name='allocated_tasks')
     allocated_to = models.ForeignKey(User, on_delete=models.PROTECT, related_name='assigned_tasks')
     deadline = models.DateTimeField()
+    priority = models.CharField(max_length=10, choices=Priority.choices, default=Priority.MEDIUM)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
     issue_description = models.TextField(blank=True, null=True)
+    completion_notes = models.TextField(blank=True, default='')
+    completed_at = models.DateTimeField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

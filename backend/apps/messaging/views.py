@@ -296,8 +296,24 @@ class ConversationViewSet(viewsets.ModelViewSet):
 
         # Return updated list of pinned messages
         from apps.messaging.serializers import MessageSerializer
+        import json
         pinned = conversation.pinned_messages.filter(is_deleted=False).order_by('created_at')
         serializer = MessageSerializer(pinned, many=True, context={'request': request})
+        pinned_data = json.loads(json.dumps(serializer.data, default=str))
+
+        channel_layer = get_channel_layer()
+        if channel_layer:
+            async_to_sync(channel_layer.group_send)(
+                f'messaging_{conversation.id}',
+                {
+                    'type': 'pinned_messages_updated',
+                    'data': {
+                        'conversation_id': str(conversation.id),
+                        'pinned_messages': pinned_data,
+                    },
+                }
+            )
+
         return Response({
             'action': action_taken,
             'pinned_messages': serializer.data
@@ -367,8 +383,12 @@ class MessageViewSet(viewsets.ModelViewSet):
         return Message.objects.none()
 
     def list(self, request, *args, **kwargs):
-        """List messages with pagination (cursor-based for infinite scroll)."""
+        """List messages with pagination (cursor-based for infinite scroll) and optional search."""
         queryset = self.get_queryset().order_by('-created_at')
+
+        q = (request.query_params.get('q') or '').strip()
+        if q:
+            queryset = queryset.filter(content__icontains=q)
 
         # Simple pagination: get 50 messages
         limit = int(request.query_params.get('limit', 50))
@@ -382,6 +402,24 @@ class MessageViewSet(viewsets.ModelViewSet):
             'count': queryset.count(),
             'next_offset': offset + limit if len(serializer.data) == limit else None
         })
+
+    def _broadcast_message_ws(self, conversation_id, event_type, message_obj, sender_id=None):
+        import json
+        channel_layer = get_channel_layer()
+        if not channel_layer:
+            return
+        msg_data = json.loads(json.dumps(
+            MessageSerializer(message_obj, context={'request': self.request}).data,
+            default=str,
+        ))
+        payload = {'type': event_type}
+        if event_type == 'new_message':
+            payload['message'] = msg_data
+            payload['sender_id'] = sender_id
+        else:
+            payload['data'] = msg_data
+        async_to_sync(channel_layer.group_send)(f'messaging_{conversation_id}', payload)
+        return msg_data
 
     def perform_create(self, serializer):
         """Create message with sender set to current user."""
@@ -401,13 +439,29 @@ class MessageViewSet(viewsets.ModelViewSet):
         conversation.updated_at = timezone.now()
         conversation.save(update_fields=['updated_at'])
 
+        msg_data = self._broadcast_message_ws(conversation.id, 'new_message', message, sender_id=None)
+        channel_layer = get_channel_layer()
+        if channel_layer and msg_data:
+            for participant_id in conversation.participants.values_list('id', flat=True):
+                async_to_sync(channel_layer.group_send)(
+                    f'user_notifications_{participant_id}',
+                    {
+                        'type': 'new_message_notification',
+                        'data': {
+                            'conversation_id': str(conversation.id),
+                            'message': msg_data,
+                        },
+                    }
+                )
+
     def perform_update(self, serializer):
         """Update message (only sender can edit)."""
         message = self.get_object()
         if message.sender != self.request.user:
             raise PermissionDenied('Only sender can edit message')
 
-        serializer.save(edited_at=timezone.now())
+        updated = serializer.save(edited_at=timezone.now())
+        self._broadcast_message_ws(updated.conversation_id, 'message_updated', updated)
 
     def destroy(self, request, *args, **kwargs):
         """Soft delete message (keep in database)."""
@@ -446,10 +500,33 @@ class MessageViewSet(viewsets.ModelViewSet):
         message = self.get_object()
 
         # Create or get read receipt
-        MessageRead.objects.get_or_create(
+        receipt, _ = MessageRead.objects.get_or_create(
             message=message,
             user=request.user
         )
+
+        if message.sender_id != request.user.id:
+            channel_layer = get_channel_layer()
+            if channel_layer:
+                async_to_sync(channel_layer.group_send)(
+                    f'messaging_{message.conversation_id}',
+                    {
+                        'type': 'message_read',
+                        'data': {
+                            'message_id': str(message.id),
+                            'read_by': {
+                                'user': {
+                                    'id': request.user.id,
+                                    'email': request.user.email,
+                                    'first_name': request.user.first_name,
+                                    'last_name': request.user.last_name,
+                                },
+                                'read_at': receipt.read_at.isoformat(),
+                            },
+                            'read_at': receipt.read_at.isoformat(),
+                        },
+                    }
+                )
 
         return Response({'message': 'Message marked as read'}, status=status.HTTP_200_OK)
 
@@ -764,6 +841,18 @@ class FileUploadView(generics.CreateAPIView):
 
             attachment.save()
 
+            import json
+            channel_layer = get_channel_layer()
+            if channel_layer:
+                msg_data = json.loads(json.dumps(
+                    MessageSerializer(message, context={'request': request}).data,
+                    default=str,
+                ))
+                async_to_sync(channel_layer.group_send)(
+                    f'messaging_{message.conversation_id}',
+                    {'type': 'message_updated', 'data': msg_data}
+                )
+
             serializer = self.get_serializer(attachment)
             return Response(serializer.data, status=status.HTTP_201_CREATED)
 
@@ -833,6 +922,17 @@ class DirectUploadFinalizeView(APIView):
             attachment_type=MessageAttachment.AttachmentType.IMAGE,
             cloudinary_public_id=object_key,
         )
+        import json
+        channel_layer = get_channel_layer()
+        if channel_layer:
+            msg_data = json.loads(json.dumps(
+                MessageSerializer(message, context={'request': request}).data,
+                default=str,
+            ))
+            async_to_sync(channel_layer.group_send)(
+                f'messaging_{message.conversation_id}',
+                {'type': 'message_updated', 'data': msg_data}
+            )
         return Response(MessageAttachmentSerializer(attachment).data, status=status.HTTP_201_CREATED)
 
 
@@ -930,8 +1030,13 @@ class DownloadAttachmentView(APIView):
         try:
             attachment = MessageAttachment.objects.select_related('message__conversation').get(id=attachment_id)
 
-            # Verify user is a participant in the conversation
-            if not attachment.message.conversation.participants.filter(id=request.user.id).exists():
+            # Verify user is an active or past participant in the conversation
+            conv = attachment.message.conversation
+            is_member = (
+                conv.participants.filter(id=request.user.id).exists()
+                or conv.past_participants.filter(id=request.user.id).exists()
+            )
+            if not is_member:
                 return Response(
                     {'error': 'Access denied'},
                     status=status.HTTP_403_FORBIDDEN

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../services/messaging_service.dart';
@@ -28,6 +29,10 @@ class _GroupCreationScreenState extends State<GroupCreationScreen> {
   // Step 0 = Select Members, Step 1 = Group Details  (matches dashboard's step 1/2)
   int _step = 0;
 
+  Timer? _searchDebounce;
+
+  void _onGroupNameChanged() => setState(() {});
+
   @override
   void initState() {
     super.initState();
@@ -35,13 +40,14 @@ class _GroupCreationScreenState extends State<GroupCreationScreen> {
     _loadAllUsers();
     _searchController.addListener(_filterUsers);
     // Rebuild when group name changes so the Create Group button enables/disables reactively
-    _groupNameController.addListener(() => setState(() {}));
+    _groupNameController.addListener(_onGroupNameChanged);
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.removeListener(_filterUsers);
-    _groupNameController.removeListener(() => setState(() {}));
+    _groupNameController.removeListener(_onGroupNameChanged);
     _searchController.dispose();
     _groupNameController.dispose();
     _groupDescController.dispose();
@@ -65,7 +71,9 @@ class _GroupCreationScreenState extends State<GroupCreationScreen> {
 
   /// Local filter — no extra API calls per keystroke.
   void _filterUsers() {
-    final q = _searchController.text.trim().toLowerCase();
+    final raw = _searchController.text.trim();
+    final q = raw.toLowerCase();
+    _searchDebounce?.cancel();
     setState(() {
       _filteredUsers = q.isEmpty
           ? _allUsers
@@ -75,6 +83,14 @@ class _GroupCreationScreenState extends State<GroupCreationScreen> {
               return name.contains(q) || email.contains(q);
             }).toList();
     });
+    if (raw.isNotEmpty) {
+      _searchDebounce = Timer(const Duration(milliseconds: 300), () async {
+        final remote = await _messagingService.searchUsers(raw);
+        if (mounted && _searchController.text.trim() == raw) {
+          setState(() => _filteredUsers = remote);
+        }
+      });
+    }
   }
 
   void _toggleUser(Map<String, dynamic> user) {
