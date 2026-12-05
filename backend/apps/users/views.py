@@ -850,10 +850,14 @@ def _validate_employee_rows(raw_rows):
     existing_emails = {
         em.lower() for em in User.objects.exclude(email__isnull=True).exclude(email='').values_list('email', flat=True)
     }
+    existing_phones = {
+        p.strip() for p in User.objects.exclude(phone__isnull=True).exclude(phone='').values_list('phone', flat=True)
+    }
 
     seen_usernames = set()
     seen_emp_ids = set()
     seen_emails = set()
+    seen_phones = set()
 
     # Reserve any explicitly provided employee_ids in the batch before auto-generating
     all_taken_emp_ids = set(existing_emp_ids)
@@ -935,6 +939,14 @@ def _validate_employee_rows(raw_rows):
             elif em_low in seen_emails:
                 errors.append(f'Duplicate email "{email}" in file.')
             seen_emails.add(em_low)
+
+        if phone:
+            p_norm = phone.strip()
+            if p_norm in existing_phones:
+                errors.append(f'Phone "{phone}" already exists.')
+            elif p_norm in seen_phones:
+                errors.append(f'Duplicate phone "{phone}" in file.')
+            seen_phones.add(p_norm)
 
         validated.append({
             'row_number': raw.get('row_number', idx),
