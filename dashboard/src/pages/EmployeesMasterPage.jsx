@@ -23,8 +23,6 @@ import {
   parseEmployeeExcel,
 } from '../api/users';
 
-const SHIFTS = ['I', 'II', 'III', 'ALL'];
-
 export default function EmployeesMasterPage() {
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
@@ -183,7 +181,6 @@ export default function EmployeesMasterPage() {
         email: r.email,
         phone: r.phone,
         role: r.role,
-        assigned_shift: r.assigned_shift,
         plant: r.plant_name || r.plant || '',
         password: r.password,
       }));
@@ -504,7 +501,6 @@ export default function EmployeesMasterPage() {
                     <th style={{ padding: '10px 8px' }}>Email</th>
                     <th style={{ padding: '10px 8px' }}>Phone</th>
                     <th style={{ padding: '10px 8px' }}>Role</th>
-                    <th style={{ padding: '10px 8px' }}>Shift</th>
                     <th style={{ padding: '10px 8px' }}>Plant</th>
                   </tr>
                 </thead>
@@ -591,19 +587,6 @@ export default function EmployeesMasterPage() {
                       </td>
                       <td style={{ padding: '6px' }}>
                         <select
-                          value={row.assigned_shift || 'ALL'}
-                          onChange={(e) => handleRowChange(row._key, 'assigned_shift', e.target.value)}
-                          style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px' }}
-                        >
-                          {SHIFTS.map((s) => (
-                            <option key={s} value={s}>
-                              {s}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td style={{ padding: '6px' }}>
-                        <select
                           value={row.plant || ''}
                           onChange={(e) => handleRowChange(row._key, 'plant', e.target.value)}
                           style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px' }}
@@ -676,7 +659,6 @@ export default function EmployeesMasterPage() {
                     <th style={{ padding: '10px 12px' }}>Name</th>
                     <th style={{ padding: '10px 12px' }}>Username / Email</th>
                     <th style={{ padding: '10px 12px' }}>Role</th>
-                    <th style={{ padding: '10px 12px' }}>Shift</th>
                     <th style={{ padding: '10px 12px' }}>Plant</th>
                     <th style={{ padding: '10px 12px' }}>Status</th>
                   </tr>
@@ -697,7 +679,6 @@ export default function EmployeesMasterPage() {
                       <td style={{ padding: '10px 12px', textTransform: 'capitalize', color: '#334155' }}>
                         {String(u.role || '').replace(/_/g, ' ')}
                       </td>
-                      <td style={{ padding: '10px 12px', color: '#334155' }}>{u.assigned_shift || 'ALL'}</td>
                       <td style={{ padding: '10px 12px', color: '#334155' }}>{u.plant_name || '—'}</td>
                       <td style={{ padding: '10px 12px' }}>
                         <span
@@ -718,7 +699,7 @@ export default function EmployeesMasterPage() {
                   ))}
                   {filteredEmployees.length === 0 && (
                     <tr>
-                      <td colSpan={7} style={{ padding: '24px', textAlign: 'center', color: '#94A3B8' }}>
+                      <td colSpan={6} style={{ padding: '24px', textAlign: 'center', color: '#94A3B8' }}>
                         No employees found.
                       </td>
                     </tr>

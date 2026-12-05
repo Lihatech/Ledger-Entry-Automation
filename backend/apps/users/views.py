@@ -767,10 +767,12 @@ _EMPLOYEE_HEADER_ALIASES = {
     'last_name': 'last_name',
     'surname': 'last_name',
     'username': 'username',
+    'username_auto_if_blank': 'username',
     'user_name': 'username',
     'login': 'username',
     'employeeid': 'employee_id',
     'employee_id': 'employee_id',
+    'employee_id_auto_if_blank': 'employee_id',
     'empid': 'employee_id',
     'emp_id': 'employee_id',
     'empcode': 'employee_id',
@@ -787,9 +789,6 @@ _EMPLOYEE_HEADER_ALIASES = {
     'contact': 'phone',
     'role': 'role',
     'designation': 'role',
-    'shift': 'assigned_shift',
-    'assignedshift': 'assigned_shift',
-    'assigned_shift': 'assigned_shift',
     'plant': 'plant',
     'plantname': 'plant',
     'plant_name': 'plant',
@@ -797,24 +796,6 @@ _EMPLOYEE_HEADER_ALIASES = {
     'plant_code': 'plant',
     'password': 'password',
     'initialpassword': 'password',
-}
-
-_SHIFT_ALIASES = {
-    'I': 'I',
-    '1': 'I',
-    'SHIFT I': 'I',
-    'SHIFT 1': 'I',
-    'II': 'II',
-    '2': 'II',
-    'SHIFT II': 'II',
-    'SHIFT 2': 'II',
-    'III': 'III',
-    '3': 'III',
-    'SHIFT III': 'III',
-    'SHIFT 3': 'III',
-    'ALL': 'ALL',
-    'ALL SHIFTS': 'ALL',
-    'GENERAL': 'ALL',
 }
 
 
@@ -831,6 +812,16 @@ def _clean_emp_cell(val):
     if isinstance(val, float) and val.is_integer():
         return str(int(val))
     return str(val).strip()
+
+
+def _next_emp_id_number(existing_emp_ids):
+    import re
+    max_num = 0
+    for eid in existing_emp_ids:
+        m = re.search(r'(\d+)$', str(eid or '').strip())
+        if m:
+            max_num = max(max_num, int(m.group(1)))
+    return max_num + 1
 
 
 def _validate_employee_rows(raw_rows):
@@ -852,9 +843,10 @@ def _validate_employee_rows(raw_rows):
         plants_by_key[p.name.lower()] = p
 
     existing_usernames = {u.lower() for u in User.objects.values_list('username', flat=True)}
-    existing_emp_ids = {
-        e.lower() for e in User.objects.exclude(employee_id__isnull=True).exclude(employee_id='').values_list('employee_id', flat=True)
-    }
+    existing_emp_ids_raw = list(
+        User.objects.exclude(employee_id__isnull=True).exclude(employee_id='').values_list('employee_id', flat=True)
+    )
+    existing_emp_ids = {e.lower() for e in existing_emp_ids_raw}
     existing_emails = {
         em.lower() for em in User.objects.exclude(email__isnull=True).exclude(email='').values_list('email', flat=True)
     }
@@ -862,6 +854,14 @@ def _validate_employee_rows(raw_rows):
     seen_usernames = set()
     seen_emp_ids = set()
     seen_emails = set()
+
+    # Reserve any explicitly provided employee_ids in the batch before auto-generating
+    all_taken_emp_ids = set(existing_emp_ids)
+    for raw in raw_rows:
+        explicit_eid = _clean_emp_cell(raw.get('employee_id'))
+        if explicit_eid:
+            all_taken_emp_ids.add(explicit_eid.lower())
+    next_num = _next_emp_id_number(list(existing_emp_ids_raw) + [_clean_emp_cell(r.get('employee_id')) for r in raw_rows])
 
     validated = []
     for idx, raw in enumerate(raw_rows, start=1):
@@ -873,14 +873,18 @@ def _validate_employee_rows(raw_rows):
         email = _clean_emp_cell(raw.get('email'))
         phone = _clean_emp_cell(raw.get('phone'))
         role_raw = _clean_emp_cell(raw.get('role')) or 'operator'
-        shift_raw = _clean_emp_cell(raw.get('assigned_shift')) or 'ALL'
         plant_raw = _clean_emp_cell(raw.get('plant'))
         password = _clean_emp_cell(raw.get('password')) or 'Employee@123'
 
         if not first_name:
             errors.append('First Name is required.')
+
         if not employee_id:
-            errors.append('Employee ID is required.')
+            while f"emp-{next_num:03d}" in all_taken_emp_ids:
+                next_num += 1
+            employee_id = f"EMP-{next_num:03d}"
+            all_taken_emp_ids.add(employee_id.lower())
+            next_num += 1
 
         if not username and (first_name or employee_id):
             base = re.sub(r'[^a-z0-9]+', '.', f"{first_name}.{employee_id}".lower()).strip('.')
@@ -901,10 +905,6 @@ def _validate_employee_rows(raw_rows):
         role_slug = role_obj.slug if role_obj else (role_raw.lower() if role_raw.lower() in valid_role_slugs else '')
         if not role_slug:
             errors.append(f'Unknown role "{role_raw}".')
-
-        assigned_shift = _SHIFT_ALIASES.get(shift_raw.upper())
-        if not assigned_shift:
-            errors.append(f'Invalid shift "{shift_raw}" (use I, II, III, or ALL).')
 
         plant_obj = None
         if plant_raw:
@@ -945,7 +945,6 @@ def _validate_employee_rows(raw_rows):
             'email': email,
             'phone': phone,
             'role': role_slug or role_raw,
-            'assigned_shift': assigned_shift or shift_raw,
             'plant': plant_obj.id if plant_obj else None,
             'plant_name': plant_obj.name if plant_obj else plant_raw,
             'password': password,
@@ -957,7 +956,7 @@ def _validate_employee_rows(raw_rows):
 
 
 class EmployeeImportTemplateView(APIView):
-    """GET /api/users/import/template/ → Downloadable Excel template for bulk employee onboarding."""
+    """GET /api/users/import/template/ → Downloadable Excel template with Role & Plant dropdowns."""
     permission_classes = [HasAccess('users.manage')]
 
     def get(self, request):
@@ -965,6 +964,7 @@ class EmployeeImportTemplateView(APIView):
         import openpyxl
         from openpyxl.styles import Alignment, Font, PatternFill
         from openpyxl.utils import get_column_letter
+        from openpyxl.worksheet.datavalidation import DataValidation
         from django.http import HttpResponse
         from apps.machines.models import Plant
 
@@ -975,12 +975,11 @@ class EmployeeImportTemplateView(APIView):
         headers = [
             'First Name *',
             'Last Name',
-            'Username *',
-            'Employee ID *',
+            'Employee ID (Auto if blank)',
+            'Username (Auto if blank)',
             'Email',
             'Phone',
             'Role',
-            'Shift',
             'Plant',
             'Password',
         ]
@@ -994,24 +993,59 @@ class EmployeeImportTemplateView(APIView):
             cell.font = header_font
             cell.alignment = Alignment(horizontal='center', vertical='center')
 
-        first_plant = Plant.objects.filter(is_active=True).order_by('id').first()
+        active_plants = list(Plant.objects.filter(is_active=True).order_by('name'))
+        role_names = list(AccessRole.objects.order_by('name').values_list('name', flat=True))
+        if not role_names:
+            role_names = [label for _, label in User.Role.choices]
+
         ws.append([
             'Rahul',
             'Sharma',
-            'rahul.sharma',
-            'EMP-101',
+            '',
+            '',
             'rahul.sharma@company.com',
             '9876543210',
-            'operator',
-            'I',
-            first_plant.name if first_plant else '',
+            role_names[0] if role_names else 'Operator',
+            active_plants[0].name if active_plants else '',
             'Employee@123',
         ])
         ws.freeze_panes = 'A2'
 
-        widths = [18, 18, 22, 16, 28, 16, 18, 10, 22, 16]
+        widths = [18, 18, 24, 24, 28, 16, 20, 24, 16]
         for idx, width in enumerate(widths, start=1):
             ws.column_dimensions[get_column_letter(idx)].width = width
+
+        # Hidden reference sheet powering Excel Data Validation dropdowns
+        lists_ws = wb.create_sheet(title='Lists')
+        lists_ws.sheet_state = 'hidden'
+        lists_ws.append(['Roles', 'Plants'])
+        max_len = max(len(role_names), len(active_plants), 1)
+        for i in range(max_len):
+            r_val = role_names[i] if i < len(role_names) else None
+            p_val = active_plants[i].name if i < len(active_plants) else None
+            lists_ws.append([r_val, p_val])
+
+        if role_names:
+            role_dv = DataValidation(
+                type='list',
+                formula1=f'=Lists!$A$2:$A${len(role_names) + 1}',
+                allow_blank=True,
+            )
+            role_dv.promptTitle = 'Select Role'
+            role_dv.prompt = 'Choose a valid employee role from the dropdown.'
+            ws.add_data_validation(role_dv)
+            role_dv.add('G2:G500')
+
+        if active_plants:
+            plant_dv = DataValidation(
+                type='list',
+                formula1=f'=Lists!$B$2:$B${len(active_plants) + 1}',
+                allow_blank=True,
+            )
+            plant_dv.promptTitle = 'Select Plant'
+            plant_dv.prompt = 'Choose a plant from the dropdown.'
+            ws.add_data_validation(plant_dv)
+            plant_dv.add('H2:H500')
 
         # Instructions sheet with valid reference values
         info_ws = wb.create_sheet(title='Instructions')
@@ -1021,18 +1055,17 @@ class EmployeeImportTemplateView(APIView):
             c.fill = header_fill
             c.font = header_font
 
-        roles_list = ', '.join(AccessRole.objects.order_by('name').values_list('slug', flat=True)) or 'operator'
-        plants_list = ', '.join(Plant.objects.filter(is_active=True).order_by('name').values_list('name', flat=True)) or 'None configured'
+        roles_list = ', '.join(role_names)
+        plants_list = ', '.join(p.name for p in active_plants) or 'None configured'
         instructions = [
             ('First Name *', 'Yes', 'Employee first name'),
             ('Last Name', 'No', 'Employee last name'),
-            ('Username *', 'Yes', 'Unique login username (auto-generated from First Name + Employee ID if left blank)'),
-            ('Employee ID *', 'Yes', 'Unique employee code (e.g. EMP-101)'),
+            ('Employee ID', 'No', 'Leave blank to auto-generate (e.g. EMP-001, EMP-002...)'),
+            ('Username', 'No', 'Leave blank to auto-generate from First Name + Employee ID'),
             ('Email', 'No', 'Unique work email address'),
             ('Phone', 'No', 'Contact number (max 15 digits)'),
-            ('Role', 'No', f'Defaults to operator. Valid slugs: {roles_list}'),
-            ('Shift', 'No', 'Defaults to ALL. Valid values: I, II, III, ALL'),
-            ('Plant', 'No', f'Plant name or code. Active plants: {plants_list}'),
+            ('Role', 'No', f'Use dropdown in Role column (defaults to Operator). Valid: {roles_list}'),
+            ('Plant', 'No', f'Use dropdown in Plant column. Active plants: {plants_list}'),
             ('Password', 'No', 'Initial password (defaults to Employee@123 if left blank)'),
         ]
         for row in instructions:
@@ -1143,7 +1176,6 @@ class EmployeeImportApproveView(APIView):
                     employee_id=row['employee_id'],
                     phone=row['phone'] or '',
                     role=row['role'],
-                    assigned_shift=row['assigned_shift'],
                     plant_id=row['plant'],
                 )
                 user.set_password(row['password'])
@@ -1159,7 +1191,6 @@ class EmployeeImportApproveView(APIView):
                         'username': user.username,
                         'employee_id': user.employee_id,
                         'role': user.role,
-                        'assigned_shift': user.assigned_shift,
                         'plant_id': user.plant_id,
                         'source': 'excel_import',
                     },
