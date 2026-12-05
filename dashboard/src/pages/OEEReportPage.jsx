@@ -202,12 +202,28 @@ export default function OEEReportPage() {
         downtime: sumOf(dayRows, 'downtime_losses'),
       }));
 
-    const downtimeBreakdown = DOWNTIME_LABELS.map(item => ({
+    const rawBreakdown = DOWNTIME_LABELS.map(item => ({
       code: item.code,
-      name: `${item.code} (${item.label})`,
+      name: `${item.label} (${item.code})`,
       minutes: rows.reduce((sum, r) => sum + (Number(r.downtimes?.[item.key]) || 0), 0),
-      color: item.color,
     })).sort((a, b) => b.minutes - a.minutes);
+
+    const totalBreakdownMins = rawBreakdown.reduce((sum, item) => sum + item.minutes, 0);
+    const rankColors = ['#dc2626', '#ea580c', '#f59e0b', '#2563eb', '#8b5cf6', '#64748b'];
+    const formatDurationHMS = (totalMins) => {
+      const totalSecs = Math.max(0, Math.round(totalMins * 60));
+      const hrs = Math.floor(totalSecs / 3600);
+      const mins = Math.floor((totalSecs % 3600) / 60);
+      const secs = totalSecs % 60;
+      return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    };
+
+    const downtimeBreakdown = rawBreakdown.map((item, idx) => ({
+      ...item,
+      color: rankColors[idx] || '#64748b',
+      duration: formatDurationHMS(item.minutes),
+      percent: totalBreakdownMins > 0 ? Number(((item.minutes / totalBreakdownMins) * 100).toFixed(1)) : 0,
+    }));
 
     const byShiftMap = new Map();
     rows.forEach(r => {
@@ -537,24 +553,63 @@ export default function OEEReportPage() {
 
                 {/* Row of 2 Charts: Downtime Losses + Shift Comparison */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '20px' }}>
-                  {/* Chart 2: Downtime Losses Breakdown */}
+                  {/* Chart 2: Top Losses (Downtime Breakdown) */}
                   <div style={{ background: 'white', borderRadius: '12px', padding: '20px', border: '1px solid #E5E7EB' }}>
-                    <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#111827' }}>Downtime Losses Breakdown</h3>
-                    <p style={{ margin: '2px 0 16px', fontSize: '12.5px', color: '#6B7280' }}>Total lost minutes by reason (highest to lowest)</p>
-                    <div style={{ width: '100%', height: 260 }}>
-                      <ResponsiveContainer>
-                        <BarChart data={analytics.downtimeBreakdown} layout="vertical" margin={{ top: 5, right: 20, left: 20, bottom: 5 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
-                          <XAxis type="number" unit="m" tick={{ fontSize: 12, fill: '#4B5563' }} />
-                          <YAxis type="category" dataKey="name" width={145} tick={{ fontSize: 12, fill: '#374151' }} />
-                          <Tooltip formatter={(val) => `${val} mins`} />
-                          <Bar dataKey="minutes" name="Downtime (mins)" radius={[0, 6, 6, 0]}>
-                            {analytics.downtimeBreakdown.map((entry, i) => (
-                              <Cell key={i} fill={entry.color} />
-                            ))}
-                          </Bar>
-                        </BarChart>
-                      </ResponsiveContainer>
+                    <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#111827', letterSpacing: '0.03em', textTransform: 'uppercase' }}>Top Losses</h3>
+                    <p style={{ margin: '2px 0 18px', fontSize: '12.5px', color: '#6B7280' }}>Downtime loss breakdown by reason</p>
+
+                    <div style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1.5fr 0.9fr 1.2fr 0.65fr',
+                      gap: '12px',
+                      paddingBottom: '10px',
+                      borderBottom: '1px solid #E5E7EB',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      color: '#64748B',
+                      letterSpacing: '0.05em',
+                      textTransform: 'uppercase',
+                    }}>
+                      <span>Loss Type</span>
+                      <span>Duration</span>
+                      <span>Share</span>
+                      <span style={{ textAlign: 'right' }}>Percentage</span>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '14px' }}>
+                      {analytics.downtimeBreakdown.map((item) => (
+                        <div
+                          key={item.code}
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: '1.5fr 0.9fr 1.2fr 0.65fr',
+                            gap: '12px',
+                            alignItems: 'center',
+                            fontSize: '13.5px',
+                          }}
+                        >
+                          <span style={{ fontWeight: 600, color: '#1E293B', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {item.name}
+                          </span>
+                          <span style={{ fontVariantNumeric: 'tabular-nums', color: '#475569', fontWeight: 500 }}>
+                            {item.duration}
+                          </span>
+                          <div style={{ width: '100%', height: '10px', background: '#F1F5F9', borderRadius: '4px', overflow: 'hidden' }}>
+                            <div
+                              style={{
+                                width: `${Math.min(100, item.percent)}%`,
+                                height: '100%',
+                                background: item.color,
+                                borderRadius: '4px',
+                                transition: 'width 0.3s ease',
+                              }}
+                            />
+                          </div>
+                          <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: '#0F172A' }}>
+                            {item.percent.toFixed(1)}%
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   </div>
 
