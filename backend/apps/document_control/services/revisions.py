@@ -109,7 +109,8 @@ def publish(dcr_id, user, remarks):
     # Lock the stable root first, so two DCRs based on V1 cannot both publish V2.
     root_id = source.parent_document_id or source.pk
     Document.objects.select_for_update().get(pk=root_id)
-    dcr = DocumentChangeRequest.objects.select_for_update().select_related('document', 'raised_by', 'assigned_approver').get(pk=dcr_id)
+    # Nullable assignees use outer joins; PostgreSQL must lock only the DCR row.
+    dcr = DocumentChangeRequest.objects.select_for_update(of=('self',)).select_related('document', 'raised_by', 'assigned_approver').get(pk=dcr_id)
     source = Document.objects.select_for_update().get(pk=dcr.document_id)
     dcr.document = source
     if dcr.assigned_approver_id != user.pk or not can_approve_dcr(user) or dcr.raised_by_id == user.pk:
