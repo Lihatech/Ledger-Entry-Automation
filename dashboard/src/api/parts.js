@@ -158,4 +158,18 @@ export const getControlPlanHistory = (controlPlanId) =>
 export const deleteControlPlan = (controlPlanId) =>
   axios.delete(`/api/parts/control-plans/${controlPlanId}/`);
 
+export const parseControlPlanExcel = (formData) =>
+  axios.post('/api/parts/control-plans/import/parse/', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+
+export const approveControlPlanImport = (payload) =>
+  axios.post('/api/parts/control-plans/import/approve/', payload);
+
+export const getMasterParametersList = () =>
+  axios.get('/api/parts/parameters/all/');
+
+export const getMasterMachinesList = () =>
+  axios.get('/api/machines/');
+
 

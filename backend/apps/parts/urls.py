@@ -7,7 +7,8 @@ from .views import (
     TemplateChangeRequestListCreateView, TemplateChangeRequestReviewView, TemplateChangeRequestApproveView,
     ParameterListCreateView, ParameterDetailView, AllParameterListView,
     ProcessParameterListCreateView, ProcessParameterDetailView, AllProcessParameterListView,
-    DrawingViewSet, ControlPlanViewSet
+    DrawingViewSet, ControlPlanViewSet,
+    ControlPlanImportParseView, ControlPlanImportApproveView,
 )
 
 router = SimpleRouter()
@@ -17,6 +18,8 @@ router.register(r'control-plans', ControlPlanViewSet, basename='control-plan')
 urlpatterns = [
     # 1. Base Parts List
     path('',                                         PartListCreateView.as_view(),    name='part-list'),
+    path('control-plans/import/parse/',              ControlPlanImportParseView.as_view(),   name='control-plan-import-parse'),
+    path('control-plans/import/approve/',            ControlPlanImportApproveView.as_view(), name='control-plan-import-approve'),
 
     # Router endpoints
     path('', include(router.urls)),
