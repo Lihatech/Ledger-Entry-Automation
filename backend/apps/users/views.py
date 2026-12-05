@@ -975,7 +975,6 @@ class EmployeeImportTemplateView(APIView):
         headers = [
             'First Name *',
             'Last Name',
-            'Employee ID (Auto if blank)',
             'Username (Auto if blank)',
             'Email',
             'Phone',
@@ -1002,7 +1001,6 @@ class EmployeeImportTemplateView(APIView):
             'Rahul',
             'Sharma',
             '',
-            '',
             'rahul.sharma@company.com',
             '9876543210',
             role_names[0] if role_names else 'Operator',
@@ -1011,7 +1009,7 @@ class EmployeeImportTemplateView(APIView):
         ])
         ws.freeze_panes = 'A2'
 
-        widths = [18, 18, 24, 24, 28, 16, 20, 24, 16]
+        widths = [18, 18, 24, 28, 16, 20, 24, 16]
         for idx, width in enumerate(widths, start=1):
             ws.column_dimensions[get_column_letter(idx)].width = width
 
@@ -1034,7 +1032,7 @@ class EmployeeImportTemplateView(APIView):
             role_dv.promptTitle = 'Select Role'
             role_dv.prompt = 'Choose a valid employee role from the dropdown.'
             ws.add_data_validation(role_dv)
-            role_dv.add('G2:G500')
+            role_dv.add('F2:F500')
 
         if active_plants:
             plant_dv = DataValidation(
@@ -1045,7 +1043,7 @@ class EmployeeImportTemplateView(APIView):
             plant_dv.promptTitle = 'Select Plant'
             plant_dv.prompt = 'Choose a plant from the dropdown.'
             ws.add_data_validation(plant_dv)
-            plant_dv.add('H2:H500')
+            plant_dv.add('G2:G500')
 
         # Instructions sheet with valid reference values
         info_ws = wb.create_sheet(title='Instructions')
@@ -1060,8 +1058,7 @@ class EmployeeImportTemplateView(APIView):
         instructions = [
             ('First Name *', 'Yes', 'Employee first name'),
             ('Last Name', 'No', 'Employee last name'),
-            ('Employee ID', 'No', 'Leave blank to auto-generate (e.g. EMP-001, EMP-002...)'),
-            ('Username', 'No', 'Leave blank to auto-generate from First Name + Employee ID'),
+            ('Username', 'No', 'Leave blank to auto-generate from First Name + assigned Employee ID'),
             ('Email', 'No', 'Unique work email address'),
             ('Phone', 'No', 'Contact number (max 15 digits)'),
             ('Role', 'No', f'Use dropdown in Role column (defaults to Operator). Valid: {roles_list}'),
