@@ -17,6 +17,7 @@ import {
   markObsolete, deleteDocument,
 } from '../api/documentControl';
 import DocumentViewerModal from '../components/document_control/DocumentViewerModal';
+import DocumentVersionHistory from '../components/document_control/DocumentVersionHistory';
 import DCRSubmissionModal from '../components/document_control/DCRSubmissionModal';
 import Header from '../components/layout/Header';
 import Breadcrumbs from '../components/layout/Breadcrumbs';
@@ -844,6 +845,7 @@ export default function DocumentControlDocumentsPage() {
   const [selectedViewerDoc, setSelectedViewerDoc] = useState(null);
   const [selectedDCRDoc, setSelectedDCRDoc] = useState(null);
   const [historyDoc, setHistoryDoc] = useState(null);
+  const [versionHistoryDoc, setVersionHistoryDoc] = useState(null);
   const [historyLogs, setHistoryLogs] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
@@ -1301,7 +1303,18 @@ export default function DocumentControlDocumentsPage() {
 
                   {/* 11. Actions */}
                   <td style={{ padding: '13px 14px', textAlign: 'center' }}>
-                    <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
+                    <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
+
+                      {canPreviewDocument(doc) && (
+                        <button
+                          type="button"
+                          title="View document versions and download change report"
+                          onClick={() => setVersionHistoryDoc(doc)}
+                          style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '7px', padding: '8px 10px', minHeight: '44px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#1d4ed8', fontSize: '12px', fontWeight: '600' }}
+                        >
+                          <Clock size={14} /> Version history
+                        </button>
+                      )}
 
                       {canEditDocument(doc) && (
                         <button
@@ -1402,6 +1415,13 @@ export default function DocumentControlDocumentsPage() {
       )}
 
       {/* In-App Direct Document Viewer Modal */}
+      {versionHistoryDoc && (
+        <DocumentVersionHistory
+          documentId={versionHistoryDoc.id}
+          onClose={() => setVersionHistoryDoc(null)}
+          onSelect={version => { setVersionHistoryDoc(null); setSelectedViewerDoc(version); }}
+        />
+      )}
       {selectedViewerDoc && (
         <DocumentViewerModal
           doc={selectedViewerDoc}

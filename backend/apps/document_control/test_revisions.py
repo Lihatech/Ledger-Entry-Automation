@@ -146,6 +146,17 @@ class RevisionWorkflowTests(TestCase):
         self.doc.refresh_from_db()
         self.assertTrue(self.doc.is_latest_revision)
 
+    def test_old_versions_cannot_start_dcrs_or_drafts(self):
+        record = self.create()
+        self.review(record)
+        self.assertEqual(self.approve(record).status_code, 200)
+        self.client.force_authenticate(self.owner)
+        for draft in ('false', 'true'):
+            with self.subTest(save_draft=draft):
+                response = self.client.post('/api/document-control/change-requests/', self.payload(save_draft=draft))
+                self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(DocumentChangeRequest.objects.filter(document=self.doc).count(), 1)
+
     def test_editor_does_not_acquire_owner_permissions_by_uploading(self):
         editor = get_user_model().objects.create(username='revision_editor', role='supervisor')
         DocumentUserPermission.objects.create(document=self.doc, user=editor, can_edit=True)
