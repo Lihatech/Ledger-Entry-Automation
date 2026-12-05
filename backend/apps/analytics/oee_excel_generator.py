@@ -203,10 +203,112 @@ def _populate_oee_sheet(ws, machine_code: str, start_date: date, end_date: date,
         c20.number_format = '0.00'
 
     if is_all:
-        for report in reports:
-            date_str = f"{report.date.day}-{report.date.strftime('%b-%y')}"
-            write_oee_row(current_row, report.shift, date_str, report.machine, report)
-            current_row += 1
+        by_day_shift = {}
+        for r in reports:
+            by_day_shift.setdefault((r.date, r.shift), []).append(r)
+
+        dynamic_shifts_list = ['I', 'II', 'III']
+        if shift_filter and shift_filter.upper() != 'ALL':
+            dynamic_shifts_list = [shift_filter.upper()]
+
+        date_obj = start_date
+        while date_obj <= end_date:
+            date_str = f"{date_obj.day}-{date_obj.strftime('%b-%y')}"
+            start_row_for_day = current_row
+            for shift_val in dynamic_shifts_list:
+                group_reports = by_day_shift.get((date_obj, shift_val), [])
+                set_cell(current_row, 1, shift_val)
+                set_cell(current_row, 2, date_str)
+                set_cell(current_row, 3, "All Machines")
+
+                if not group_reports:
+                    avail, planned_dt = 480, 60
+                    net_available = 420
+                    st = nl = no = mm = ow = pf = downtime_losses = 0
+                    operating_time = 420
+                    total_qty = rejection = 0
+                    avg_cycle = 0.0
+                    availability = 1.0
+                    performance = 0.0
+                    quality_rate = 0.0
+                    oee = 0.0
+                else:
+                    avail = planned_dt = 0
+                    st = nl = no = mm = ow = pf = downtime_losses = 0
+                    total_qty = rejection = 0
+                    ideal_time = 0.0
+                    cycle_vals = []
+                    for r in group_reports:
+                        m_obj = r.machine
+                        r_avail, r_pdt = 480, 60
+                        if m_obj and m_obj.plant:
+                            if hasattr(m_obj.plant, 'factory') and m_obj.plant.factory and m_obj.plant.factory.shift_hours:
+                                fac = m_obj.plant.factory
+                                r_avail = fac.shift_hours * 60
+                                r_pdt = fac.lunch_break_minutes + fac.tea_break_minutes
+                            elif m_obj.plant.shift_duration_hours:
+                                r_avail = m_obj.plant.shift_duration_hours * 60
+                                r_pdt = m_obj.plant.total_break_mins or 0
+                        avail += r_avail
+                        planned_dt += r_pdt
+
+                        dt = getattr(r, 'downtime_report', None)
+                        r_st = dt.setting if dt and dt.setting else 0
+                        r_nl = dt.no_load if dt and dt.no_load else 0
+                        r_no = dt.no_operator if dt and dt.no_operator else 0
+                        r_mm = dt.um if dt and dt.um else 0
+                        r_ow = dt.inspection_wait if dt and dt.inspection_wait else 0
+                        r_pf = dt.power_off if dt and dt.power_off else 0
+                        r_hid = (dt.tool_change or 0) + (dt.rework or 0) + (dt.tool_problem or 0) if dt else 0
+                        r_dt_loss = dt.total_downtime if dt and dt.total_downtime else (r_st + r_nl + r_no + r_mm + r_ow + r_pf + r_hid)
+                        st += r_st; nl += r_nl; no += r_no; mm += r_mm; ow += r_ow; pf += r_pf
+                        downtime_losses += r_dt_loss
+
+                        r_qty = r.jobs_completed or 0
+                        r_rej = r.incorrect_jobs or 0
+                        total_qty += r_qty
+                        rejection += r_rej
+
+                        r_ct = 0.0
+                        if r.part_id:
+                            tmpl = template_map.get((r.part_id, r.operation)) or template_map.get((r.part_id, None))
+                            if tmpl and getattr(tmpl, 'cycle_time_mins', 0) > 0:
+                                r_ct = tmpl.cycle_time_mins
+                        if r_ct > 0:
+                            cycle_vals.append(r_ct)
+                        ideal_time += r_qty * r_ct
+
+                    avg_cycle = sum(cycle_vals) / len(cycle_vals) if cycle_vals else 0.0
+                    net_available = avail - planned_dt
+                    operating_time = net_available - downtime_losses
+                    availability = operating_time / net_available if net_available > 0 else 0
+                    performance = ideal_time / operating_time if operating_time > 0 else 0
+                    quality_rate = (total_qty - rejection) / total_qty if total_qty > 0 else 0
+                    oee = availability * performance * quality_rate * 100
+
+                set_cell(current_row, 3 + col_offset, avail)
+                set_cell(current_row, 4 + col_offset, planned_dt)
+                set_cell(current_row, 5 + col_offset, net_available)
+                set_cell(current_row, 6 + col_offset, downtime_losses)
+                set_cell(current_row, 7 + col_offset, st)
+                set_cell(current_row, 8 + col_offset, nl)
+                set_cell(current_row, 9 + col_offset, no)
+                set_cell(current_row, 10 + col_offset, mm)
+                set_cell(current_row, 11 + col_offset, ow)
+                set_cell(current_row, 12 + col_offset, pf)
+                set_cell(current_row, 13 + col_offset, operating_time)
+                set_cell(current_row, 14 + col_offset, round(availability, 4)).number_format = '0.00'
+                set_cell(current_row, 15 + col_offset, total_qty)
+                set_cell(current_row, 16 + col_offset, round(avg_cycle, 5))
+                set_cell(current_row, 17 + col_offset, round(performance, 4)).number_format = '0.00'
+                set_cell(current_row, 18 + col_offset, rejection)
+                set_cell(current_row, 19 + col_offset, round(quality_rate, 4)).number_format = '0.00'
+                set_cell(current_row, 20 + col_offset, round(oee, 2)).number_format = '0.00'
+                current_row += 1
+
+            if len(dynamic_shifts_list) > 1:
+                ws.merge_cells(start_row=start_row_for_day, start_column=2, end_row=start_row_for_day + (len(dynamic_shifts_list) - 1), end_column=2)
+            date_obj += timedelta(days=1)
     else:
         reports_dict = {(r.date, r.shift): r for r in reports}
         total_shifts_per_day = 3
