@@ -663,7 +663,7 @@ export default function OEEReportPage() {
                           <div style={{
                             width: `${Math.min(100, analytics.summary.productionPct)}%`,
                             height: '100%',
-                            background: 'linear-gradient(90deg, #65a30d 0%, #2563EB 100%)',
+                            background: '#2563EB',
                             borderRadius: '999px',
                           }} />
                         </div>
