@@ -43,7 +43,7 @@ class Document(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
 
     # Auto-generated document number, e.g. DOC-2026-001
-    document_number = models.CharField(max_length=50, unique=True, db_index=True)
+    document_number = models.CharField(max_length=50, db_index=True)
 
     # Core fields
     title       = models.CharField(max_length=255)
@@ -134,6 +134,10 @@ class Document(models.Model):
 
     class Meta:
         db_table = 'documents'
+        constraints = [
+            models.UniqueConstraint(fields=['document_number', 'revision_number'], name='doc_number_version_unique'),
+            models.UniqueConstraint(fields=['document_number'], condition=models.Q(is_latest_revision=True), name='doc_one_current_version'),
+        ]
         ordering = ['-created_at']
         verbose_name = 'Document'
         verbose_name_plural = 'Documents'
@@ -276,6 +280,10 @@ class DocumentChangeRequest(models.Model):
     date_of_receipt = models.DateField(default=timezone.now)
     document_description = models.TextField(help_text="What the document currently states")
     basis_for_change = models.TextField(help_text="Reason / technical basis for change")
+    change_summary = models.TextField(blank=True)
+    submission_number = models.PositiveIntegerField(default=1)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    audit_log = models.JSONField(default=list, blank=True)
 
     # ── Section 2: Named User Assignments ─────────────────────────────────────
     assigned_cft_reviewer = models.ForeignKey(
@@ -379,6 +387,23 @@ class DocumentChangeRequest(models.Model):
                 )
                 return super().save(*args, **kwargs)
         super().save(*args, **kwargs)
+
+
+class DCRAttachment(models.Model):
+    """Private files; submitted generations are retained for the audit record."""
+    dcr = models.ForeignKey(DocumentChangeRequest, on_delete=models.CASCADE, related_name='attachments')
+    generation = models.PositiveIntegerField(default=1)
+    kind = models.CharField(max_length=10, choices=[('revised', 'Revised document'), ('evidence', 'Supporting evidence')])
+    storage_key = models.CharField(max_length=500)
+    file_name = models.CharField(max_length=255)
+    file_type = models.CharField(max_length=100)
+    file_size = models.PositiveIntegerField()
+    sha256 = models.CharField(max_length=64)
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['dcr', 'generation'], condition=models.Q(kind='revised'), name='dcr_one_revised_file')]
 
 
 class DCRNumberSequence(models.Model):

@@ -723,7 +723,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
     } else {
       Navigator.of(
         context,
-      ).push(MaterialPageRoute(builder: (_) => const DocumentControlScreen()));
+      ).push(MaterialPageRoute(builder: (_) => DocumentControlScreen(initialTab: item.dcrId != null ? 1 : 0, initialDcrId: item.dcrId, initialDocumentId: item.documentId)));
     }
   }
 

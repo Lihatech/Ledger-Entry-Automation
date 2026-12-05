@@ -76,7 +76,7 @@ class _DCRActionDialogState extends State<DCRActionDialog> {
           SnackBar(
             content: Text(widget.actionType == 'review'
                 ? 'Review completed. Ready for final approval.'
-                : 'DCR Approved! Document status updated.'),
+                : 'DCR approved. The revised document has been published.'),
             backgroundColor: const Color(0xFF059669),
           ),
         );

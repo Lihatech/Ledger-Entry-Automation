@@ -5,6 +5,7 @@ Serializers for the Document Control module.
 import json
 
 from django.db import models
+from django.utils import timezone
 from rest_framework import serializers
 from .models import (
     Document,
@@ -12,9 +13,11 @@ from .models import (
     DocumentChangeRequest,
     DCRNotification,
     DocumentUserPermission,
+    DCRAttachment,
 )
 from apps.users.models import AccessRole
 from .storage import document_delivery_url
+from common.file_storage import stored_file_url
 from .workflow import eligible_assignee, can_review_dcr, can_approve_dcr
 
 
@@ -266,7 +269,7 @@ class DocumentCreateSerializer(serializers.ModelSerializer):
             if not attrs.get('reviewed_by'):
                 raise serializers.ValidationError({'reviewed_by': 'An assigned reviewer is required.'})
             if not attrs.get('approved_by'):
-                attrs['approved_by'] = attrs['reviewed_by']
+                raise serializers.ValidationError({'approved_by': 'An approver is required.'})
         if user and user.is_authenticated:
             reviewed_by = attrs.get('reviewed_by')
             approved_by = attrs.get('approved_by')
@@ -344,9 +347,11 @@ class DCRCreateSerializer(serializers.ModelSerializer):
         model = DocumentChangeRequest
         fields = [
             'document', 'document_description', 'basis_for_change',
+            'change_summary',
             'form_doc_no', 'issue_no_date', 'rev_no_date',
             'assigned_cft_reviewer', 'assigned_calibrator', 'assigned_approver',
         ]
+        extra_kwargs = {name: {'required': False, 'allow_blank': True} for name in ('document_description', 'basis_for_change', 'change_summary')}
 
     def to_internal_value(self, data):
         data = data.copy() if hasattr(data, 'copy') else dict(data)
@@ -375,24 +380,26 @@ class DCRCreateSerializer(serializers.ModelSerializer):
 
         cft = attrs.get('assigned_cft_reviewer')
         cal = attrs.get('assigned_calibrator')
-        app = attrs.get('assigned_approver') or cft
-        attrs['assigned_approver'] = app
+        app = attrs.get('assigned_approver')
 
-        if not cft:
+        # Drafts may be incomplete, but selected assignees must still be eligible.
+        draft = self.context.get('draft', False)
+
+        if not cft and not draft:
             raise serializers.ValidationError({"assigned_cft_reviewer": "A CFT Reviewer must be assigned."})
-        if cft.id == user.id:
+        if cft and cft.id == user.id:
             raise serializers.ValidationError({"assigned_cft_reviewer": "You cannot assign yourself as the CFT Reviewer for your own change request."})
-        if not can_review_dcr(cft):
+        if cft and not can_review_dcr(cft):
             raise serializers.ValidationError({"assigned_cft_reviewer": "Reviewer needs change request review access."})
 
         if cal and not can_review_dcr(cal):
             raise serializers.ValidationError({"assigned_calibrator": "Calibrator needs change request review access."})
 
-        if not app:
+        if not app and not draft:
             raise serializers.ValidationError({"assigned_approver": "An Approver must be assigned."})
-        if app.id == user.id:
+        if app and app.id == user.id:
             raise serializers.ValidationError({"assigned_approver": "You cannot assign yourself as the Approver for your own change request."})
-        if not (can_approve_dcr(app) or (app == cft and can_review_dcr(cft))):
+        if app and not can_approve_dcr(app):
             raise serializers.ValidationError({"assigned_approver": "Approver needs change request approval access."})
 
         return attrs
@@ -404,6 +411,11 @@ class DCRReviewSerializer(serializers.Serializer):
     implementation_date = serializers.DateField(required=False, allow_null=True)
     cft_remarks = serializers.CharField(required=False, allow_blank=True)
     calibrator_remarks = serializers.CharField(required=False, allow_blank=True)
+
+    def validate_implementation_date(self, value):
+        if value and value > timezone.now().date():
+            raise serializers.ValidationError('Revisions publish immediately on final approval. Future publication dates are not supported; leave this blank or choose today.')
+        return value
 
     def to_internal_value(self, data):
         data = data.copy() if hasattr(data, 'copy') else dict(data)
@@ -443,6 +455,7 @@ class DCRRejectSerializer(serializers.Serializer):
 class DCRListSerializer(serializers.ModelSerializer):
     """List serializer for DCR records."""
     document_title       = serializers.CharField(source='document.title', read_only=True)
+    document_version = serializers.IntegerField(source='document.revision_number', read_only=True)
     document_number      = serializers.CharField(source='document.document_number', read_only=True)
     document_revision    = serializers.CharField(source='document.revision', read_only=True)
     document_level       = serializers.CharField(source='document.doc_level', read_only=True)
@@ -455,8 +468,9 @@ class DCRListSerializer(serializers.ModelSerializer):
         model = DocumentChangeRequest
         fields = [
             'id', 'dcr_number', 'document',
+            'change_summary', 'submission_number', 'submitted_at', 'implemented_revision',
             'form_doc_no', 'issue_no_date', 'rev_no_date',
-            'document_title', 'document_number', 'document_revision', 'document_level',
+            'document_title', 'document_number', 'document_revision', 'document_level', 'document_version',
             'raised_by', 'raised_by_name', 'date_of_receipt',
             'assigned_cft_reviewer', 'cft_reviewer_name',
             'assigned_calibrator', 'calibrator_name',
@@ -478,6 +492,19 @@ class DCRListSerializer(serializers.ModelSerializer):
         return get_user_display(obj.assigned_approver)
 
 
+class DCRAttachmentSerializer(serializers.ModelSerializer):
+    url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DCRAttachment
+        fields = ['id', 'generation', 'kind', 'file_name', 'file_size', 'sha256', 'uploaded_at', 'url']
+
+    def get_url(self, obj):
+        url = stored_file_url(obj.storage_key)
+        request = self.context.get('request')
+        return request.build_absolute_uri(url) if request and url and url.startswith('/') else url
+
+
 class DCRDetailSerializer(DCRListSerializer):
     """Full detail view matching Form DKI/MR/F/05."""
     reviewed_by_name   = serializers.SerializerMethodField()
@@ -487,6 +514,8 @@ class DCRDetailSerializer(DCRListSerializer):
     cloudinary_url     = serializers.SerializerMethodField()
     company_name       = serializers.SerializerMethodField()
     company_logo_url   = serializers.SerializerMethodField()
+    attachments = serializers.SerializerMethodField()
+    audit_log = serializers.JSONField(read_only=True)
 
     class Meta(DCRListSerializer.Meta):
         fields = DCRListSerializer.Meta.fields + [
@@ -495,10 +524,14 @@ class DCRDetailSerializer(DCRListSerializer):
             'reviewed_by', 'reviewed_by_name', 'date_of_review',
             'mr_remarks', 'approved_by', 'approved_by_name', 'date_of_approval',
             'rejection_stage', 'rejection_reason', 'rejected_by', 'rejected_by_name', 'date_of_rejection',
-            'implemented_revision', 'implemented_notes', 'implemented_by', 'implemented_by_name', 'implemented_at',
+            'implemented_notes', 'implemented_by', 'implemented_by_name', 'implemented_at',
+            'attachments', 'audit_log',
             'cloudinary_url', 'company_name', 'company_logo_url',
         ]
         read_only_fields = fields
+
+    def get_attachments(self, obj):
+        return DCRAttachmentSerializer(obj.attachments.order_by('generation', 'id'), many=True, context=self.context).data
 
     def get_company_name(self, obj):
         from apps.machines.models import Factory

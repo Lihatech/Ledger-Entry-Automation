@@ -155,7 +155,7 @@ class _DCRNotificationsSheetState extends State<DCRNotificationsSheet> {
                               navigator.pop();
                               navigator.push(MaterialPageRoute(builder: (_) => n.documentId != null
                                   ? DocumentDetailScreen(documentId: n.documentId!)
-                                  : const DocumentControlScreen(initialTab: 1)));
+                                  : DocumentControlScreen(initialTab: 1, initialDcrId: n.dcrId)));
                             },
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),

@@ -250,7 +250,7 @@ def notify_dcr_rejected(dcr, stage, rejected_by, reason):
 def notify_dcr_approved(dcr):
     """
     Called when the Approver (Admin / MR) approves the DCR.
-    Unlocks revision upload for the requestor.
+    Publishes the approved revised file and notifies the requester.
     """
     frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:5173').rstrip('/')
     in_app_url = f"/document-control/dcr?tab=my_requests&dcr={dcr.id}"
@@ -265,15 +265,15 @@ def notify_dcr_approved(dcr):
         DCRNotification.objects.create(
             dcr=dcr,
             recipient=user,
-            title=f"DCR {dcr.dcr_number} Approved! Ready for revision upload",
-            message=f"Approved by {app_name}. The new document revision can now be uploaded and published.",
+            title=f"DCR {dcr.dcr_number} Approved and published",
+            message=f"Approved by {app_name}. The reviewed document revision has been published and linked to this DCR.",
             action_type=DCRNotification.ActionType.DCR_APPROVED,
             action_url=in_app_url,
         )
 
         if user.email:
             subject = f"[Approved] DCR {dcr.dcr_number} Approved: {dcr.document.document_number}"
-            intro = f"Hello {user.first_name or user.username}, Document Change Request {dcr.dcr_number} for '{dcr.document.title}' has been officially approved. The new document revision can now be uploaded."
+            intro = f"Hello {user.first_name or user.username}, Document Change Request {dcr.dcr_number} for '{dcr.document.title}' has been officially approved. The approved revised document has been published."
             details = {
                 "DCR Number": dcr.dcr_number,
                 "Document Code": dcr.document.document_number,
@@ -289,7 +289,7 @@ def notify_dcr_approved(dcr):
                 intro_text=intro,
                 details=details,
                 action_url=action_url,
-                action_text="Upload Revised Document"
+                action_text="View Published Revision"
             )
             text = f"DCR {dcr.dcr_number} for document {dcr.document.document_number} has been approved.\nApproved by: {app_name}\nLink: {action_url}"
             _send_async_email(subject, text, html, [user.email])
