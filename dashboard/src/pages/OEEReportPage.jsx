@@ -44,7 +44,8 @@ export default function OEEReportPage() {
   const today = new Date();
   const formatISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const firstOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
-  const [selectedMachine, setSelectedMachine] = useState('');
+  const [selectedMachine, setSelectedMachine] = useState('ALL');
+  const [selectedShift, setSelectedShift] = useState('ALL');
   const [fromDate, setFromDate] = useState(formatISO(firstOfMonth));
   const [toDate, setToDate] = useState(formatISO(today));
   
@@ -59,8 +60,8 @@ export default function OEEReportPage() {
         const response = await api.get('/api/machines/');
         const data = response.data.results || response.data;
         setMachines(data);
-        if (data.length > 0) {
-          setSelectedMachine(data[0].machine_code);
+        if (data.length > 0 && !selectedMachine) {
+          setSelectedMachine('ALL');
         }
       } catch (err) {
         console.error('Failed to fetch machines:', err);
@@ -90,6 +91,7 @@ export default function OEEReportPage() {
         const response = await api.get('/api/analytics/oee-report/data/', {
           params: {
             machine: selectedMachine,
+            shift: selectedShift,
             start_date: fromDate,
             end_date: toDate,
           },
@@ -110,7 +112,7 @@ export default function OEEReportPage() {
 
     fetchReportData();
     return () => controller.abort();
-  }, [selectedMachine, fromDate, toDate]);
+  }, [selectedMachine, selectedShift, fromDate, toDate]);
 
   const handleDownload = async () => {
     if (!selectedMachine || !fromDate || !toDate) return;
@@ -337,18 +339,19 @@ export default function OEEReportPage() {
 
               <button
                 onClick={handleDownload}
-                disabled={downloading || !selectedMachine || !hasSubmittedReports}
+                disabled={downloading || !selectedMachine || selectedMachine === 'ALL' || !hasSubmittedReports}
+                title={selectedMachine === 'ALL' ? 'Select a specific machine to download Excel' : 'Download Excel'}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
                   gap: '8px',
                   padding: '10px 20px',
-                  background: (downloading || !selectedMachine || !hasSubmittedReports) ? '#9CA3AF' : '#1D4ED8',
+                  background: (downloading || !selectedMachine || selectedMachine === 'ALL' || !hasSubmittedReports) ? '#9CA3AF' : '#1D4ED8',
                   color: 'white',
                   border: 'none',
                   borderRadius: '8px',
                   fontWeight: 600,
-                  cursor: (downloading || !selectedMachine || !hasSubmittedReports) ? 'not-allowed' : 'pointer',
+                  cursor: (downloading || !selectedMachine || selectedMachine === 'ALL' || !hasSubmittedReports) ? 'not-allowed' : 'pointer',
                   transition: 'background 0.2s'
                 }}
               >
@@ -396,6 +399,7 @@ export default function OEEReportPage() {
                     border: '1px solid #D1D5DB', fontSize: '15px', outline: 'none'
                   }}
                 >
+                  <option value="ALL">All Machines</option>
                   {machines.map(m => (
                     <option key={m.id} value={m.machine_code}>
                       {m.machine_code} {m.name ? `- ${m.name}` : ''}
@@ -403,6 +407,25 @@ export default function OEEReportPage() {
                   ))}
                 </select>
               )}
+            </div>
+
+            <div style={{ width: '170px' }}>
+              <label style={{ display: 'block', marginBottom: '6px', fontWeight: 600, color: '#374151', fontSize: '14px' }}>
+                Shift
+              </label>
+              <select
+                value={selectedShift}
+                onChange={(e) => setSelectedShift(e.target.value)}
+                style={{
+                  width: '100%', padding: '10px 12px', borderRadius: '8px',
+                  border: '1px solid #D1D5DB', fontSize: '15px', outline: 'none'
+                }}
+              >
+                <option value="ALL">All Shifts</option>
+                <option value="I">Shift I</option>
+                <option value="II">Shift II</option>
+                <option value="III">Shift III</option>
+              </select>
             </div>
 
             <div style={{ width: '190px' }}>
@@ -824,6 +847,9 @@ export default function OEEReportPage() {
                   <thead>
                     <tr style={{ background: '#F9FAFB', borderBottom: '1px solid #E5E7EB', color: '#374151' }}>
                       <th style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 600 }}>Date</th>
+                      {selectedMachine === 'ALL' && (
+                        <th style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 600 }}>Machine</th>
+                      )}
                       <th style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 600 }}>Shift</th>
                       <th style={{ padding: '12px 16px', textAlign: 'right', fontWeight: 600, borderLeft: '1px solid #E5E7EB' }}>Avail. Time<br/>(mins)</th>
                       <th style={{ padding: '12px 16px', textAlign: 'right', fontWeight: 600 }}>Planned DT<br/>(mins)</th>
@@ -865,6 +891,9 @@ export default function OEEReportPage() {
                           >
                             {row.date}
                           </td>
+                        )}
+                        {selectedMachine === 'ALL' && (
+                          <td style={{ padding: '10px 16px', color: '#111827', fontWeight: 600 }}>{row.machine_code || '-'}</td>
                         )}
                         <td style={{ padding: '10px 16px', color: '#4B5563' }}>{row.shift}</td>
                         {row.has_report ? (

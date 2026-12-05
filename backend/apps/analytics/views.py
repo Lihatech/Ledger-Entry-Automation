@@ -585,13 +585,21 @@ class OEEDataAPIView(APIView):
         from apps.machines.models import Machine
         from apps.parts.models import InspectionTemplate
 
-        machine = Machine.objects.filter(machine_code=machine_code).first()
-        reports = DailyProductionReport.objects.filter(
-            machine__machine_code=machine_code,
+        shift_filter = (request.query_params.get('shift') or 'ALL').strip().upper()
+        is_all_machines = machine_code.upper() == 'ALL'
+
+        reports_qs = DailyProductionReport.objects.filter(
             date__range=[start_date, end_date],
             status=DailyProductionReport.Status.SUBMITTED
-        ).select_related('downtime_report', 'part').order_by('date', 'shift')
+        ).select_related('downtime_report', 'part', 'machine', 'machine__plant', 'machine__plant__factory').order_by('date', 'machine__machine_code', 'shift')
 
+        if not is_all_machines:
+            reports_qs = reports_qs.filter(machine__machine_code=machine_code)
+
+        if shift_filter and shift_filter != 'ALL':
+            reports_qs = reports_qs.filter(shift=shift_filter)
+
+        reports = list(reports_qs)
         part_ids = {r.part_id for r in reports if r.part_id}
         templates = InspectionTemplate.objects.filter(part_id__in=part_ids)
         template_map = {}
@@ -602,105 +610,111 @@ class OEEDataAPIView(APIView):
 
         reports_dict = {}
         for r in reports:
-            reports_dict[(r.date, r.shift)] = r
+            m_code = r.machine.machine_code if r.machine else machine_code
+            reports_dict[(m_code, r.date, r.shift)] = r
 
-        default_available = 480
-        total_shifts_per_day = 3
-        if machine and machine.plant:
-            if hasattr(machine.plant, 'factory') and machine.plant.factory:
-                fac = machine.plant.factory
-                if fac.shift_hours:
-                    default_available = fac.shift_hours * 60
-                if fac.total_shifts_per_day:
-                    total_shifts_per_day = fac.total_shifts_per_day
-            elif machine.plant.shift_duration_hours:
-                default_available = machine.plant.shift_duration_hours * 60
-                if machine.plant.shift_duration_hours > 0:
-                    total_shifts_per_day = 24 // machine.plant.shift_duration_hours
-
-        dynamic_shifts_list = ['I', 'II', 'III', 'IV'][:total_shifts_per_day]
+        if is_all_machines:
+            seen_codes = []
+            target_machines = []
+            for r in reports:
+                if r.machine and r.machine.machine_code not in seen_codes:
+                    seen_codes.append(r.machine.machine_code)
+                    target_machines.append(r.machine)
+        else:
+            single_machine = Machine.objects.select_related('plant', 'plant__factory').filter(machine_code=machine_code).first()
+            target_machines = [single_machine] if single_machine else [None]
 
         data = []
         date_obj = start_date
         while date_obj <= end_date:
             date_str = date_obj.strftime("%Y-%m-%d")
 
-            for shift_val in dynamic_shifts_list:
-                report = reports_dict.get((date_obj, shift_val))
-                
-                available_time = default_available
-                planned_downtime = 0
-                cycle_time = 0.0
-                
-                if report:
-                    planned_downtime = 60
-                    if machine and machine.plant:
-                        if hasattr(machine.plant, 'factory') and machine.plant.factory and machine.plant.factory.shift_hours:
-                            fac = machine.plant.factory
+            for machine in target_machines:
+                m_code = machine.machine_code if machine else machine_code
+                m_name = machine.name if machine else ''
+
+                default_available = 480
+                total_shifts_per_day = 3
+                planned_downtime = 60
+                if machine and machine.plant:
+                    if hasattr(machine.plant, 'factory') and machine.plant.factory:
+                        fac = machine.plant.factory
+                        if fac.shift_hours:
+                            default_available = fac.shift_hours * 60
                             planned_downtime = fac.lunch_break_minutes + fac.tea_break_minutes
-                        elif machine.plant.shift_duration_hours:
-                            planned_downtime = machine.plant.total_break_mins or 0
-                            
-                    if report.part_id:
+                        if fac.total_shifts_per_day:
+                            total_shifts_per_day = fac.total_shifts_per_day
+                    elif machine.plant.shift_duration_hours:
+                        default_available = machine.plant.shift_duration_hours * 60
+                        planned_downtime = machine.plant.total_break_mins or 0
+                        if machine.plant.shift_duration_hours > 0:
+                            total_shifts_per_day = 24 // machine.plant.shift_duration_hours
+
+                dynamic_shifts_list = ['I', 'II', 'III', 'IV'][:total_shifts_per_day]
+                if shift_filter and shift_filter != 'ALL':
+                    dynamic_shifts_list = [shift_filter]
+
+                for shift_val in dynamic_shifts_list:
+                    report = reports_dict.get((m_code, date_obj, shift_val))
+                    if is_all_machines and report is None:
+                        continue
+
+                    available_time = default_available
+                    cycle_time = 0.0
+                    if report and report.part_id:
                         template = template_map.get((report.part_id, report.operation)) or template_map.get((report.part_id, None))
                         if template and getattr(template, 'cycle_time_mins', 0) > 0:
                             cycle_time = template.cycle_time_mins
-                else:
-                    planned_downtime = 60
-                    if machine and machine.plant:
-                        if hasattr(machine.plant, 'factory') and machine.plant.factory and machine.plant.factory.shift_hours:
-                            fac = machine.plant.factory
-                            planned_downtime = fac.lunch_break_minutes + fac.tea_break_minutes
-                        elif machine.plant.shift_duration_hours:
-                            planned_downtime = machine.plant.total_break_mins or 0
-                
-                net_available = available_time - planned_downtime
-                
-                if report:
-                    dt = getattr(report, 'downtime_report', None)
-                    st = dt.setting if dt and dt.setting else 0
-                    nl = dt.no_load if dt and dt.no_load else 0
-                    no = dt.no_operator if dt and dt.no_operator else 0
-                    mm = dt.um if dt and dt.um else 0
-                    ow = dt.inspection_wait if dt and dt.inspection_wait else 0
-                    pf = dt.power_off if dt and dt.power_off else 0
-                    hidden = (dt.tool_change or 0) + (dt.rework or 0) + (dt.tool_problem or 0) if dt else 0
-                    downtime_losses = dt.total_downtime if dt and dt.total_downtime else (st + nl + no + mm + ow + pf + hidden)
-                    total_qty = report.jobs_completed or 0
-                    rejection = report.incorrect_jobs or 0
-                else:
-                    st = nl = no = mm = ow = pf = downtime_losses = 0
-                    total_qty = 0
-                    rejection = 0
-                
-                operating_time = net_available - downtime_losses
-                
-                availability = operating_time / net_available if net_available > 0 else 0
-                performance = (total_qty * cycle_time) / operating_time if operating_time > 0 else 0
-                quality_rate = (total_qty - rejection) / total_qty if total_qty > 0 else 0
-                oee = availability * performance * quality_rate
-                
-                data.append({
-                    "id": report.id if report else str(uuid.uuid4()),
-                    "has_report": report is not None,
-                    "shift": shift_val,
-                    "date": date_str,
-                    "available_time": available_time,
-                    "planned_downtime": planned_downtime,
-                    "net_available": net_available,
-                    "downtime_losses": downtime_losses,
-                    "downtimes": {
-                        "st": st, "nl": nl, "no": no, "mm": mm, "ow": ow, "pf": pf
-                    },
-                    "operating_time": operating_time,
-                    "availability": round(availability * 100, 2),
-                    "total_qty": total_qty,
-                    "cycle_time": round(cycle_time, 5),
-                    "performance": round(performance * 100, 2),
-                    "rejection": rejection,
-                    "quality_rate": round(quality_rate * 100, 2),
-                    "oee": round(oee * 100, 2)
-                })
+
+                    net_available = available_time - planned_downtime
+
+                    if report:
+                        dt = getattr(report, 'downtime_report', None)
+                        st = dt.setting if dt and dt.setting else 0
+                        nl = dt.no_load if dt and dt.no_load else 0
+                        no = dt.no_operator if dt and dt.no_operator else 0
+                        mm = dt.um if dt and dt.um else 0
+                        ow = dt.inspection_wait if dt and dt.inspection_wait else 0
+                        pf = dt.power_off if dt and dt.power_off else 0
+                        hidden = (dt.tool_change or 0) + (dt.rework or 0) + (dt.tool_problem or 0) if dt else 0
+                        downtime_losses = dt.total_downtime if dt and dt.total_downtime else (st + nl + no + mm + ow + pf + hidden)
+                        total_qty = report.jobs_completed or 0
+                        rejection = report.incorrect_jobs or 0
+                    else:
+                        st = nl = no = mm = ow = pf = downtime_losses = 0
+                        total_qty = 0
+                        rejection = 0
+
+                    operating_time = net_available - downtime_losses
+
+                    availability = operating_time / net_available if net_available > 0 else 0
+                    performance = (total_qty * cycle_time) / operating_time if operating_time > 0 else 0
+                    quality_rate = (total_qty - rejection) / total_qty if total_qty > 0 else 0
+                    oee = availability * performance * quality_rate
+
+                    data.append({
+                        "id": report.id if report else str(uuid.uuid4()),
+                        "has_report": report is not None,
+                        "machine_code": m_code,
+                        "machine_name": m_name,
+                        "shift": shift_val,
+                        "date": date_str,
+                        "available_time": available_time,
+                        "planned_downtime": planned_downtime,
+                        "net_available": net_available,
+                        "downtime_losses": downtime_losses,
+                        "downtimes": {
+                            "st": st, "nl": nl, "no": no, "mm": mm, "ow": ow, "pf": pf
+                        },
+                        "operating_time": operating_time,
+                        "availability": round(availability * 100, 2),
+                        "total_qty": total_qty,
+                        "cycle_time": round(cycle_time, 5),
+                        "performance": round(performance * 100, 2),
+                        "rejection": rejection,
+                        "quality_rate": round(quality_rate * 100, 2),
+                        "oee": round(oee * 100, 2)
+                    })
             date_obj += timedelta(days=1)
 
         return Response({
