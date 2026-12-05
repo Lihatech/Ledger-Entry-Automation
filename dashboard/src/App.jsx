@@ -50,6 +50,7 @@ const DocumentControlDocumentsPage = lazy(() => import('./pages/DocumentControlD
 const DocumentControlApprovalsPage = lazy(() => import('./pages/DocumentControlApprovalsPage'));
 const DocumentControlDCRPage = lazy(() => import('./pages/DocumentControlDCRPage'));
 const MasterDatabasePage = lazy(() => import('./pages/MasterDatabasePage'));
+const MasterDatabaseModulePage = lazy(() => import('./pages/MasterDatabaseModulePage'));
 const CalibrationPage = lazy(() => import('./pages/CalibrationPage'));
 
 function ProtectedLayout({ children, pendingCount }) {
@@ -382,6 +383,15 @@ export default function App() {
         element={
           <ProtectedLayout pendingCount={pendingCount}>
             <MasterDatabasePage />
+          </ProtectedLayout>
+        }
+      />
+
+      <Route
+        path="/master-database/:moduleSlug"
+        element={
+          <ProtectedLayout pendingCount={pendingCount}>
+            <MasterDatabaseModulePage />
           </ProtectedLayout>
         }
       />
