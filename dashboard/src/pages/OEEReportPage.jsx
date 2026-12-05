@@ -251,22 +251,43 @@ export default function OEEReportPage() {
       percent: totalBreakdownMins > 0 ? Number(((item.minutes / totalBreakdownMins) * 100).toFixed(1)) : 0,
     }));
 
-    const byShiftMap = new Map();
+    const byMachineMap = new Map();
     rows.forEach(r => {
-      const s = r.shift || 'Unknown';
-      if (!byShiftMap.has(s)) byShiftMap.set(s, []);
-      byShiftMap.get(s).push(r);
+      const mc = r.machine_code || selectedMachine;
+      if (!byMachineMap.has(mc)) byMachineMap.set(mc, []);
+      byMachineMap.get(mc).push(r);
     });
-    const shiftData = Array.from(byShiftMap.entries()).map(([shift, sRows]) => ({
-      shift,
-      oee: avg(sRows, 'oee'),
-      availability: avg(sRows, 'availability'),
-      performance: avg(sRows, 'performance'),
-      quality: avg(sRows, 'quality_rate'),
-    }));
 
-    return { summary, dailyData, downtimeBreakdown, shiftData };
-  }, [reportData]);
+    const targetMachineList = selectedMachine === 'ALL'
+      ? machines
+      : machines.filter(m => m.machine_code === selectedMachine);
+
+    const machineStatusData = targetMachineList.map(m => {
+      const mRows = byMachineMap.get(m.machine_code) || [];
+      const oee = mRows.length > 0 ? avg(mRows, 'oee') : 0;
+      const rawStatus = (m.status || '').toLowerCase();
+      let statusLabel = 'IDLE';
+      let dotColor = '#d97706';
+      if (rawStatus.includes('down') || rawStatus.includes('maint') || rawStatus.includes('break') || rawStatus === 'inactive') {
+        statusLabel = 'DOWN';
+        dotColor = '#dc2626';
+      } else if (oee > 0 || rawStatus.includes('run') || rawStatus.includes('active')) {
+        statusLabel = 'RUNNING';
+        dotColor = '#16a34a';
+      }
+      const oeeColor = oee >= 75 ? '#16a34a' : oee > 0 ? '#d97706' : '#dc2626';
+      return {
+        code: m.machine_code,
+        name: m.name || '',
+        statusLabel,
+        dotColor,
+        oee,
+        oeeColor,
+      };
+    });
+
+    return { summary, dailyData, downtimeBreakdown, machineStatusData };
+  }, [reportData, machines, selectedMachine]);
 
   return (
     <>
@@ -792,24 +813,59 @@ export default function OEEReportPage() {
                     </div>
                   </div>
 
-                  {/* Chart 3: Shift-wise Comparison */}
+                  {/* Card 3: Machine Status */}
                   <div style={{ background: 'white', borderRadius: '12px', padding: '20px', border: '1px solid #E5E7EB' }}>
-                    <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#111827' }}>Shift-wise Comparison</h3>
-                    <p style={{ margin: '2px 0 16px', fontSize: '12.5px', color: '#6B7280' }}>Average Availability, Performance, Quality & OEE per shift</p>
-                    <div style={{ width: '100%', height: 260 }}>
-                      <ResponsiveContainer>
-                        <BarChart data={analytics.shiftData} margin={{ top: 5, right: 15, left: 0, bottom: 5 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
-                          <XAxis dataKey="shift" tick={{ fontSize: 12, fill: '#374151' }} />
-                          <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 12, fill: '#4B5563' }} />
-                          <Tooltip formatter={(val) => `${val}%`} />
-                          <Legend />
-                          <Bar dataKey="availability" name="Availability" fill="#0ea5e9" radius={[4, 4, 0, 0]} />
-                          <Bar dataKey="performance" name="Performance" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
-                          <Bar dataKey="quality" name="Quality" fill="#10b981" radius={[4, 4, 0, 0]} />
-                          <Bar dataKey="oee" name="OEE" fill="#1D4ED8" radius={[4, 4, 0, 0]} />
-                        </BarChart>
-                      </ResponsiveContainer>
+                    <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#111827', letterSpacing: '0.03em', textTransform: 'uppercase' }}>Machine Status</h3>
+                    <p style={{ margin: '2px 0 18px', fontSize: '12.5px', color: '#6B7280' }}>Current status & OEE by machine</p>
+
+                    <div style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1.3fr 1fr 0.6fr',
+                      gap: '12px',
+                      paddingBottom: '10px',
+                      borderBottom: '1px solid #E5E7EB',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      color: '#64748B',
+                      letterSpacing: '0.05em',
+                      textTransform: 'uppercase',
+                    }}>
+                      <span>Machine</span>
+                      <span>Status</span>
+                      <span style={{ textAlign: 'right' }}>OEE</span>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '14px' }}>
+                      {analytics.machineStatusData.map((m) => (
+                        <div
+                          key={m.code}
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: '1.3fr 1fr 0.6fr',
+                            gap: '12px',
+                            alignItems: 'center',
+                            fontSize: '13.5px',
+                          }}
+                        >
+                          <span style={{ fontWeight: 600, color: '#1E293B', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {m.code}
+                          </span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: '#334155', fontSize: '12.5px', letterSpacing: '0.03em' }}>
+                            <span style={{
+                              width: '9px',
+                              height: '9px',
+                              borderRadius: '50%',
+                              background: m.dotColor,
+                              display: 'inline-block',
+                              flexShrink: 0,
+                            }} />
+                            {m.statusLabel}
+                          </span>
+                          <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: m.oeeColor }}>
+                            {m.oee}%
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 </div>
