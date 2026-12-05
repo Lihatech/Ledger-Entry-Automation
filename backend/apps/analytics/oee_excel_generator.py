@@ -199,55 +199,53 @@ def _populate_oee_sheet(ws, machine_code: str, start_date: date, end_date: date,
 
             set_cell(current_row, 3, available_time)
             set_cell(current_row, 4, planned_downtime)
-            
-            ws.cell(row=current_row, column=5).value = f"=C{current_row}-D{current_row}"
-            ws.cell(row=current_row, column=5).alignment = center_align
-            ws.cell(row=current_row, column=5).border = thin_border
-            
+
+            net_available = available_time - planned_downtime
+            set_cell(current_row, 5, net_available)
+
             dt = getattr(report, 'downtime_report', None) if report else None
-            hidden_downtime = 0
-            if dt:
-                hidden_downtime = (dt.tool_change or 0) + (dt.rework or 0) + (dt.tool_problem or 0)
-                
-            ws.cell(row=current_row, column=6).value = f"=SUM(G{current_row}:L{current_row}) + {hidden_downtime}"
-            ws.cell(row=current_row, column=6).alignment = center_align
-            ws.cell(row=current_row, column=6).border = thin_border
-            
-            set_cell(current_row, 7, dt.setting if dt and dt.setting else 0)
-            set_cell(current_row, 8, dt.no_load if dt and dt.no_load else 0)
-            set_cell(current_row, 9, dt.no_operator if dt and dt.no_operator else 0)
-            set_cell(current_row, 10, dt.um if dt and dt.um else 0)
-            set_cell(current_row, 11, dt.inspection_wait if dt and dt.inspection_wait else 0)
-            set_cell(current_row, 12, dt.power_off if dt and dt.power_off else 0)
-            
-            ws.cell(row=current_row, column=13).value = f"=E{current_row}-F{current_row}"
-            ws.cell(row=current_row, column=13).alignment = center_align
-            ws.cell(row=current_row, column=13).border = thin_border
-            
-            ws.cell(row=current_row, column=14).value = f"=M{current_row}/E{current_row}"
-            ws.cell(row=current_row, column=14).alignment = center_align
-            ws.cell(row=current_row, column=14).border = thin_border
-            ws.cell(row=current_row, column=14).number_format = '0.00'
-            
-            set_cell(current_row, 15, report.jobs_completed if report else 0)
+            st = dt.setting if dt and dt.setting else 0
+            nl = dt.no_load if dt and dt.no_load else 0
+            no = dt.no_operator if dt and dt.no_operator else 0
+            mm = dt.um if dt and dt.um else 0
+            ow = dt.inspection_wait if dt and dt.inspection_wait else 0
+            pf = dt.power_off if dt and dt.power_off else 0
+            hidden_downtime = (dt.tool_change or 0) + (dt.rework or 0) + (dt.tool_problem or 0) if dt else 0
+            downtime_losses = dt.total_downtime if dt and dt.total_downtime else (st + nl + no + mm + ow + pf + hidden_downtime)
+
+            set_cell(current_row, 6, downtime_losses)
+            set_cell(current_row, 7, st)
+            set_cell(current_row, 8, nl)
+            set_cell(current_row, 9, no)
+            set_cell(current_row, 10, mm)
+            set_cell(current_row, 11, ow)
+            set_cell(current_row, 12, pf)
+
+            operating_time = net_available - downtime_losses
+            set_cell(current_row, 13, operating_time)
+
+            availability = operating_time / net_available if net_available > 0 else 0
+            c14 = set_cell(current_row, 14, round(availability, 4))
+            c14.number_format = '0.00'
+
+            total_qty = report.jobs_completed or 0 if report else 0
+            rejection = report.incorrect_jobs or 0 if report else 0
+            set_cell(current_row, 15, total_qty)
             set_cell(current_row, 16, round(cycle_time, 5))
-            
-            ws.cell(row=current_row, column=17).value = f"=(O{current_row}*P{current_row})/M{current_row}"
-            ws.cell(row=current_row, column=17).alignment = center_align
-            ws.cell(row=current_row, column=17).border = thin_border
-            ws.cell(row=current_row, column=17).number_format = '0.00'
-            
-            set_cell(current_row, 18, report.incorrect_jobs if report else 0)
-            
-            ws.cell(row=current_row, column=19).value = f"=(O{current_row}-R{current_row})/O{current_row}"
-            ws.cell(row=current_row, column=19).alignment = center_align
-            ws.cell(row=current_row, column=19).border = thin_border
-            ws.cell(row=current_row, column=19).number_format = '0.00'
-            
-            ws.cell(row=current_row, column=20).value = f"=N{current_row}*Q{current_row}*S{current_row}*100"
-            ws.cell(row=current_row, column=20).alignment = center_align
-            ws.cell(row=current_row, column=20).border = thin_border
-            ws.cell(row=current_row, column=20).number_format = '0.00'
+
+            performance = (total_qty * cycle_time) / operating_time if operating_time > 0 else 0
+            c17 = set_cell(current_row, 17, round(performance, 4))
+            c17.number_format = '0.00'
+
+            set_cell(current_row, 18, rejection)
+
+            quality_rate = (total_qty - rejection) / total_qty if total_qty > 0 else 0
+            c19 = set_cell(current_row, 19, round(quality_rate, 4))
+            c19.number_format = '0.00'
+
+            oee = availability * performance * quality_rate * 100
+            c20 = set_cell(current_row, 20, round(oee, 2))
+            c20.number_format = '0.00'
             
             current_row += 1
 
