@@ -255,8 +255,11 @@ export default function EmployeesMasterPage() {
       <div
         className="page-content"
         style={{
-          padding: '24px 32px',
+          padding: '24px 28px',
           maxWidth: '1400px',
+          width: '100%',
+          minWidth: 0,
+          boxSizing: 'border-box',
           margin: '0 auto',
           display: 'flex',
           flexDirection: 'column',
@@ -421,7 +424,10 @@ export default function EmployeesMasterPage() {
               background: '#FFFFFF',
               borderRadius: '14px',
               border: '1px solid #CBD5E1',
-              padding: '20px 24px',
+              padding: '20px 22px',
+              width: '100%',
+              minWidth: 0,
+              boxSizing: 'border-box',
               boxShadow: '0 2px 6px rgba(15, 23, 42, 0.05)',
             }}
           >
@@ -482,26 +488,26 @@ export default function EmployeesMasterPage() {
               </div>
             </div>
 
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+            <div style={{ width: '100%', maxWidth: '100%', overflowX: 'auto', paddingBottom: '4px' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
                 <thead>
                   <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', textAlign: 'left', color: '#475569' }}>
-                    <th style={{ padding: '10px 8px' }}>
+                    <th style={{ padding: '8px 6px', width: '28px' }}>
                       <input
                         type="checkbox"
                         checked={pendingRows.length > 0 && selectedKeys.size === pendingRows.length}
                         onChange={toggleSelectAll}
                       />
                     </th>
-                    <th style={{ padding: '10px 8px' }}>Status</th>
-                    <th style={{ padding: '10px 8px' }}>First Name</th>
-                    <th style={{ padding: '10px 8px' }}>Last Name</th>
-                    <th style={{ padding: '10px 8px' }}>Emp ID</th>
-                    <th style={{ padding: '10px 8px' }}>Username</th>
-                    <th style={{ padding: '10px 8px' }}>Email</th>
-                    <th style={{ padding: '10px 8px' }}>Phone</th>
-                    <th style={{ padding: '10px 8px' }}>Role</th>
-                    <th style={{ padding: '10px 8px' }}>Plant</th>
+                    <th style={{ padding: '8px 6px' }}>Status</th>
+                    <th style={{ padding: '8px 4px' }}>First Name</th>
+                    <th style={{ padding: '8px 4px' }}>Last Name</th>
+                    <th style={{ padding: '8px 4px' }}>Emp ID</th>
+                    <th style={{ padding: '8px 4px' }}>Username</th>
+                    <th style={{ padding: '8px 4px' }}>Email</th>
+                    <th style={{ padding: '8px 4px' }}>Phone</th>
+                    <th style={{ padding: '8px 4px' }}>Role</th>
+                    <th style={{ padding: '8px 4px' }}>Plant</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -513,14 +519,14 @@ export default function EmployeesMasterPage() {
                         background: row.is_valid ? '#FFFFFF' : '#FFFBFB',
                       }}
                     >
-                      <td style={{ padding: '8px' }}>
+                      <td style={{ padding: '6px' }}>
                         <input
                           type="checkbox"
                           checked={selectedKeys.has(row._key)}
                           onChange={() => toggleSelect(row._key)}
                         />
                       </td>
-                      <td style={{ padding: '8px', minWidth: '150px' }}>
+                      <td style={{ padding: '6px', minWidth: '68px' }}>
                         {row.is_valid ? (
                           <span
                             style={{
@@ -530,13 +536,14 @@ export default function EmployeesMasterPage() {
                               background: '#DCFCE7',
                               color: '#166534',
                               fontWeight: 600,
-                              fontSize: '11.5px',
+                              fontSize: '11px',
+                              whiteSpace: 'nowrap',
                             }}
                           >
                             Ready
                           </span>
                         ) : (
-                          <div>
+                          <div style={{ minWidth: '130px' }}>
                             <span
                               style={{
                                 display: 'inline-block',
@@ -545,7 +552,7 @@ export default function EmployeesMasterPage() {
                                 background: '#FEE2E2',
                                 color: '#991B1B',
                                 fontWeight: 600,
-                                fontSize: '11.5px',
+                                fontSize: '11px',
                               }}
                             >
                               Needs Fix
@@ -556,27 +563,44 @@ export default function EmployeesMasterPage() {
                           </div>
                         )}
                       </td>
-                      {['first_name', 'last_name', 'employee_id', 'username', 'email', 'phone'].map((field) => (
-                        <td key={field} style={{ padding: '6px' }}>
+                      {[
+                        { field: 'first_name', minW: '76px' },
+                        { field: 'last_name', minW: '76px' },
+                        { field: 'employee_id', minW: '80px' },
+                        { field: 'username', minW: '100px' },
+                        { field: 'email', minW: '140px' },
+                        { field: 'phone', minW: '94px' },
+                      ].map(({ field, minW }) => (
+                        <td key={field} style={{ padding: '5px 4px' }}>
                           <input
                             type="text"
                             value={row[field] || ''}
                             onChange={(e) => handleRowChange(row._key, field, e.target.value)}
                             style={{
-                              width: field === 'email' ? '160px' : '110px',
-                              padding: '5px 8px',
+                              width: '100%',
+                              minWidth: minW,
+                              boxSizing: 'border-box',
+                              padding: '5px 6px',
                               borderRadius: '6px',
                               border: '1px solid #CBD5E1',
-                              fontSize: '12.5px',
+                              fontSize: '12px',
                             }}
                           />
                         </td>
                       ))}
-                      <td style={{ padding: '6px' }}>
+                      <td style={{ padding: '5px 4px' }}>
                         <select
                           value={row.role || 'operator'}
                           onChange={(e) => handleRowChange(row._key, 'role', e.target.value)}
-                          style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px' }}
+                          style={{
+                            width: '100%',
+                            minWidth: '112px',
+                            boxSizing: 'border-box',
+                            padding: '5px 6px',
+                            borderRadius: '6px',
+                            border: '1px solid #CBD5E1',
+                            fontSize: '12px',
+                          }}
                         >
                           {roleOptions.map((opt) => (
                             <option key={opt.value} value={opt.value}>
@@ -585,11 +609,19 @@ export default function EmployeesMasterPage() {
                           ))}
                         </select>
                       </td>
-                      <td style={{ padding: '6px' }}>
+                      <td style={{ padding: '5px 4px' }}>
                         <select
                           value={row.plant || ''}
                           onChange={(e) => handleRowChange(row._key, 'plant', e.target.value)}
-                          style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px' }}
+                          style={{
+                            width: '100%',
+                            minWidth: '130px',
+                            boxSizing: 'border-box',
+                            padding: '5px 6px',
+                            borderRadius: '6px',
+                            border: '1px solid #CBD5E1',
+                            fontSize: '12px',
+                          }}
                         >
                           <option value="">-- None --</option>
                           {plants.map((p) => (
