@@ -200,6 +200,7 @@ function UploadModal({ onClose, onSuccess, userRole }) {
     if (!form.title.trim()) return setError('Description / Procedure Title is required.');
     if (form.status === 'under_review' && !form.reviewed_by)
       return setError('Please select a Reviewer before sending for review.');
+    if (form.status === 'under_review' && !form.approved_by) return setError('Please select an Approver before sending for review.');
 
     setLoading(true); setError('');
     try {
@@ -434,7 +435,7 @@ function UploadModal({ onClose, onSuccess, userRole }) {
                     </div>
                     <div>
                       <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#374151', marginBottom: '4px' }}>
-                        Approver <span style={{ color: '#94a3b8', fontWeight: 400 }}>(Optional — reviewer approves if left empty)</span>
+                        Approver <span style={{ color: '#94a3b8', fontWeight: 400 }}>* Required</span>
                       </label>
                       <Select
                         value={userSelectOptions.find(opt => String(opt.value) === String(form.approved_by)) || null}
@@ -860,7 +861,7 @@ export default function DocumentControlDocumentsPage() {
   );
 
   const canEditDocument = (doc) => (
-    globalCanRaiseDCR && (
+    globalCanRaiseDCR && doc.status === 'approved' && doc.is_latest_revision && (
       isAdmin ||
       String(doc.uploaded_by) === String(user?.id) ||
       Boolean(doc.my_permissions?.can_edit)

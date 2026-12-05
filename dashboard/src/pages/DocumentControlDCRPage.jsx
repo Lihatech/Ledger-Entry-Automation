@@ -12,10 +12,12 @@ import {
 } from '../api/documentControl';
 import Header from '../components/layout/Header';
 import DCRSubmissionModal from '../components/document_control/DCRSubmissionModal';
+import DCRRevisionPanel from '../components/document_control/DCRRevisionPanel';
 import Breadcrumbs from '../components/layout/Breadcrumbs';
 import { useCompany } from '../context/CompanyContext';
 
 const STATUS_BADGES = {
+  draft: { label: 'Draft', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' },
   submitted:         { label: 'Submitted',         bg: '#eef2ff', color: '#4338ca', border: '#c7d2fe' },
   awaiting_review:   { label: 'Awaiting Review',   bg: '#fef3c7', color: '#b45309', border: '#fde68a' },
   reviewed:          { label: 'Reviewed',          bg: '#e0f2fe', color: '#0369a1', border: '#bae6fd' },
@@ -37,6 +39,7 @@ export default function DocumentControlDCRPage() {
   const [selectedDcr, setSelectedDcr] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [showRaiseModal, setShowRaiseModal] = useState(false);
+  const [editingDcr, setEditingDcr] = useState(null);
 
   // Review Form State
   const [reviewRemark, setReviewRemark] = useState('');
@@ -201,7 +204,7 @@ export default function DocumentControlDCRPage() {
   const canReview = eligible && (user?.role === 'inspector' || can(user, 'document.dcr.review'));
   const canPerformReview = selectedDcr?.status === 'awaiting_review' && isAssignedReviewer && canReview;
   const canPerformApproval = selectedDcr?.status === 'awaiting_approval' && isAssignedApprover && eligible &&
-    (user?.role === 'inspector' || can(user, 'document.dcr.approve') || (isAssignedReviewer && canReview));
+    (user?.role === 'inspector' || can(user, 'document.dcr.approve'));
 
   return (
     <>
@@ -509,6 +512,7 @@ export default function DocumentControlDCRPage() {
             {/* Modal Body: Standard Form Layout */}
             <div style={{ padding: '24px', overflowY: 'auto', flex: 1, backgroundColor: '#ffffff' }}>
 
+              <DCRRevisionPanel dcr={selectedDcr} onEdit={record => { setEditingDcr(record); setSelectedDcr(record); setShowRaiseModal(true); }} />
               {actionError && (
                 <div style={{
                   padding: '12px 16px',
@@ -730,8 +734,8 @@ export default function DocumentControlDCRPage() {
                   <div style={{ padding: '12px', backgroundColor: canPerformApproval ? '#fffbeb' : '#ffffff' }}>
                     <div style={{ fontWeight: '700', color: '#0f172a', marginBottom: '4px' }}>MANAGEMENT REPRESENTATIVE</div>
                     <div style={{ color: '#64748b', fontSize: '11px' }}>{selectedDcr.approver_name || 'Admin'}</div>
-                    <div style={{ marginTop: '8px', fontWeight: '700', color: selectedDcr.status === 'approved' ? '#15803d' : (selectedDcr.status === 'rejected' ? '#dc2626' : '#d97706') }}>
-                      {selectedDcr.status === 'approved' ? `✅ Approved (${new Date(selectedDcr.date_of_approval).toLocaleDateString()})` : (selectedDcr.status === 'rejected' ? '❌ Rejected' : '⏳ Pending')}
+                    <div style={{ marginTop: '8px', fontWeight: '700', color: ['approved', 'implemented'].includes(selectedDcr.status) ? '#15803d' : (selectedDcr.status === 'rejected' ? '#dc2626' : '#d97706') }}>
+                      {['approved', 'implemented'].includes(selectedDcr.status) ? `✅ Approved (${new Date(selectedDcr.date_of_approval).toLocaleDateString()})` : (selectedDcr.status === 'rejected' ? '❌ Rejected' : '⏳ Pending')}
                     </div>
                   </div>
                 </div>
@@ -884,7 +888,7 @@ export default function DocumentControlDCRPage() {
                             boxShadow: '0 2px 8px rgba(79, 70, 229, 0.35)',
                           }}
                         >
-                          <CheckCircle size={15} /> {submittingAction ? 'Authorizing...' : 'Authorize & Approve DCR Note'}
+                          <CheckCircle size={15} /> {submittingAction ? 'Publishing...' : 'Approve and publish revised document'}
                         </button>
                       </>
                     )}
@@ -900,9 +904,12 @@ export default function DocumentControlDCRPage() {
       {/* Raise Change Request Modal */}
       {showRaiseModal && (
         <DCRSubmissionModal
-          onClose={() => setShowRaiseModal(false)}
-          onSuccess={() => {
+          dcr={editingDcr}
+          onClose={() => { setShowRaiseModal(false); setEditingDcr(null); }}
+          onSuccess={record => {
             setShowRaiseModal(false);
+            setEditingDcr(null);
+            setSelectedDcr(record);
             fetchDCRs();
           }}
         />

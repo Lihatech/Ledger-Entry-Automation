@@ -44,9 +44,14 @@ void main() {
     final doc = Document.fromJson({
       'id': 'document-uuid', 'reviewed_by': 12, 'approved_by': 13,
       'reviewed_at': '2026-12-03T10:00:00Z', 'status': 'awaiting_approval',
+      'revision_number': 2, 'is_latest_revision': false,
+      'my_permissions': {'can_edit': false},
     });
     expect(doc.reviewerId, '12');
     expect(doc.approverId, '13');
     expect(doc.reviewedAt, isNotNull);
+    expect(doc.versionNumber, 2);
+    expect(doc.isLatestRevision, isFalse);
+    expect(doc.canEdit, isFalse);
   });
 }

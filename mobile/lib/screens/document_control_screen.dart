@@ -4,14 +4,16 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:open_filex/open_filex.dart';
 import '../providers/auth_provider.dart';
 import '../services/document_control_service.dart';
-import '../widgets/dcr_action_dialog.dart';
+import 'dcr_detail_screen.dart';
 import '../widgets/dcr_notifications_sheet.dart';
 import '../widgets/dcr_submission_sheet.dart';
 import 'document_detail_screen.dart';
 
 class DocumentControlScreen extends StatefulWidget {
   final int initialTab;
-  const DocumentControlScreen({super.key, this.initialTab = 0});
+  final String? initialDcrId;
+  final String? initialDocumentId;
+  const DocumentControlScreen({super.key, this.initialTab = 0, this.initialDcrId, this.initialDocumentId});
 
   @override
   State<DocumentControlScreen> createState() => _DocumentControlScreenState();
@@ -74,6 +76,14 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
     _loadDocs();
     _loadDcrs();
     _loadUnreadCount();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.initialDcrId != null) {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => DCRDetailScreen(id: widget.initialDcrId!)));
+      } else if (widget.initialDocumentId != null) {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => DocumentDetailScreen(documentId: widget.initialDocumentId!)));
+      }
+    });
   }
 
   @override
@@ -495,7 +505,7 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
                       ),
                     ),
                   const Spacer(),
-                  if (canSubmitDCR)
+                  if (canSubmitDCR && doc.canEdit && doc.isLatestRevision && doc.status == 'approved')
                     TextButton.icon(
                       onPressed: () => DCRSubmissionSheet.show(
                         context,
@@ -599,7 +609,7 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
     final isReviewer = !auth.isOperator && dcr.reviewerId == auth.userId &&
         (auth.isInspector || auth.hasAccess('document.dcr.review'));
     final isApprover = !auth.isOperator && dcr.approverId == auth.userId &&
-        (auth.isInspector || auth.hasAccess('document.dcr.approve') || isReviewer);
+        (auth.isInspector || auth.hasAccess('document.dcr.approve'));
     final canReview = dcr.status == 'awaiting_review' && isReviewer;
     final canApprove = dcr.status == 'awaiting_approval' && isApprover;
 
@@ -700,64 +710,14 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
             ],
 
             const SizedBox(height: 12),
-            // Footer: Requestor & Actions
-            Row(
-              children: [
-                const Icon(Icons.person_outline_rounded, size: 14, color: Color(0xFF94A3B8)),
-                const SizedBox(width: 4),
-                Text(
-                  'By ${dcr.requestorName}',
-                  style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
-                ),
-                const Spacer(),
-
-                // Action buttons for Reviewer or Approver
-                if (canReview)
-                  ElevatedButton(
-                    onPressed: () => DCRActionDialog.show(
-                      context,
-                      dcr: dcr,
-                      actionType: 'review',
-                      onSuccess: () {
-                        _loadDcrs();
-                        _loadUnreadCount();
-                      },
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF7C3AED),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                    child: const Text('Review', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                  ),
-
-                if (canApprove)
-                  ElevatedButton(
-                    onPressed: () => DCRActionDialog.show(
-                      context,
-                      dcr: dcr,
-                      actionType: 'approval',
-                      onSuccess: () {
-                        _loadDcrs();
-                        _loadDocs();
-                        _loadUnreadCount();
-                      },
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF059669),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                    child: const Text('Approve', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                  ),
-              ],
-            ),
+            // Open the complete file set before making a decision.
+            Wrap(spacing: 12, runSpacing: 8, children: [
+              Text('By ${dcr.requestorName}'),
+              TextButton(onPressed: () async {
+                await Navigator.push(context, MaterialPageRoute(builder: (_) => DCRDetailScreen(id: dcr.id)));
+                if (mounted) { _loadDcrs(); _loadDocs(); _loadUnreadCount(); }
+              }, child: Text(canReview ? 'Open / Review' : canApprove ? 'Open / Approve' : 'Open DCR')),
+            ]),
           ],
         ),
       ),

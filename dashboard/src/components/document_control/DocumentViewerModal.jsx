@@ -3,6 +3,7 @@ import {
   X, Download, ExternalLink, FileText, AlertCircle,
   Maximize2, Minimize2, Edit3, Calendar, Tag, CheckCircle, Shield, RefreshCw, AlertTriangle, Printer
 } from 'lucide-react';
+import DocumentVersionHistory from './DocumentVersionHistory';
 import { useAuth } from '../../context/AuthContext';
 import { submitForReview, approveDocument, rejectDocument, getDownloadUrl, downloadDocument } from '../../api/documentControl';
 
@@ -23,6 +24,7 @@ export default function DocumentViewerModal({ doc, onClose, onRequestDCR, canReq
   const [rejectComment, setRejectComment] = useState('');
   const [rejectError, setRejectError] = useState('');
   const [actionSuccessMsg, setActionSuccessMsg] = useState('');
+  const [showVersions, setShowVersions] = useState(false);
 
   useEffect(() => {
     setCurrentDoc(doc);
@@ -349,7 +351,7 @@ export default function DocumentViewerModal({ doc, onClose, onRequestDCR, canReq
               </button>
             )}
 
-            {canRequestDCR && (
+            {canRequestDCR && currentDoc.is_latest_revision && currentDoc.status === 'approved' && (
               <button
                 onClick={() => {
                   onClose();
@@ -472,6 +474,8 @@ export default function DocumentViewerModal({ doc, onClose, onRequestDCR, canReq
           </div>
         </div>
 
+        {showVersions && <DocumentVersionHistory documentId={currentDoc.id} onClose={() => setShowVersions(false)} onSelect={version => { setCurrentDoc(version); setShowVersions(false); }} />}
+        <button onClick={() => setShowVersions(true)} style={{ padding: 10 }}>Version history / change report</button>
         {/* Sign-off & Audit Strip */}
         <div style={{
           padding: '8px 22px',
