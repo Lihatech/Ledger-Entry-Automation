@@ -1,9 +1,38 @@
-import React, { useState, useEffect } from 'react';
-import { Download, AlertCircle, FileSpreadsheet } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Download, AlertCircle, FileSpreadsheet, BarChart3, Table2, Activity, Clock, PackageCheck, ShieldCheck } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ReferenceLine,
+  Cell,
+} from 'recharts';
 import Header from '../components/layout/Header';
 import Breadcrumbs from '../components/layout/Breadcrumbs';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import api from '../api/axios';
+
+const DOWNTIME_LABELS = [
+  { key: 'st', code: 'ST', label: 'Setup / Tooling', color: '#6366f1' },
+  { key: 'nl', code: 'NL', label: 'No Load', color: '#0ea5e9' },
+  { key: 'no', code: 'NO', label: 'No Operator', color: '#f59e0b' },
+  { key: 'mm', code: 'MM', label: 'Machine Maint.', color: '#ef4444' },
+  { key: 'ow', code: 'OW', label: 'Other / Waiting', color: '#8b5cf6' },
+  { key: 'pf', code: 'PF', label: 'Power Failure', color: '#64748b' },
+];
+
+function getOeeColor(val) {
+  if (val >= 85) return '#047857';
+  if (val >= 65) return '#d97706';
+  return '#dc2626';
+}
 
 export default function OEEReportPage() {
   const [machines, setMachines] = useState([]);
@@ -18,6 +47,8 @@ export default function OEEReportPage() {
   const [selectedYear, setSelectedYear] = useState(today.getFullYear());
   
   const [reportData, setReportData] = useState(null);
+  const [activePage, setActivePage] = useState('graphs'); // 'graphs' | 'table'
+  const [showComponents, setShowComponents] = useState(true);
 
   // Fetch Machines
   useEffect(() => {
@@ -131,6 +162,70 @@ export default function OEEReportPage() {
   const years = Array.from({ length: Math.max(3, currentYear - 2024 + 2) }, (_, i) => 2024 + i);
   const hasSubmittedReports = reportData?.data?.some(row => row.has_report) || false;
 
+  const analytics = useMemo(() => {
+    const rows = (reportData?.data || []).filter(r => r.has_report);
+    if (rows.length === 0) return null;
+
+    const avg = (arr, key) =>
+      Number((arr.reduce((sum, r) => sum + (Number(r[key]) || 0), 0) / arr.length).toFixed(1));
+    const sumOf = (arr, key) =>
+      arr.reduce((sum, r) => sum + (Number(r[key]) || 0), 0);
+
+    const summary = {
+      oee: avg(rows, 'oee'),
+      availability: avg(rows, 'availability'),
+      performance: avg(rows, 'performance'),
+      quality: avg(rows, 'quality_rate'),
+      totalQty: sumOf(rows, 'total_qty'),
+      totalRejection: sumOf(rows, 'rejection'),
+      totalDowntime: sumOf(rows, 'downtime_losses'),
+      totalOperating: sumOf(rows, 'operating_time'),
+      shiftsCount: rows.length,
+    };
+
+    const byDayMap = new Map();
+    rows.forEach(r => {
+      if (!byDayMap.has(r.date)) byDayMap.set(r.date, []);
+      byDayMap.get(r.date).push(r);
+    });
+    const dailyData = Array.from(byDayMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, dayRows]) => ({
+        date,
+        day: date.slice(-2),
+        oee: avg(dayRows, 'oee'),
+        availability: avg(dayRows, 'availability'),
+        performance: avg(dayRows, 'performance'),
+        quality: avg(dayRows, 'quality_rate'),
+        qty: sumOf(dayRows, 'total_qty'),
+        rejection: sumOf(dayRows, 'rejection'),
+        downtime: sumOf(dayRows, 'downtime_losses'),
+      }));
+
+    const downtimeBreakdown = DOWNTIME_LABELS.map(item => ({
+      code: item.code,
+      name: `${item.code} (${item.label})`,
+      minutes: rows.reduce((sum, r) => sum + (Number(r.downtimes?.[item.key]) || 0), 0),
+      color: item.color,
+    })).sort((a, b) => b.minutes - a.minutes);
+
+    const byShiftMap = new Map();
+    rows.forEach(r => {
+      const s = r.shift || 'Unknown';
+      if (!byShiftMap.has(s)) byShiftMap.set(s, []);
+      byShiftMap.get(s).push(r);
+    });
+    const shiftData = Array.from(byShiftMap.entries()).map(([shift, sRows]) => ({
+      shift,
+      oee: avg(sRows, 'oee'),
+      availability: avg(sRows, 'availability'),
+      performance: avg(sRows, 'performance'),
+      quality: avg(sRows, 'quality_rate'),
+    }));
+
+    return { summary, dailyData, downtimeBreakdown, shiftData };
+  }, [reportData]);
+
   return (
     <>
       <Header
@@ -148,35 +243,88 @@ export default function OEEReportPage() {
               { label: 'OEE Reports' }
             ]} />
             
-            <button
-              onClick={handleDownload}
-              disabled={downloading || !selectedMachine || !hasSubmittedReports}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '10px 20px',
-                background: (downloading || !selectedMachine || !hasSubmittedReports) ? '#9CA3AF' : '#1D4ED8',
-                color: 'white',
-                border: 'none',
-                borderRadius: '8px',
-                fontWeight: 600,
-                cursor: (downloading || !selectedMachine || !hasSubmittedReports) ? 'not-allowed' : 'pointer',
-                transition: 'background 0.2s'
-              }}
-            >
-              {downloading ? (
-                <>
-                  <LoadingSpinner size={16} color="white" />
-                  Generating...
-                </>
-              ) : (
-                <>
-                  <FileSpreadsheet size={18} />
-                  Download Excel
-                </>
-              )}
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div style={{
+                display: 'inline-flex',
+                background: '#F1F5F9',
+                padding: '4px',
+                borderRadius: '10px',
+                border: '1px solid #E2E8F0',
+              }}>
+                <button
+                  type="button"
+                  onClick={() => setActivePage('graphs')}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '8px 14px',
+                    borderRadius: '7px',
+                    border: 'none',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    background: activePage === 'graphs' ? '#FFFFFF' : 'transparent',
+                    color: activePage === 'graphs' ? '#1D4ED8' : '#64748B',
+                    boxShadow: activePage === 'graphs' ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
+                  }}
+                >
+                  <BarChart3 size={15} />
+                  OEE Graphs
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActivePage('table')}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '8px 14px',
+                    borderRadius: '7px',
+                    border: 'none',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    background: activePage === 'table' ? '#FFFFFF' : 'transparent',
+                    color: activePage === 'table' ? '#1D4ED8' : '#64748B',
+                    boxShadow: activePage === 'table' ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
+                  }}
+                >
+                  <Table2 size={15} />
+                  Data Table
+                </button>
+              </div>
+
+              <button
+                onClick={handleDownload}
+                disabled={downloading || !selectedMachine || !hasSubmittedReports}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '10px 20px',
+                  background: (downloading || !selectedMachine || !hasSubmittedReports) ? '#9CA3AF' : '#1D4ED8',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '8px',
+                  fontWeight: 600,
+                  cursor: (downloading || !selectedMachine || !hasSubmittedReports) ? 'not-allowed' : 'pointer',
+                  transition: 'background 0.2s'
+                }}
+              >
+                {downloading ? (
+                  <>
+                    <LoadingSpinner size={16} color="white" />
+                    Generating...
+                  </>
+                ) : (
+                  <>
+                    <FileSpreadsheet size={18} />
+                    Download Excel
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           {/* Filters */}
@@ -266,25 +414,200 @@ export default function OEEReportPage() {
             </div>
           )}
 
-          {/* Data Table Area */}
-          <div style={{
-            background: 'white',
-            borderRadius: '12px',
-            border: '1px solid #E5E7EB',
-            overflow: 'hidden',
-            boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)'
-          }}>
-            {fetchingData ? (
-              <div style={{ padding: '60px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px' }}>
-                <LoadingSpinner size={32} />
-                <span style={{ color: '#6B7280', fontSize: '14px' }}>Loading OEE data...</span>
-              </div>
-            ) : !reportData || reportData.data.length === 0 ? (
-              <div style={{ padding: '60px', textAlign: 'center', color: '#6B7280' }}>
-                <FileSpreadsheet size={48} style={{ margin: '0 auto', marginBottom: '16px', opacity: 0.2 }} />
-                <p>No production records found for {months.find(m => m.value === selectedMonth)?.label} {selectedYear}.</p>
+          {/* Page 1: Graphs & Insights OR Page 2: Data Table */}
+          {fetchingData ? (
+            <div style={{
+              background: 'white', borderRadius: '12px', border: '1px solid #E5E7EB',
+              padding: '60px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px'
+            }}>
+              <LoadingSpinner size={32} />
+              <span style={{ color: '#6B7280', fontSize: '14px' }}>Loading OEE data...</span>
+            </div>
+          ) : !reportData || reportData.data.length === 0 ? (
+            <div style={{
+              background: 'white', borderRadius: '12px', border: '1px solid #E5E7EB',
+              padding: '60px', textAlign: 'center', color: '#6B7280'
+            }}>
+              <FileSpreadsheet size={48} style={{ margin: '0 auto', marginBottom: '16px', opacity: 0.2 }} />
+              <p>No production records found for {months.find(m => m.value === selectedMonth)?.label} {selectedYear}.</p>
+            </div>
+          ) : activePage === 'graphs' ? (
+            !analytics ? (
+              <div style={{
+                background: 'white', borderRadius: '12px', border: '1px solid #E5E7EB',
+                padding: '60px', textAlign: 'center', color: '#6B7280'
+              }}>
+                <BarChart3 size={48} style={{ margin: '0 auto', marginBottom: '16px', opacity: 0.2 }} />
+                <p>No submitted OEE reports yet for {months.find(m => m.value === selectedMonth)?.label} {selectedYear}.</p>
               </div>
             ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                {/* 4 KPI Summary Cards */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
+                  <div style={{ background: 'white', borderRadius: '12px', padding: '18px 20px', border: '1px solid #E5E7EB', borderLeft: `4px solid ${getOeeColor(analytics.summary.oee)}` }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#6B7280', fontSize: '13px', fontWeight: 600 }}>
+                      <span>Overall OEE</span>
+                      <Activity size={16} color={getOeeColor(analytics.summary.oee)} />
+                    </div>
+                    <div style={{ fontSize: '28px', fontWeight: 800, color: getOeeColor(analytics.summary.oee), margin: '6px 0 4px' }}>
+                      {analytics.summary.oee}%
+                    </div>
+                    <div style={{ fontSize: '12px', color: '#6B7280' }}>
+                      Across {analytics.summary.shiftsCount} submitted shift(s) (Target: 85%)
+                    </div>
+                  </div>
+
+                  <div style={{ background: 'white', borderRadius: '12px', padding: '18px 20px', border: '1px solid #E5E7EB', borderLeft: '4px solid #0ea5e9' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#6B7280', fontSize: '13px', fontWeight: 600 }}>
+                      <span>Availability</span>
+                      <Clock size={16} color="#0ea5e9" />
+                    </div>
+                    <div style={{ fontSize: '28px', fontWeight: 800, color: '#0f172a', margin: '6px 0 4px' }}>
+                      {analytics.summary.availability}%
+                    </div>
+                    <div style={{ fontSize: '12px', color: '#6B7280' }}>
+                      {analytics.summary.totalDowntime} mins downtime loss
+                    </div>
+                  </div>
+
+                  <div style={{ background: 'white', borderRadius: '12px', padding: '18px 20px', border: '1px solid #E5E7EB', borderLeft: '4px solid #8b5cf6' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#6B7280', fontSize: '13px', fontWeight: 600 }}>
+                      <span>Performance</span>
+                      <PackageCheck size={16} color="#8b5cf6" />
+                    </div>
+                    <div style={{ fontSize: '28px', fontWeight: 800, color: '#0f172a', margin: '6px 0 4px' }}>
+                      {analytics.summary.performance}%
+                    </div>
+                    <div style={{ fontSize: '12px', color: '#6B7280' }}>
+                      {analytics.summary.totalQty.toLocaleString()} total parts produced
+                    </div>
+                  </div>
+
+                  <div style={{ background: 'white', borderRadius: '12px', padding: '18px 20px', border: '1px solid #E5E7EB', borderLeft: '4px solid #10b981' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#6B7280', fontSize: '13px', fontWeight: 600 }}>
+                      <span>Quality Rate</span>
+                      <ShieldCheck size={16} color="#10b981" />
+                    </div>
+                    <div style={{ fontSize: '28px', fontWeight: 800, color: '#0f172a', margin: '6px 0 4px' }}>
+                      {analytics.summary.quality}%
+                    </div>
+                    <div style={{ fontSize: '12px', color: '#6B7280' }}>
+                      {analytics.summary.totalRejection.toLocaleString()} rejected parts
+                    </div>
+                  </div>
+                </div>
+
+                {/* Chart 1: Daily OEE & A/P/Q Trend */}
+                <div style={{ background: 'white', borderRadius: '12px', padding: '20px', border: '1px solid #E5E7EB' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#111827' }}>Daily OEE Trend</h3>
+                      <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: '#6B7280' }}>Day-by-day OEE %, Availability, Performance & Quality</p>
+                    </div>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', color: '#374151', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={showComponents}
+                        onChange={(e) => setShowComponents(e.target.checked)}
+                      />
+                      Show A / P / Q breakdown lines
+                    </label>
+                  </div>
+                  <div style={{ width: '100%', height: 300 }}>
+                    <ResponsiveContainer>
+                      <LineChart data={analytics.dailyData} margin={{ top: 10, right: 20, left: 0, bottom: 5 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
+                        <XAxis dataKey="day" tick={{ fontSize: 12, fill: '#4B5563' }} />
+                        <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 12, fill: '#4B5563' }} />
+                        <Tooltip formatter={(value) => `${value}%`} labelFormatter={(label, payload) => payload?.[0]?.payload?.date || `Day ${label}`} />
+                        <Legend />
+                        <ReferenceLine y={85} stroke="#047857" strokeDasharray="4 4" label={{ value: 'Target 85%', position: 'right', fill: '#047857', fontSize: 11 }} />
+                        <Line type="monotone" dataKey="oee" name="OEE %" stroke="#1D4ED8" strokeWidth={3} dot={{ r: 4 }} activeDot={{ r: 6 }} />
+                        {showComponents && (
+                          <>
+                            <Line type="monotone" dataKey="availability" name="Availability %" stroke="#0ea5e9" strokeWidth={1.8} dot={false} />
+                            <Line type="monotone" dataKey="performance" name="Performance %" stroke="#8b5cf6" strokeWidth={1.8} dot={false} />
+                            <Line type="monotone" dataKey="quality" name="Quality %" stroke="#10b981" strokeWidth={1.8} dot={false} />
+                          </>
+                        )}
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                {/* Row of 2 Charts: Downtime Losses + Shift Comparison */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '20px' }}>
+                  {/* Chart 2: Downtime Losses Breakdown */}
+                  <div style={{ background: 'white', borderRadius: '12px', padding: '20px', border: '1px solid #E5E7EB' }}>
+                    <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#111827' }}>Downtime Losses Breakdown</h3>
+                    <p style={{ margin: '2px 0 16px', fontSize: '12.5px', color: '#6B7280' }}>Total lost minutes by reason (highest to lowest)</p>
+                    <div style={{ width: '100%', height: 260 }}>
+                      <ResponsiveContainer>
+                        <BarChart data={analytics.downtimeBreakdown} layout="vertical" margin={{ top: 5, right: 20, left: 20, bottom: 5 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
+                          <XAxis type="number" unit="m" tick={{ fontSize: 12, fill: '#4B5563' }} />
+                          <YAxis type="category" dataKey="name" width={145} tick={{ fontSize: 12, fill: '#374151' }} />
+                          <Tooltip formatter={(val) => `${val} mins`} />
+                          <Bar dataKey="minutes" name="Downtime (mins)" radius={[0, 6, 6, 0]}>
+                            {analytics.downtimeBreakdown.map((entry, i) => (
+                              <Cell key={i} fill={entry.color} />
+                            ))}
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+
+                  {/* Chart 3: Shift-wise Comparison */}
+                  <div style={{ background: 'white', borderRadius: '12px', padding: '20px', border: '1px solid #E5E7EB' }}>
+                    <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#111827' }}>Shift-wise Comparison</h3>
+                    <p style={{ margin: '2px 0 16px', fontSize: '12.5px', color: '#6B7280' }}>Average Availability, Performance, Quality & OEE per shift</p>
+                    <div style={{ width: '100%', height: 260 }}>
+                      <ResponsiveContainer>
+                        <BarChart data={analytics.shiftData} margin={{ top: 5, right: 15, left: 0, bottom: 5 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
+                          <XAxis dataKey="shift" tick={{ fontSize: 12, fill: '#374151' }} />
+                          <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 12, fill: '#4B5563' }} />
+                          <Tooltip formatter={(val) => `${val}%`} />
+                          <Legend />
+                          <Bar dataKey="availability" name="Availability" fill="#0ea5e9" radius={[4, 4, 0, 0]} />
+                          <Bar dataKey="performance" name="Performance" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
+                          <Bar dataKey="quality" name="Quality" fill="#10b981" radius={[4, 4, 0, 0]} />
+                          <Bar dataKey="oee" name="OEE" fill="#1D4ED8" radius={[4, 4, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Chart 4: Production Qty vs Rejection */}
+                <div style={{ background: 'white', borderRadius: '12px', padding: '20px', border: '1px solid #E5E7EB' }}>
+                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#111827' }}>Daily Production Output vs. Rejections</h3>
+                  <p style={{ margin: '2px 0 16px', fontSize: '12.5px', color: '#6B7280' }}>Total parts produced compared to rejected parts each day</p>
+                  <div style={{ width: '100%', height: 260 }}>
+                    <ResponsiveContainer>
+                      <BarChart data={analytics.dailyData} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
+                        <XAxis dataKey="day" tick={{ fontSize: 12, fill: '#4B5563' }} />
+                        <YAxis tick={{ fontSize: 12, fill: '#4B5563' }} />
+                        <Tooltip labelFormatter={(label, payload) => payload?.[0]?.payload?.date || `Day ${label}`} />
+                        <Legend />
+                        <Bar dataKey="qty" name="Total Qty" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="rejection" name="Rejection Qty" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              </div>
+            )
+          ) : (
+            <div style={{
+              background: 'white',
+              borderRadius: '12px',
+              border: '1px solid #E5E7EB',
+              overflow: 'hidden',
+              boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)'
+            }}>
               <div style={{ overflowX: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', whiteSpace: 'nowrap' }}>
                   <thead>
@@ -365,8 +688,8 @@ export default function OEEReportPage() {
                   </tbody>
                 </table>
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
     </>
