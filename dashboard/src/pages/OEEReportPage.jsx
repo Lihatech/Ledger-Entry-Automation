@@ -42,9 +42,11 @@ export default function OEEReportPage() {
   const [error, setError] = useState('');
   
   const today = new Date();
+  const formatISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const firstOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
   const [selectedMachine, setSelectedMachine] = useState('');
-  const [selectedMonth, setSelectedMonth] = useState(today.getMonth() + 1); // 1-12
-  const [selectedYear, setSelectedYear] = useState(today.getFullYear());
+  const [fromDate, setFromDate] = useState(formatISO(firstOfMonth));
+  const [toDate, setToDate] = useState(formatISO(today));
   
   const [reportData, setReportData] = useState(null);
   const [activePage, setActivePage] = useState('graphs'); // 'graphs' | 'table'
@@ -72,10 +74,15 @@ export default function OEEReportPage() {
 
   // Fetch Report Data when filters change
   useEffect(() => {
-    if (!selectedMachine || !selectedMonth || !selectedYear) return;
-    
+    if (!selectedMachine || !fromDate || !toDate) return;
+    if (fromDate > toDate) {
+      setError('From Date cannot be after To Date.');
+      setReportData(null);
+      return;
+    }
+
     const controller = new AbortController();
-    
+
     const fetchReportData = async () => {
       try {
         setFetchingData(true);
@@ -83,8 +90,8 @@ export default function OEEReportPage() {
         const response = await api.get('/api/analytics/oee-report/data/', {
           params: {
             machine: selectedMachine,
-            month: selectedMonth,
-            year: selectedYear
+            start_date: fromDate,
+            end_date: toDate,
           },
           signal: controller.signal
         });
@@ -92,7 +99,7 @@ export default function OEEReportPage() {
       } catch (err) {
         if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') return;
         console.error('Failed to fetch report data:', err);
-        setError('Failed to load OEE report data.');
+        setError(err.response?.data?.error || 'Failed to load OEE report data.');
         setReportData(null);
       } finally {
         if (!controller.signal.aborted) {
@@ -100,23 +107,23 @@ export default function OEEReportPage() {
         }
       }
     };
-    
+
     fetchReportData();
     return () => controller.abort();
-  }, [selectedMachine, selectedMonth, selectedYear]);
+  }, [selectedMachine, fromDate, toDate]);
 
   const handleDownload = async () => {
-    if (!selectedMachine) return;
+    if (!selectedMachine || !fromDate || !toDate) return;
 
     try {
       setDownloading(true);
       setError('');
-      
+
       const response = await api.get('/api/analytics/oee-report/export/', {
         params: {
           machine: selectedMachine,
-          month: selectedMonth,
-          year: selectedYear
+          start_date: fromDate,
+          end_date: toDate,
         },
         responseType: 'blob',
       });
@@ -124,8 +131,8 @@ export default function OEEReportPage() {
       const blob = new Blob([response.data], { 
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' 
       });
-      
-      let filename = `OEE_Report_${selectedMachine}_${selectedYear}_${String(selectedMonth).padStart(2, '0')}.xlsx`;
+
+      let filename = `OEE_Report_${selectedMachine}_${fromDate}_to_${toDate}.xlsx`;
       const disposition = response.headers['content-disposition'];
       if (disposition && disposition.indexOf('filename=') !== -1) {
         const matches = /filename="([^"]*)"/.exec(disposition);
@@ -138,7 +145,7 @@ export default function OEEReportPage() {
       link.setAttribute('download', filename);
       document.body.appendChild(link);
       link.click();
-      
+
       link.parentNode.removeChild(link);
       window.URL.revokeObjectURL(url);
     } catch (err) {
@@ -149,17 +156,6 @@ export default function OEEReportPage() {
     }
   };
 
-  const months = [
-    { value: 1, label: 'January' }, { value: 2, label: 'February' },
-    { value: 3, label: 'March' }, { value: 4, label: 'April' },
-    { value: 5, label: 'May' }, { value: 6, label: 'June' },
-    { value: 7, label: 'July' }, { value: 8, label: 'August' },
-    { value: 9, label: 'September' }, { value: 10, label: 'October' },
-    { value: 11, label: 'November' }, { value: 12, label: 'December' }
-  ];
-
-  const currentYear = today.getFullYear();
-  const years = Array.from({ length: Math.max(3, currentYear - 2024 + 2) }, (_, i) => 2024 + i);
   const hasSubmittedReports = reportData?.data?.some(row => row.has_report) || false;
 
   const analytics = useMemo(() => {
@@ -220,7 +216,7 @@ export default function OEEReportPage() {
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([date, dayRows]) => ({
         date,
-        day: date.slice(-2),
+        day: date.slice(5),
         oee: avg(dayRows, 'oee'),
         availability: avg(dayRows, 'availability'),
         performance: avg(dayRows, 'performance'),
@@ -409,40 +405,38 @@ export default function OEEReportPage() {
               )}
             </div>
 
-            <div style={{ width: '200px' }}>
+            <div style={{ width: '190px' }}>
               <label style={{ display: 'block', marginBottom: '6px', fontWeight: 600, color: '#374151', fontSize: '14px' }}>
-                Month
+                From Date
               </label>
-              <select
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(Number(e.target.value))}
+              <input
+                type="date"
+                value={fromDate}
+                max={toDate || undefined}
+                onChange={(e) => setFromDate(e.target.value)}
                 style={{
-                  width: '100%', padding: '10px 12px', borderRadius: '8px',
-                  border: '1px solid #D1D5DB', fontSize: '15px', outline: 'none'
+                  width: '100%', padding: '9px 12px', borderRadius: '8px',
+                  border: '1px solid #D1D5DB', fontSize: '14px', outline: 'none',
+                  boxSizing: 'border-box',
                 }}
-              >
-                {months.map(m => (
-                  <option key={m.value} value={m.value}>{m.label}</option>
-                ))}
-              </select>
+              />
             </div>
 
-            <div style={{ width: '150px' }}>
+            <div style={{ width: '190px' }}>
               <label style={{ display: 'block', marginBottom: '6px', fontWeight: 600, color: '#374151', fontSize: '14px' }}>
-                Year
+                To Date
               </label>
-              <select
-                value={selectedYear}
-                onChange={(e) => setSelectedYear(Number(e.target.value))}
+              <input
+                type="date"
+                value={toDate}
+                min={fromDate || undefined}
+                onChange={(e) => setToDate(e.target.value)}
                 style={{
-                  width: '100%', padding: '10px 12px', borderRadius: '8px',
-                  border: '1px solid #D1D5DB', fontSize: '15px', outline: 'none'
+                  width: '100%', padding: '9px 12px', borderRadius: '8px',
+                  border: '1px solid #D1D5DB', fontSize: '14px', outline: 'none',
+                  boxSizing: 'border-box',
                 }}
-              >
-                {years.map(y => (
-                  <option key={y} value={y}>{y}</option>
-                ))}
-              </select>
+              />
             </div>
           </div>
 
@@ -473,7 +467,7 @@ export default function OEEReportPage() {
               padding: '60px', textAlign: 'center', color: '#6B7280'
             }}>
               <FileSpreadsheet size={48} style={{ margin: '0 auto', marginBottom: '16px', opacity: 0.2 }} />
-              <p>No production records found for {months.find(m => m.value === selectedMonth)?.label} {selectedYear}.</p>
+              <p>No production records found for {fromDate} to {toDate}.</p>
             </div>
           ) : activePage === 'graphs' ? (
             !analytics ? (
@@ -482,7 +476,7 @@ export default function OEEReportPage() {
                 padding: '60px', textAlign: 'center', color: '#6B7280'
               }}>
                 <BarChart3 size={48} style={{ margin: '0 auto', marginBottom: '16px', opacity: 0.2 }} />
-                <p>No submitted OEE reports yet for {months.find(m => m.value === selectedMonth)?.label} {selectedYear}.</p>
+                <p>No submitted OEE reports yet for {fromDate} to {toDate}.</p>
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>

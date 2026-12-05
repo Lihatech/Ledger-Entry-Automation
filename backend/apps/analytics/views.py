@@ -466,24 +466,37 @@ class MonthlyOEEReportView(APIView):
     access_key = 'quality.analytics.view'
 
     def get(self, request):
+        from datetime import datetime
         machine_code = request.query_params.get('machine')
+        start_str = request.query_params.get('start_date')
+        end_str = request.query_params.get('end_date')
         year_str = request.query_params.get('year')
         month_str = request.query_params.get('month')
 
-        if not all([machine_code, year_str, month_str]):
+        if start_str and end_str:
+            try:
+                start_dt = datetime.strptime(start_str, "%Y-%m-%d").date()
+                year = start_dt.year
+                month = start_dt.month
+            except ValueError:
+                return Response({"error": "start_date must be YYYY-MM-DD."}, status=400)
+        elif all([machine_code, year_str, month_str]):
+            try:
+                year = int(year_str)
+                month = int(month_str)
+            except ValueError:
+                return Response(
+                    {"error": "year and month must be valid integers."},
+                    status=400
+                )
+        else:
             return Response(
-                {"error": "machine, year, and month parameters are required."},
+                {"error": "machine and either (start_date, end_date) or (year, month) are required."},
                 status=400
             )
 
-        try:
-            year = int(year_str)
-            month = int(month_str)
-        except ValueError:
-            return Response(
-                {"error": "year and month must be valid integers."},
-                status=400
-            )
+        if not machine_code:
+            return Response({"error": "machine parameter is required."}, status=400)
 
         from apps.inspections.models import DailyProductionReport
         has_reports = DailyProductionReport.objects.filter(
@@ -525,35 +538,57 @@ class OEEDataAPIView(APIView):
     access_key = 'quality.analytics.view'
 
     def get(self, request):
+        from datetime import date, datetime, timedelta
+        import calendar
+        import uuid
+
         machine_code = request.query_params.get('machine')
+        start_str = request.query_params.get('start_date')
+        end_str = request.query_params.get('end_date')
         year_str = request.query_params.get('year')
         month_str = request.query_params.get('month')
 
-        if not all([machine_code, year_str, month_str]):
+        if not machine_code:
+            return Response({"error": "machine parameter is required."}, status=400)
+
+        if start_str and end_str:
+            try:
+                start_date = datetime.strptime(start_str, "%Y-%m-%d").date()
+                end_date = datetime.strptime(end_str, "%Y-%m-%d").date()
+            except ValueError:
+                return Response({"error": "start_date and end_date must be YYYY-MM-DD."}, status=400)
+            if start_date > end_date:
+                return Response({"error": "start_date cannot be after end_date."}, status=400)
+            if (end_date - start_date).days > 366:
+                return Response({"error": "Date range cannot exceed 366 days."}, status=400)
+            year = start_date.year
+            month = start_date.month
+        elif all([year_str, month_str]):
+            try:
+                year = int(year_str)
+                month = int(month_str)
+            except ValueError:
+                return Response(
+                    {"error": "year and month must be valid integers."},
+                    status=400
+                )
+            num_days = calendar.monthrange(year, month)[1]
+            start_date = date(year, month, 1)
+            end_date = date(year, month, num_days)
+        else:
             return Response(
-                {"error": "machine, year, and month parameters are required."},
+                {"error": "machine and either (start_date, end_date) or (year, month) are required."},
                 status=400
             )
 
-        try:
-            year = int(year_str)
-            month = int(month_str)
-        except ValueError:
-            return Response(
-                {"error": "year and month must be valid integers."},
-                status=400
-            )
-            
         from apps.inspections.models import DailyProductionReport
         from apps.machines.models import Machine
         from apps.parts.models import InspectionTemplate
-        import calendar
 
         machine = Machine.objects.filter(machine_code=machine_code).first()
         reports = DailyProductionReport.objects.filter(
             machine__machine_code=machine_code,
-            date__year=year,
-            date__month=month,
+            date__range=[start_date, end_date],
             status=DailyProductionReport.Status.SUBMITTED
         ).select_related('downtime_report', 'part').order_by('date', 'shift')
 
@@ -567,9 +602,7 @@ class OEEDataAPIView(APIView):
 
         reports_dict = {}
         for r in reports:
-            reports_dict[(r.date.day, r.shift)] = r
-            
-        num_days = calendar.monthrange(year, month)[1]
+            reports_dict[(r.date, r.shift)] = r
 
         default_available = 480
         total_shifts_per_day = 3
@@ -588,14 +621,12 @@ class OEEDataAPIView(APIView):
         dynamic_shifts_list = ['I', 'II', 'III', 'IV'][:total_shifts_per_day]
 
         data = []
-        import uuid
-        from datetime import date
-        for day in range(1, num_days + 1):
-            date_obj = date(year, month, day)
+        date_obj = start_date
+        while date_obj <= end_date:
             date_str = date_obj.strftime("%Y-%m-%d")
-            
+
             for shift_val in dynamic_shifts_list:
-                report = reports_dict.get((day, shift_val))
+                report = reports_dict.get((date_obj, shift_val))
                 
                 available_time = default_available
                 planned_downtime = 0
@@ -670,11 +701,14 @@ class OEEDataAPIView(APIView):
                     "quality_rate": round(quality_rate * 100, 2),
                     "oee": round(oee * 100, 2)
                 })
+            date_obj += timedelta(days=1)
 
         return Response({
             "machine": machine_code,
             "month": month,
             "year": year,
+            "start_date": start_date.strftime("%Y-%m-%d"),
+            "end_date": end_date.strftime("%Y-%m-%d"),
             "month_name": calendar.month_name[month],
             "data": data
         })
