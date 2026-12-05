@@ -50,6 +50,7 @@ const DocumentControlDocumentsPage = lazy(() => import('./pages/DocumentControlD
 const DocumentControlApprovalsPage = lazy(() => import('./pages/DocumentControlApprovalsPage'));
 const DocumentControlDCRPage = lazy(() => import('./pages/DocumentControlDCRPage'));
 const MasterDatabasePage = lazy(() => import('./pages/MasterDatabasePage'));
+const EmployeesMasterPage = lazy(() => import('./pages/EmployeesMasterPage'));
 const MasterDatabaseModulePage = lazy(() => import('./pages/MasterDatabaseModulePage'));
 const CalibrationPage = lazy(() => import('./pages/CalibrationPage'));
 
@@ -387,6 +388,14 @@ export default function App() {
         }
       />
 
+      <Route
+        path="/master-database/employees"
+        element={
+          <ProtectedLayout pendingCount={pendingCount}>
+            <EmployeesMasterPage />
+          </ProtectedLayout>
+        }
+      />
       <Route
         path="/master-database/:moduleSlug"
         element={
