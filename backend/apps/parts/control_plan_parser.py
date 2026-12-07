@@ -497,8 +497,12 @@ def parse_control_plan_workbook(uploaded_file, filename='', machines=None):
             special_class = _get('special_class')
             is_critical = any(tag in special_class.upper() for tag in ('CC', 'SC', 'KC', 'MC', 'CRITICAL'))
 
-            sample_parts = [p for p in (_get('sample_size'), _get('sample_freq')) if p]
-            sample_size = ' / '.join(sample_parts)[:100]
+            s_size = _get('sample_size')
+            s_freq = _get('sample_freq')
+            if s_size and s_freq and s_size.lower() != s_freq.lower():
+                sample_size = f"{s_size} / {s_freq}"[:100]
+            else:
+                sample_size = (s_size or s_freq)[:100]
 
             rows.append({
                 'sheet_name': sheet_name,
