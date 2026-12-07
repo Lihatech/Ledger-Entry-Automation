@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:file_saver/file_saver.dart';
+import 'package:file_picker/file_picker.dart';
 import 'api_service.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -18,6 +19,9 @@ class Document {
   final String status;
   final String revision;
   final String docLevel; // 'L1', 'L2', 'L3', 'L4'
+  final int versionNumber;
+  final bool isLatestRevision;
+  final bool canEdit;
   final String? cloudinaryUrl;
   final String? fileName;
   final int? fileSize;
@@ -39,6 +43,9 @@ class Document {
     required this.status,
     required this.revision,
     this.docLevel = 'L2',
+    this.versionNumber = 1,
+    this.isLatestRevision = true,
+    this.canEdit = false,
     this.cloudinaryUrl,
     this.fileName,
     this.fileSize,
@@ -60,6 +67,9 @@ class Document {
     status: json['status'] as String? ?? 'draft',
     revision: json['revision'] as String? ?? '0',
     docLevel: json['doc_level'] as String? ?? 'L2',
+    versionNumber: json['revision_number'] as int? ?? 1,
+    isLatestRevision: json['is_latest_revision'] as bool? ?? true,
+    canEdit: (json['my_permissions'] as Map?)?['can_edit'] == true,
     cloudinaryUrl:
         (json['delivery_url'] as String?) ??
         (json['cloudinary_url'] as String?),
@@ -103,6 +113,11 @@ class DocumentChangeRequest {
   final String id;
   final String? reviewerId;
   final String? approverId;
+  final String? raisedById;
+  final String changeSummary;
+  final int submissionNumber;
+  final List<Map<String, dynamic>> attachments;
+  final List<Map<String, dynamic>> auditLog;
   final String dcrNumber;
   final String documentId;
   final String documentNumber;
@@ -132,6 +147,11 @@ class DocumentChangeRequest {
     required this.id,
     this.reviewerId,
     this.approverId,
+    this.raisedById,
+    this.changeSummary = '',
+    this.submissionNumber = 1,
+    this.attachments = const [],
+    this.auditLog = const [],
     required this.dcrNumber,
     required this.documentId,
     required this.documentNumber,
@@ -163,6 +183,11 @@ class DocumentChangeRequest {
         id: json['id'].toString(),
         reviewerId: json['assigned_cft_reviewer']?.toString(),
         approverId: json['assigned_approver']?.toString(),
+        raisedById: json['raised_by']?.toString(),
+        changeSummary: json['change_summary'] as String? ?? '',
+        submissionNumber: json['submission_number'] as int? ?? 1,
+        attachments: (json['attachments'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList(),
+        auditLog: (json['audit_log'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList(),
         dcrNumber: json['dcr_number'] as String? ?? '',
         documentId: json['document'] is Map
             ? json['document']['id'] as String? ?? ''
@@ -177,8 +202,8 @@ class DocumentChangeRequest {
             json['change_type_display'] as String? ?? 'Modification',
         reasonForChange: (json['basis_for_change'] ?? json['reason_for_change']) as String? ?? '',
         natureOfChange: (json['document_description'] ?? json['nature_of_change']) as String? ?? '',
-        existingRevision: json['existing_revision'] as String? ?? 'Rev A',
-        proposedRevision: json['proposed_revision'] as String? ?? 'Rev B',
+        existingRevision: 'V${json['document_version'] ?? 1}',
+        proposedRevision: 'V${(json['document_version'] as int? ?? 1) + 1}',
         requestorName: (json['raised_by_name'] ?? json['requestor_name']) as String? ?? '',
         reviewerName: (json['cft_reviewer_name'] ?? json['reviewer_name']) as String?,
         reviewerRole: json['reviewer_role'] as String?,
@@ -188,7 +213,7 @@ class DocumentChangeRequest {
         rejectionStage: json['rejection_stage'] as String?,
         reviewerComments: json['reviewer_comments'] as String?,
         approvalComments: json['approval_comments'] as String?,
-        documentCloudinaryUrl: json['document_cloudinary_url'] as String?,
+        documentCloudinaryUrl: (json['cloudinary_url'] ?? json['document_cloudinary_url']) as String?,
         createdAt: json['created_at'] as String? ?? '',
       );
 }
@@ -465,48 +490,68 @@ class DocumentControlService {
   /// Submit a new DCR (Form DKI/MR/F/05).
   Future<DocumentChangeRequest> submitDCR({
     required String documentId,
-    required String changeType,
     required String reasonForChange,
-    required String existingRevision,
-    required String proposedRevision,
-    String? natureOfChange,
-    String? formDocNo,
-    String? issueNoDate,
-    String? revNoDate,
-    required int reviewerId,
-    int? calibratorId,
+    required String changeSummary,
+    required String natureOfChange,
+    int? reviewerId,
     int? approverId,
+    PlatformFile? revisedFile,
+    List<PlatformFile> evidenceFiles = const [],
+    bool saveDraft = false,
+    String? dcrId,
   }) async {
-    final uri = Uri.parse('$_baseUrl/change-requests/submit/');
-    final body = {
-      'document_id': documentId,
-      'change_type': changeType,
-      'reason_for_change': reasonForChange,
-      'nature_of_change': natureOfChange ?? '',
-      'form_doc_no': formDocNo ?? 'DKI/MR/F/05',
-      'issue_no_date': issueNoDate ?? '01/01.04.2018',
-      'rev_no_date': revNoDate ?? '01/01.04.2018',
-      'existing_revision': existingRevision,
-      'proposed_revision': proposedRevision,
-      'reviewer_id': reviewerId,
-      if (calibratorId != null) 'calibrator_id': calibratorId,
-      'approver_id': approverId,
-    };
-
-    final response = await http.post(
-      uri,
-      headers: await _headers(),
-      body: json.encode(body),
-    );
-    if (response.statusCode == 201) {
-      return DocumentChangeRequest.fromJson(
-        json.decode(response.body) as Map<String, dynamic>,
-      );
+    final request = http.MultipartRequest(dcrId == null ? 'POST' : 'PATCH',
+        Uri.parse(dcrId == null ? '$_baseUrl/change-requests/' : '$_baseUrl/change-requests/$dcrId/'));
+    final headers = await _headers();
+    headers.remove('Content-Type');
+    request.headers.addAll(headers);
+    request.fields.addAll({
+      'document': documentId, 'basis_for_change': reasonForChange,
+      'change_summary': changeSummary, 'document_description': natureOfChange,
+      'save_draft': saveDraft.toString(),
+      'assigned_cft_reviewer': reviewerId?.toString() ?? '',
+      'assigned_approver': approverId?.toString() ?? '',
+    });
+    Future<http.MultipartFile> part(String field, PlatformFile file) async {
+      if (file.bytes != null) return http.MultipartFile.fromBytes(field, file.bytes!, filename: file.name);
+      if (file.path != null) return http.MultipartFile.fromPath(field, file.path!, filename: file.name);
+      throw Exception('Could not read file: ${file.name}');
     }
-    final err = json.decode(response.body);
-    throw Exception(
-      err['error'] ?? 'Failed to submit DCR: ${response.statusCode}',
-    );
+    if (revisedFile != null) request.files.add(await part('revised_file', revisedFile));
+    for (final file in evidenceFiles) {
+      request.files.add(await part('evidence_files', file));
+    }
+    final response = await http.Response.fromStream(await request.send());
+    final data = json.decode(response.body);
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return DocumentChangeRequest.fromJson(data as Map<String, dynamic>);
+    }
+    throw Exception(data.toString());
+  }
+
+  Future<DocumentChangeRequest> reopenDCR(String id) async {
+    final response = await http.post(Uri.parse('$_baseUrl/change-requests/$id/reopen/'), headers: await _headers());
+    if (response.statusCode != 200) throw Exception(json.decode(response.body).toString());
+    return DocumentChangeRequest.fromJson(json.decode(response.body) as Map<String, dynamic>);
+  }
+
+  Future<Map<String, dynamic>> getVersionHistory(String id) async {
+    final response = await http.get(Uri.parse('$_baseUrl/documents/$id/version-history/'), headers: await _headers());
+    if (response.statusCode != 200) throw Exception('Could not load version history.');
+    return json.decode(response.body) as Map<String, dynamic>;
+  }
+
+  Future<String?> downloadChangeReport(String id) async {
+    final response = await http.get(Uri.parse('$_baseUrl/documents/$id/change-report/'), headers: await _headers());
+    if (response.statusCode != 200) throw Exception('Could not download change report.');
+    if (kIsWeb) {
+      await FileSaver.instance.saveFile(name: 'document-change-report', bytes: response.bodyBytes, ext: 'pdf', mimeType: MimeType.pdf);
+      return null;
+    }
+    final dir = await getApplicationDocumentsDirectory();
+    final file = File('${dir.path}/document-change-report-$id.pdf');
+    await file.writeAsBytes(response.bodyBytes);
+    return file.path;
   }
 
   /// Submit review (CFT Reviewer action).

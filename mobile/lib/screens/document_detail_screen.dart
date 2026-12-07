@@ -6,6 +6,7 @@ import '../providers/auth_provider.dart';
 import '../providers/notification_provider.dart';
 import '../services/document_control_service.dart';
 import '../widgets/dcr_submission_sheet.dart';
+import 'document_versions_screen.dart';
 
 class DocumentDetailScreen extends StatefulWidget {
   final String documentId;
@@ -214,7 +215,8 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = Provider.of<AuthProvider>(context);
-    final canSubmitDCR = auth.hasAccess('document.dcr.create') && !auth.isOperator;
+    final canSubmitDCR = auth.hasAccess('document.dcr.create') && !auth.isOperator &&
+        _doc?.status == 'approved' && _doc?.isLatestRevision == true && _doc?.canEdit == true;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -257,6 +259,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                       _buildInfoCard(),
                       const SizedBox(height: 16),
                       _workflowActions(auth),
+                      OutlinedButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DocumentVersionsScreen(documentId: widget.documentId))), child: const Text('Version history / change report')),
                       if (canSubmitDCR) _buildDCRActionBanner(),
                       if (canSubmitDCR) const SizedBox(height: 16),
                       if (_doc?.cloudinaryUrl != null) _buildFileCard(),

@@ -2,6 +2,7 @@ import io
 from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase, override_settings
 from rest_framework.test import APIClient
 from apps.document_control.models import Document, DocumentChangeRequest, DCRNotification, DocumentUserPermission
@@ -71,6 +72,7 @@ class AssignedDocumentWorkflowTests(TestCase):
         self.assertEqual(self.client.post(self.url + 'reject/', {'comment': 'Needs correction'}).status_code, 200)
 
 
+@override_settings(STORAGES={'default': {'BACKEND': 'django.core.files.storage.InMemoryStorage'}, 'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}})
 class DocumentControlSystemTests(TestCase):
     def setUp(self):
         self.client = APIClient()
@@ -306,6 +308,8 @@ class DocumentControlSystemTests(TestCase):
             'document_id': str(self.doc_l2.id),
             'change_type': 'modification',
             'reason_for_change': 'Updated tooling specs',
+            'change_summary': 'Changed tooling specifications',
+            'revised_file': SimpleUploadedFile('revised.pdf', b'%PDF-1.4 revised', content_type='application/pdf'),
             'nature_of_change': 'Modified table in section 3.1',
             'existing_revision': 'Rev A',
             'proposed_revision': 'Rev B',
@@ -346,7 +350,7 @@ class DocumentControlSystemTests(TestCase):
         })
         self.assertEqual(res.status_code, 200)
         dcr.refresh_from_db()
-        self.assertEqual(dcr.status, 'approved')
+        self.assertEqual(dcr.status, 'implemented')
         self.assertEqual(dcr.mr_remarks, 'Approved for release as Rev B.')
 
         # Target document is verified approved
@@ -367,6 +371,8 @@ class DocumentControlSystemTests(TestCase):
             'document_id': str(self.doc_l3.id),
             'change_type': 'deletion',
             'reason_for_change': 'Obsolete step',
+            'change_summary': 'Remove obsolete step',
+            'revised_file': SimpleUploadedFile('revised.pdf', b'%PDF-1.4 revised', content_type='application/pdf'),
             'existing_revision': 'Rev B',
             'proposed_revision': 'Rev C',
             'reviewer_id': self.reviewer.id,

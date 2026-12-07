@@ -64,7 +64,9 @@ from .services.doc_mailer import (
     notify_doc_rejected,
 )
 from .services.dcr_pdf import generate_dcr_pdf
-from common.file_storage import save_uploaded_file
+from common.file_storage import save_uploaded_file, delete_stored_file
+from .services.revisions import store_files, submit_draft, validate_submission, require_current_source, record_event, publish, actor
+from .services.history import version_history, history_pdf
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
@@ -163,7 +165,9 @@ class DocumentViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = Document.objects.select_related(
             'uploaded_by', 'approved_by', 'reviewed_by'
-        ).prefetch_related('allowed_roles').filter(is_latest_revision=True)
+        ).prefetch_related('allowed_roles')
+        if self.action == 'list':
+            qs = qs.filter(is_latest_revision=True)
 
         user = self.request.user
         if not user.has_access('document.view_unapproved'):
@@ -427,8 +431,8 @@ class DocumentViewSet(viewsets.ModelViewSet):
         if doc.reviewed_at is not None or doc.status not in (Document.Status.DRAFT, Document.Status.UNDER_REVIEW):
             return Response({'error': f'Document has already been reviewed or has status {doc.status}.'}, status=400)
 
-        if not doc.approved_by:
-            doc.approved_by = doc.reviewed_by or user
+        if not eligible_assignee(doc.approved_by):
+            return Response({'error': 'An eligible approver must be assigned before review.'}, status=400)
         doc.status = Document.Status.AWAITING_APPROVAL
         doc.reviewed_at = timezone.now()
         if not doc.reviewed_by:
@@ -517,79 +521,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def revise(self, request, pk=None):
-        """Upload a new revision of an existing document."""
-        original = self.get_object()
-        if not request.user.has_access('document.upload'):
-            return Response({'error': 'Permission denied.'}, status=403)
-
-        file = request.FILES.get('file')
-        if not file:
-            return Response({'error': 'A new revision file is required.'}, status=400)
-
-        validation_error = _validate_document_upload(file)
-        if validation_error:
-            return Response({'error': validation_error}, status=400)
-
-        next_rev_num = original.revision_number + 1
-        rev_letter = chr(ord('A') + next_rev_num - 1) if next_rev_num <= 26 else str(next_rev_num)
-        rev_label = f'Rev {rev_letter}'
-
-        file_type = _detect_mime(file)
-        category_name = original.category.name.lower().replace(' ', '_') if original.category else 'general'
-
-        try:
-            upload_result = _upload_document(file, file_type, category_name)
-        except Exception as exc:
-            return Response({'error': f'Upload failed: {exc}'}, status=500)
-
-        root = original.parent_document if original.parent_document else original
-
-        with transaction.atomic():
-            Document.objects.filter(
-                Q(id=root.id) | Q(parent_document=root)
-            ).update(is_latest_revision=False)
-
-            new_doc = Document.objects.create(
-                document_number=original.document_number,
-                title=request.data.get('title') or original.title,
-                description=request.data.get('description') or original.description,
-                category=original.category,
-                doc_level=original.doc_level,
-                status=Document.Status.APPROVED if request.user.has_access('document.approve') else Document.Status.DRAFT,
-                revision=rev_label,
-                revision_number=next_rev_num,
-                is_latest_revision=True,
-                parent_document=root,
-                cloudinary_url=upload_result['secure_url'],
-                cloudinary_public_id=upload_result['public_id'],
-                file_name=file.name,
-                file_size=file.size,
-                file_type=file_type,
-                uploaded_by=request.user,
-                related_part=original.related_part,
-                related_machine=original.related_machine,
-                effective_date=request.data.get('effective_date') or original.effective_date,
-            )
-            new_doc.allowed_roles.set(original.allowed_roles.all())
-            DocumentActivity.objects.create(
-                document=new_doc, action='revised', performed_by=request.user,
-                comment=f'New revision {rev_label} uploaded. Supersedes {original.revision}.',
-            )
-
-            # If this revision is tied to an approved DCR, mark DCR as IMPLEMENTED
-            if dcr_id := request.data.get('dcr_id'):
-                try:
-                    dcr = DocumentChangeRequest.objects.get(id=dcr_id, status=DocumentChangeRequest.Status.APPROVED)
-                    dcr.implemented_revision = new_doc
-                    dcr.implemented_notes = request.data.get('implementation_notes', f'Implemented with {rev_label}')
-                    dcr.implemented_by = request.user
-                    dcr.implemented_at = timezone.now()
-                    dcr.status = DocumentChangeRequest.Status.IMPLEMENTED
-                    dcr.save()
-                except DocumentChangeRequest.DoesNotExist:
-                    pass
-
-        return Response(DocumentListSerializer(new_doc).data, status=status.HTTP_201_CREATED)
+        return Response({'error': 'Attach the revised file to a DCR and submit it for review. Final DCR approval publishes that exact file.'}, status=400)
 
     @action(detail=True, methods=['get'])
     def preview(self, request, pk=None):
@@ -671,6 +603,8 @@ class DocumentViewSet(viewsets.ModelViewSet):
         if not (is_manager or is_owner or has_delete_perm):
             return Response({'error': 'You do not have permission to delete this document.'}, status=status.HTTP_403_FORBIDDEN)
 
+        if doc.change_requests.exists() or doc.parent_document_id or doc.revisions.exists():
+            return Response({'error': 'Documents linked to DCRs or version history cannot be deleted.'}, status=400)
         # In controlled document management, approved documents must be marked obsolete instead of deleted
         if doc.status == Document.Status.APPROVED:
             return Response(
@@ -687,6 +621,17 @@ class DocumentViewSet(viewsets.ModelViewSet):
         doc = self.get_object()
         activities = doc.activities.select_related('performed_by').order_by('-timestamp')
         return Response(DocumentActivitySerializer(activities, many=True).data)
+
+    @action(detail=True, methods=['get'], url_path='version-history')
+    def version_history(self, request, pk=None):
+        return Response(version_history(self.get_object()))
+
+    @action(detail=True, methods=['get'], url_path='change-report')
+    def change_report(self, request, pk=None):
+        document = self.get_object()
+        response = HttpResponse(history_pdf(version_history(document)), content_type='application/pdf')
+        response['Content-Disposition'] = 'attachment; filename="document-change-report.pdf"'
+        return response
 
     @action(detail=True, methods=['post'])
     def obsolete(self, request, pk=None):
@@ -746,6 +691,7 @@ class DocumentChangeRequestViewSet(viewsets.ModelViewSet):
       - assignable_users (List users for dropdowns)
     """
     permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def get_queryset(self):
         user = self.request.user
@@ -766,7 +712,7 @@ class DocumentChangeRequestViewSet(viewsets.ModelViewSet):
             ).order_by('-created_at')
 
         # Default: if admin, show all; otherwise show requests involving user
-        if user.has_access('document.dcr.approve'):
+        if user.is_superuser or user.role == 'admin':
             return qs.order_by('-created_at')
         return qs.filter(
             Q(raised_by=user) |
@@ -782,57 +728,100 @@ class DocumentChangeRequestViewSet(viewsets.ModelViewSet):
             return DCRDetailSerializer
         return DCRListSerializer
 
+    def _can_edit(self, request, doc):
+        return request.user.is_superuser or request.user.role == 'admin' or doc.uploaded_by_id == request.user.id or DocumentUserPermission.objects.filter(document=doc, user=request.user, can_edit=True).exists()
+
     def create(self, request, *args, **kwargs):
-        """Submit a new Document Change Request (Form DKI/MR/F/05)."""
-        if not request.user.has_access('document.dcr.create'):
-            return Response(
-                {'error': 'Change request creation access required.'},
-                status=status.HTTP_403_FORBIDDEN
-            )
-
-        serializer = DCRCreateSerializer(data=request.data, context={'request': request})
+        draft = str(request.data.get('save_draft', '')).lower() in ('true', '1')
+        serializer = DCRCreateSerializer(data=request.data, context={'request': request, 'draft': draft})
         serializer.is_valid(raise_exception=True)
+        doc = serializer.validated_data['document']
+        if not self._can_edit(request, doc):
+            return Response({'error': 'You do not have permission to propose changes for this document.'}, status=403)
+        keys = []
+        try:
+            with transaction.atomic():
+                dcr = serializer.save(raised_by=request.user, status='draft', date_of_receipt=timezone.now().date())
+                require_current_source(dcr)
+                if not draft:
+                    validate_submission(dcr, bool(request.FILES.get('revised_file')))
+                keys = store_files(dcr, request.user, request.FILES.get('revised_file'), request.FILES.getlist('evidence_files'))
+                if not draft:
+                    submit_draft(dcr, request.user)
+        except Exception:
+            for key in keys:
+                delete_stored_file(key)
+            raise
+        if not draft:
+            notify_dcr_submitted(dcr)
+        return Response(DCRDetailSerializer(dcr, context={'request': request}).data, status=201)
 
-        target_doc = serializer.validated_data.get('document')
-        is_manager = request.user.is_superuser or getattr(request.user, 'role', '') == 'admin'
-        is_owner = target_doc and target_doc.uploaded_by_id == request.user.id
-        has_edit_perm = target_doc and DocumentUserPermission.objects.filter(
-            document=target_doc, user=request.user, can_edit=True
-        ).exists()
+    def update(self, request, *args, **kwargs):
+        existing = self.get_object()
+        if existing.raised_by_id != request.user.id or not self._can_edit(request, existing.document):
+            return Response({'error': 'Only the requester with document change access may edit this DCR.'}, status=403)
+        keys = []
+        try:
+            with transaction.atomic():
+                dcr = DocumentChangeRequest.objects.select_for_update().get(pk=existing.pk)
+                # Submitted files remain locked. Reopen explicitly before making changes.
+                if dcr.status != 'draft':
+                    return Response({'error': 'Reopen this DCR before changing its files or content.'}, status=409)
+                data = request.data.copy()
+                data['document'] = str(dcr.document_id)
+                serializer = DCRCreateSerializer(dcr, data=data, partial=True, context={'request': request, 'draft': True})
+                serializer.is_valid(raise_exception=True)
+                dcr = serializer.save()
+                require_current_source(dcr)
+                keys = store_files(dcr, request.user, request.FILES.get('revised_file'), request.FILES.getlist('evidence_files'))
+                if str(request.data.get('save_draft', 'true')).lower() in ('false', '0'):
+                    submit_draft(dcr, request.user)
+        except Exception:
+            for key in keys:
+                delete_stored_file(key)
+            raise
+        if dcr.status == 'awaiting_review':
+            notify_dcr_submitted(dcr)
+        return Response(DCRDetailSerializer(dcr, context={'request': request}).data)
 
-        if not (is_manager or is_owner or has_edit_perm):
-            return Response(
-                {'error': 'You do not have permission to propose changes (DCR) for this document.'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+    def destroy(self, request, *args, **kwargs):
+        return Response({'error': 'DCR records are retained for document history.'}, status=405)
 
+    @action(detail=True, methods=['post'])
+    def reopen(self, request, pk=None):
+        existing = self.get_object()
+        if existing.raised_by_id != request.user.id or not self._can_edit(request, existing.document):
+            return Response({'error': 'Only the requester may reopen this DCR.'}, status=403)
         with transaction.atomic():
-            dcr = serializer.save(
-                raised_by=request.user,
-                status=DocumentChangeRequest.Status.AWAITING_REVIEW,
-                date_of_receipt=timezone.now().date(),
-            )
-            DocumentActivity.objects.create(
-                document=dcr.document,
-                action='submitted_review',
-                performed_by=request.user,
-                comment=f"DCR Note {dcr.dcr_number} submitted by {request.user.username}.",
-            )
-
-        # Trigger In-App Notification and Asynchronous Email via Mailjet
-        notify_dcr_submitted(dcr)
-
-        return Response(DCRDetailSerializer(dcr).data, status=status.HTTP_201_CREATED)
+            dcr = DocumentChangeRequest.objects.select_for_update().get(pk=existing.pk)
+            require_current_source(dcr)
+            if dcr.status not in ('awaiting_review', 'awaiting_approval', 'rejected', 'approved'):
+                return Response({'error': 'This DCR cannot be reopened.'}, status=409)
+            record_event(dcr, request.user, 'reopened', prior_status=dcr.status,
+                         review_remark=dcr.review_remark, mr_remarks=dcr.mr_remarks, rejection=dcr.rejection_reason,
+                         prior_reviewer=actor(dcr.reviewed_by), prior_approver=actor(dcr.approved_by),
+                         prior_reviewed_at=dcr.date_of_review.isoformat() if dcr.date_of_review else None,
+                         prior_approved_at=dcr.date_of_approval.isoformat() if dcr.date_of_approval else None)
+            dcr.submission_number += 1
+            dcr.status = 'draft'
+            dcr.submitted_at = None
+            dcr.reviewed_by = dcr.approved_by = dcr.rejected_by = None
+            dcr.date_of_review = dcr.date_of_approval = dcr.date_of_rejection = None
+            dcr.review_remark = dcr.cft_remarks = dcr.calibrator_remarks = dcr.mr_remarks = ''
+            dcr.rejection_stage = dcr.rejection_reason = ''
+            dcr.save()
+        return Response(DCRDetailSerializer(dcr, context={'request': request}).data)
 
     @action(detail=False, methods=['post'], url_path='submit')
     def submit(self, request, *args, **kwargs):
-        """Alias for submit."""
         return self.create(request, *args, **kwargs)
 
     @action(detail=True, methods=['post'], url_path='submit-review')
+    @transaction.atomic
     def submit_review(self, request, pk=None):
         """Assigned CFT Reviewer approves review and forwards DCR to Approver."""
         dcr = self.get_object()
+        dcr = DocumentChangeRequest.objects.select_for_update().get(pk=dcr.pk)
         user = request.user
 
         is_assigned = (dcr.assigned_cft_reviewer_id == user.id)
@@ -847,14 +836,14 @@ class DocumentChangeRequestViewSet(viewsets.ModelViewSet):
 
         with transaction.atomic():
             dcr.review_remark = serializer.validated_data['review_remark']
-            if not dcr.assigned_approver:
-                dcr.assigned_approver = user
+            validate_submission(dcr)
             dcr.implementation_date = serializer.validated_data.get('implementation_date')
             dcr.cft_remarks = serializer.validated_data.get('cft_remarks', '')
             dcr.calibrator_remarks = serializer.validated_data.get('calibrator_remarks', '')
             dcr.reviewed_by = user
             dcr.date_of_review = timezone.now()
             dcr.status = DocumentChangeRequest.Status.AWAITING_APPROVAL
+            record_event(dcr, user, 'reviewed', remarks=dcr.review_remark)
             dcr.save()
 
             DocumentActivity.objects.create(
@@ -874,9 +863,11 @@ class DocumentChangeRequestViewSet(viewsets.ModelViewSet):
         return self.submit_review(request, pk=pk)
 
     @action(detail=True, methods=['post'], url_path='reject-review')
+    @transaction.atomic
     def reject_review(self, request, pk=None):
         """CFT Reviewer rejects the DCR (workflow terminates, requestor notified)."""
         dcr = self.get_object()
+        dcr = DocumentChangeRequest.objects.select_for_update().get(pk=dcr.pk)
         user = request.user
 
         is_assigned = (dcr.assigned_cft_reviewer_id == user.id)
@@ -884,6 +875,8 @@ class DocumentChangeRequestViewSet(viewsets.ModelViewSet):
             return Response({'error': 'Only the assigned CFT Reviewer or Admin can reject this DCR.'}, status=403)
 
         serializer = DCRRejectSerializer(data=request.data)
+        if dcr.status != 'awaiting_review':
+            return Response({'error': 'This DCR is not awaiting review.'}, status=400)
         serializer.is_valid(raise_exception=True)
         reason = serializer.validated_data['rejection_reason']
 
@@ -893,6 +886,7 @@ class DocumentChangeRequestViewSet(viewsets.ModelViewSet):
             dcr.rejected_by = user
             dcr.date_of_rejection = timezone.now()
             dcr.status = DocumentChangeRequest.Status.REJECTED
+            record_event(dcr, user, 'rejected_review', reason=reason)
             dcr.save()
 
             DocumentActivity.objects.create(
@@ -912,55 +906,27 @@ class DocumentChangeRequestViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'], url_path='approve')
     def approve(self, request, pk=None):
-        """Assigned Approver grants final authorization for DCR."""
         dcr = self.get_object()
-        user = request.user
-
-        is_assigned = (dcr.assigned_approver_id == user.id)
-        fallback_reviewer = dcr.assigned_approver_id == dcr.assigned_cft_reviewer_id and can_review_dcr(user)
-        if not (is_assigned and (can_approve_dcr(user) or fallback_reviewer)):
-            return Response({'error': 'Only the assigned Approver or Admin can grant final DCR approval.'}, status=403)
-
-        if dcr.status != DocumentChangeRequest.Status.AWAITING_APPROVAL:
-            return Response({'error': f'DCR cannot be approved in status {dcr.status}. Review must be completed first.'}, status=400)
-
-        serializer = DCRApproveSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-
-        with transaction.atomic():
-            dcr.mr_remarks = serializer.validated_data.get('mr_remarks', '')
-            dcr.approved_by = user
-            dcr.date_of_approval = timezone.now()
-            dcr.status = DocumentChangeRequest.Status.APPROVED
-            dcr.save()
-
-            # Update document status to approved
-            doc = dcr.document
-            doc.status = Document.Status.APPROVED
-            doc.save(update_fields=['status'])
-
-            DocumentActivity.objects.create(
-                document=dcr.document,
-                action='approved',
-                performed_by=user,
-                comment=f"DCR {dcr.dcr_number} approved by {user.username}. Unlocked for new revision upload.",
-            )
-
+        if dcr.assigned_approver_id != request.user.pk or not can_approve_dcr(request.user):
+            return Response({'error': 'Only the assigned approver can approve this DCR.'}, status=403)
+        dcr = publish(dcr.pk, request.user, request.data.get('mr_remarks', request.data.get('comments', '')))
         notify_dcr_approved(dcr)
-
-        return Response(DCRDetailSerializer(dcr).data)
+        return Response(DCRDetailSerializer(dcr, context={'request': request}).data)
 
     @action(detail=True, methods=['post'], url_path='reject-approval')
+    @transaction.atomic
     def reject_approval(self, request, pk=None):
         """Approver rejects DCR at final approval stage."""
         dcr = self.get_object()
+        dcr = DocumentChangeRequest.objects.select_for_update().get(pk=dcr.pk)
         user = request.user
 
         is_assigned = (dcr.assigned_approver_id == user.id)
-        fallback_reviewer = dcr.assigned_approver_id == dcr.assigned_cft_reviewer_id and can_review_dcr(user)
-        if not (is_assigned and (can_approve_dcr(user) or fallback_reviewer)):
+        if not (is_assigned and can_approve_dcr(user)):
             return Response({'error': 'Only the assigned Approver or Admin can reject DCR at approval stage.'}, status=403)
 
+        if dcr.status != 'awaiting_approval':
+            return Response({'error': 'This DCR is not awaiting approval.'}, status=400)
         serializer = DCRRejectSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         reason = serializer.validated_data['rejection_reason']
@@ -970,6 +936,7 @@ class DocumentChangeRequestViewSet(viewsets.ModelViewSet):
             dcr.rejection_reason = reason
             dcr.rejected_by = user
             dcr.date_of_rejection = timezone.now()
+            record_event(dcr, user, 'rejected_approval', reason=reason)
             dcr.status = DocumentChangeRequest.Status.REJECTED
             dcr.save()
 

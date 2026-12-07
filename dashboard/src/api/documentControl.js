@@ -92,6 +92,10 @@ export const getDCRs = (params = {}) => api.get('/change-requests/', { params })
 export const getDCRById = (id) => api.get(`/change-requests/${id}/`);
 
 export const submitDCR = (data) => api.post('/change-requests/', data);
+export const updateDCR = (id, data) => api.patch(`/change-requests/${id}/`, data);
+export const reopenDCR = (id) => api.post(`/change-requests/${id}/reopen/`);
+export const getVersionHistory = (id) => api.get(`/documents/${id}/version-history/`);
+export const getChangeReport = (id) => api.get(`/documents/${id}/change-report/`, { responseType: 'blob' });
 
 export const submitDCRReview = (id, data) =>
   api.post(`/change-requests/${id}/submit-review/`, data);
