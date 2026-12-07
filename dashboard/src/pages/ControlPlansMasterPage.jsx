@@ -490,7 +490,7 @@ export default function ControlPlansMasterPage() {
                   <option value="">-- Select Machine --</option>
                   {machines.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.machine_code ? `${m.machine_code} — ${m.machine_name}` : m.machine_name}
+                      {m.machine_code ? `${m.machine_code} — ${m.name || m.machine_name}` : (m.name || m.machine_name)}
                     </option>
                   ))}
                 </select>
@@ -557,7 +557,7 @@ export default function ControlPlansMasterPage() {
                           <option value="">-- Select Machine --</option>
                           {machines.map((m) => (
                             <option key={m.id} value={m.id}>
-                              {m.machine_code ? `${m.machine_code} — ${m.machine_name}` : m.machine_name}
+                              {m.machine_code ? `${m.machine_code} — ${m.name || m.machine_name}` : (m.name || m.machine_name)}
                             </option>
                           ))}
                         </select>
