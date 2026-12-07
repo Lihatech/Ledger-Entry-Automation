@@ -12,6 +12,9 @@ from .views import (
     EquipmentHistoryView,
     RecordCalibrationResultView,
     SetCalibrationDispositionView,
+    InstrumentImportTemplateView,
+    InstrumentImportParseView,
+    InstrumentImportApproveView,
 )
 
 
@@ -27,4 +30,7 @@ urlpatterns = [
     path('plan/pdf/', CalibrationPlanPdfView.as_view(), name='calibration-plan-pdf'),
     path('plan/<int:pk>/', CalibrationPlanEntryDetailView.as_view(), name='calibration-plan-detail'),
     path('records/<int:pk>/report/', CalibrationReportDownloadView.as_view(), name='calibration-report-download'),
+    path('import/template/', InstrumentImportTemplateView.as_view(), name='instrument-import-template'),
+    path('import/parse/', InstrumentImportParseView.as_view(), name='instrument-import-parse'),
+    path('import/approve/', InstrumentImportApproveView.as_view(), name='instrument-import-approve'),
 ]

@@ -556,3 +556,444 @@ class CalibrationSummaryView(APIView):
             1,
         ) if total_equipment else 100.0
         return Response(summary)
+
+
+# ─── Instruments & Gauges Bulk Excel Onboarding ───────────────────────────
+_INSTRUMENT_HEADER_ALIASES = {
+    'equipmentid': 'equipment_id',
+    'equipment_id': 'equipment_id',
+    'equipment_id_auto_if_blank': 'equipment_id',
+    'instrumentid': 'equipment_id',
+    'instrument_id': 'equipment_id',
+    'gaugeid': 'equipment_id',
+    'gauge_id': 'equipment_id',
+    'id': 'equipment_id',
+    'equipmentname': 'equipment_name',
+    'equipment_name': 'equipment_name',
+    'instrumentname': 'equipment_name',
+    'instrument_name': 'equipment_name',
+    'gaugename': 'equipment_name',
+    'gauge_name': 'equipment_name',
+    'name': 'equipment_name',
+    'equipmenttype': 'equipment_type',
+    'equipment_type': 'equipment_type',
+    'instrumenttype': 'equipment_type',
+    'type': 'equipment_type',
+    'manufacturer': 'manufacturer',
+    'make': 'manufacturer',
+    'modelnumber': 'model_number',
+    'model_number': 'model_number',
+    'model': 'model_number',
+    'rangesize': 'range_size',
+    'range_size': 'range_size',
+    'range': 'range_size',
+    'size': 'range_size',
+    'leastcount': 'least_count',
+    'least_count': 'least_count',
+    'acceptancecriteria': 'acceptance_criteria',
+    'acceptance_criteria': 'acceptance_criteria',
+    'acceptableerror': 'acceptable_error',
+    'acceptable_error': 'acceptable_error',
+    'department': 'department',
+    'dept': 'department',
+    'location': 'location',
+    'frequencydays': 'calibration_frequency_days',
+    'frequency_days': 'calibration_frequency_days',
+    'calibrationfrequencydays': 'calibration_frequency_days',
+    'calibration_frequency_days': 'calibration_frequency_days',
+    'frequency': 'calibration_frequency_days',
+    'lastcalibrationdate': 'last_calibration_date',
+    'last_calibration_date': 'last_calibration_date',
+    'lastcalibrationdateyyyy_mm_dd': 'last_calibration_date',
+    'lastcaldate': 'last_calibration_date',
+    'remarks': 'remarks',
+}
+
+_INSTRUMENT_TYPES = [
+    'Vernier Caliper',
+    'Micrometer',
+    'Bore Dial Gauge',
+    'Plug Gauge',
+    'Thread Plug Gauge',
+    'Ring Gauge',
+    'Snap Gauge',
+    'Height Gauge',
+    'Depth Gauge',
+    'Dial Indicator',
+    'Surface Roughness Tester',
+    'Hardness Tester',
+    'CMM',
+    'Feeler Gauge',
+    'Slip Gauge',
+    'Pressure Gauge',
+    'Other',
+]
+
+
+def _clean_inst_cell(val):
+    if val is None:
+        return ''
+    if isinstance(val, float) and val.is_integer():
+        return str(int(val))
+    return str(val).strip()
+
+
+def _normalize_inst_header(raw_header):
+    import re
+    cleaned = re.sub(r'[^a-z0-9]+', '_', str(raw_header or '').strip().lower()).strip('_')
+    compact = cleaned.replace('_', '')
+    return _INSTRUMENT_HEADER_ALIASES.get(cleaned) or _INSTRUMENT_HEADER_ALIASES.get(compact)
+
+
+def _parse_cal_date(val, default_date=None):
+    from datetime import date, datetime
+    if val is None or str(val).strip() == '':
+        return default_date
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, date):
+        return val
+    if isinstance(val, (int, float)):
+        try:
+            # Excel 1900 epoch
+            return (datetime(1899, 12, 30) + timedelta(days=int(val))).date()
+        except Exception:
+            return None
+    text = str(val).strip()
+    for fmt in ('%Y-%m-%d', '%d-%m-%Y', '%d/%m/%Y', '%Y/%m/%d', '%d.%m.%Y'):
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _next_equipment_id_number(existing_ids):
+    import re
+    max_num = 0
+    for eid in existing_ids:
+        m = re.search(r'(\d+)$', str(eid or '').strip())
+        if m:
+            max_num = max(max_num, int(m.group(1)))
+    return max_num + 1
+
+
+def _validate_instrument_rows(raw_rows):
+    """Validate extracted/edited instrument rows against CalibrationEquipment."""
+    today = timezone.localdate()
+    existing_ids_raw = list(CalibrationEquipment.objects.values_list('equipment_id', flat=True))
+    existing_ids = {eid.lower() for eid in existing_ids_raw}
+
+    all_taken = set(existing_ids)
+    for raw in raw_rows:
+        explicit_id = _clean_inst_cell(raw.get('equipment_id'))
+        if explicit_id:
+            all_taken.add(explicit_id.lower())
+    next_num = _next_equipment_id_number(
+        existing_ids_raw + [_clean_inst_cell(r.get('equipment_id')) for r in raw_rows]
+    )
+
+    seen_ids = set()
+    validated = []
+    for idx, raw in enumerate(raw_rows, start=1):
+        errors = []
+        equipment_id = _clean_inst_cell(raw.get('equipment_id'))
+        equipment_name = _clean_inst_cell(raw.get('equipment_name'))
+        equipment_type = _clean_inst_cell(raw.get('equipment_type')) or 'Other'
+        manufacturer = _clean_inst_cell(raw.get('manufacturer'))
+        model_number = _clean_inst_cell(raw.get('model_number'))
+        range_size = _clean_inst_cell(raw.get('range_size'))
+        least_count = _clean_inst_cell(raw.get('least_count'))
+        acceptance_criteria = _clean_inst_cell(raw.get('acceptance_criteria'))
+        department = _clean_inst_cell(raw.get('department'))
+        location = _clean_inst_cell(raw.get('location'))
+        remarks = _clean_inst_cell(raw.get('remarks'))
+
+        if not equipment_name:
+            errors.append('Equipment Name is required.')
+
+        if not equipment_id:
+            while f"inst-{next_num:03d}" in all_taken:
+                next_num += 1
+            equipment_id = f"INST-{next_num:03d}"
+            all_taken.add(equipment_id.lower())
+            next_num += 1
+
+        eid_low = equipment_id.lower()
+        if eid_low in existing_ids:
+            errors.append(f'Equipment ID "{equipment_id}" already exists in Calibration.')
+        elif eid_low in seen_ids:
+            errors.append(f'Duplicate Equipment ID "{equipment_id}" in file.')
+        seen_ids.add(eid_low)
+
+        freq_raw = _clean_inst_cell(raw.get('calibration_frequency_days')) or '365'
+        try:
+            freq_days = int(float(freq_raw))
+            if freq_days < 1:
+                raise ValueError()
+        except ValueError:
+            freq_days = 365
+            errors.append(f'Invalid frequency "{freq_raw}" (must be >= 1 day).')
+
+        last_cal_raw = raw.get('last_calibration_date')
+        last_cal_date = _parse_cal_date(last_cal_raw, default_date=today)
+        if last_cal_date is None:
+            errors.append(f'Invalid date "{last_cal_raw}" (use YYYY-MM-DD).')
+            last_cal_date = today
+
+        next_cal_date = last_cal_date + timedelta(days=freq_days)
+
+        validated.append({
+            'row_number': raw.get('row_number', idx),
+            'equipment_id': equipment_id[:50],
+            'equipment_name': equipment_name[:150],
+            'equipment_type': equipment_type[:100],
+            'manufacturer': manufacturer[:150],
+            'model_number': model_number[:100],
+            'range_size': range_size[:100],
+            'least_count': least_count[:100],
+            'acceptance_criteria': acceptance_criteria,
+            'department': department[:100],
+            'location': location[:150],
+            'calibration_frequency_days': freq_days,
+            'last_calibration_date': last_cal_date.isoformat(),
+            'next_calibration_date': next_cal_date.isoformat(),
+            'remarks': remarks,
+            'is_valid': len(errors) == 0,
+            'errors': errors,
+        })
+
+    return validated
+
+
+class InstrumentImportTemplateView(APIView):
+    """GET /api/calibration/import/template/ → Downloadable Excel template for Instruments & Gauges."""
+    permission_classes = [IsCalibratorOrAdmin]
+
+    def get(self, request):
+        import io
+        import openpyxl
+        from openpyxl.styles import Alignment, Font, PatternFill
+        from openpyxl.utils import get_column_letter
+        from openpyxl.worksheet.datavalidation import DataValidation
+
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = 'Instruments & Gauges'
+
+        headers = [
+            'Equipment ID (Auto if blank)',
+            'Equipment Name *',
+            'Equipment Type *',
+            'Manufacturer',
+            'Model Number',
+            'Range / Size',
+            'Least Count',
+            'Acceptance Criteria',
+            'Department',
+            'Location',
+            'Frequency (Days) *',
+            'Last Calibration Date (YYYY-MM-DD)',
+            'Remarks',
+        ]
+        ws.append(headers)
+
+        header_fill = PatternFill(start_color='1E3A8A', end_color='1E3A8A', fill_type='solid')
+        header_font = Font(color='FFFFFF', bold=True, size=11)
+        for col_idx in range(1, len(headers) + 1):
+            cell = ws.cell(row=1, column=col_idx)
+            cell.fill = header_fill
+            cell.font = header_font
+            cell.alignment = Alignment(horizontal='center', vertical='center')
+
+        ws.append([
+            '',
+            'Digital Vernier Caliper',
+            'Vernier Caliper',
+            'Mitutoyo',
+            'CD-6"ASX',
+            '0-150 mm',
+            '0.01 mm',
+            '±0.02 mm',
+            'Quality',
+            'Inspection Table 1',
+            365,
+            timezone.localdate().isoformat(),
+            'Standard shop floor caliper',
+        ])
+        ws.freeze_panes = 'A2'
+
+        widths = [24, 24, 22, 16, 16, 16, 14, 20, 16, 20, 18, 28, 26]
+        for idx, width in enumerate(widths, start=1):
+            ws.column_dimensions[get_column_letter(idx)].width = width
+
+        lists_ws = wb.create_sheet(title='Lists')
+        lists_ws.sheet_state = 'hidden'
+        lists_ws.append(['Equipment Types'])
+        for t in _INSTRUMENT_TYPES:
+            lists_ws.append([t])
+
+        type_dv = DataValidation(
+            type='list',
+            formula1=f'=Lists!$A$2:$A${len(_INSTRUMENT_TYPES) + 1}',
+            allow_blank=True,
+        )
+        type_dv.promptTitle = 'Select Equipment Type'
+        type_dv.prompt = 'Choose an instrument or gauge type from the dropdown.'
+        ws.add_data_validation(type_dv)
+        type_dv.add('C2:C500')
+
+        info_ws = wb.create_sheet(title='Instructions')
+        info_ws.append(['Field', 'Required', 'Valid Values / Notes'])
+        for col_idx in range(1, 4):
+            c = info_ws.cell(row=1, column=col_idx)
+            c.fill = header_fill
+            c.font = header_font
+
+        instructions = [
+            ('Equipment ID', 'No', 'Leave blank to auto-generate (INST-001, INST-002...)'),
+            ('Equipment Name *', 'Yes', 'Descriptive name (e.g. Digital Vernier Caliper, Bore Dial Gauge)'),
+            ('Equipment Type *', 'Yes', 'Use dropdown in Equipment Type column'),
+            ('Manufacturer', 'No', 'Brand / Make (e.g. Mitutoyo, Insize, Baker)'),
+            ('Model Number', 'No', 'Manufacturer model code'),
+            ('Range / Size', 'No', 'Measuring range or size (e.g. 0-150 mm, M18x1.5)'),
+            ('Least Count', 'No', 'Resolution (e.g. 0.01 mm, 0.001 mm)'),
+            ('Acceptance Criteria', 'No', 'Permissible error / tolerance'),
+            ('Department', 'No', 'Assigned department (e.g. Quality, Machining)'),
+            ('Location', 'No', 'Shop floor / table / machine location'),
+            ('Frequency (Days) *', 'No', 'Calibration interval in days (defaults to 365 if blank)'),
+            ('Last Calibration Date', 'No', 'YYYY-MM-DD (defaults to today if blank; Next Due Date is auto-calculated)'),
+            ('Remarks', 'No', 'Additional notes'),
+        ]
+        for row in instructions:
+            info_ws.append(list(row))
+        info_ws.column_dimensions['A'].width = 24
+        info_ws.column_dimensions['B'].width = 12
+        info_ws.column_dimensions['C'].width = 72
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        response = HttpResponse(
+            buf.getvalue(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        response['Content-Disposition'] = 'attachment; filename="instruments_gauges_template.xlsx"'
+        return response
+
+
+class InstrumentImportParseView(APIView):
+    """POST /api/calibration/import/parse/ → Extract Instruments & Gauges from Excel for preview."""
+    permission_classes = [IsCalibratorOrAdmin]
+
+    def post(self, request):
+        import os
+        uploaded = request.FILES.get('file')
+        if not uploaded:
+            return Response({'error': 'Please upload an Excel (.xlsx or .xls) file.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        ext = os.path.splitext(uploaded.name or '')[1].lower()
+        rows_iter = []
+        try:
+            if ext == '.xls':
+                import xlrd
+                wb = xlrd.open_workbook(file_contents=uploaded.read())
+                ws = wb.sheet_by_name('Instruments & Gauges') if 'Instruments & Gauges' in wb.sheet_names() else wb.sheet_by_index(0)
+                rows_iter = [[ws.cell_value(r, c) for c in range(ws.ncols)] for r in range(ws.nrows)]
+            else:
+                import openpyxl
+                wb = openpyxl.load_workbook(uploaded, data_only=True)
+                ws = wb['Instruments & Gauges'] if 'Instruments & Gauges' in wb.sheetnames else wb.active
+                rows_iter = list(ws.iter_rows(values_only=True))
+        except Exception:
+            return Response({'error': 'Could not read Excel file. Please upload a valid .xlsx or .xls workbook.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not rows_iter:
+            return Response({'error': 'The uploaded Excel sheet is empty.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        header_row = rows_iter[0]
+        col_map = {}
+        for col_idx, cell_val in enumerate(header_row):
+            field = _normalize_inst_header(cell_val)
+            if field and field not in col_map.values():
+                col_map[col_idx] = field
+
+        if 'equipment_name' not in col_map.values():
+            return Response(
+                {'error': 'Could not find Equipment Name column. Please use the downloadable template.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        raw_rows = []
+        for excel_row_num, row_vals in enumerate(rows_iter[1:], start=2):
+            if not row_vals or all(_clean_inst_cell(v) == '' for v in row_vals):
+                continue
+            item = {'row_number': excel_row_num}
+            for col_idx, field in col_map.items():
+                if col_idx < len(row_vals):
+                    item[field] = row_vals[col_idx]
+            raw_rows.append(item)
+
+        if not raw_rows:
+            return Response({'error': 'No instrument or gauge rows found in the uploaded file.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        validated = _validate_instrument_rows(raw_rows)
+        valid_count = sum(1 for r in validated if r['is_valid'])
+        return Response({
+            'rows': validated,
+            'total_count': len(validated),
+            'valid_count': valid_count,
+            'error_count': len(validated) - valid_count,
+        })
+
+
+class InstrumentImportApproveView(APIView):
+    """POST /api/calibration/import/approve/ → Commit approved Instruments & Gauges into Calibration module."""
+    permission_classes = [IsCalibratorOrAdmin]
+
+    def post(self, request):
+        instruments = request.data.get('instruments')
+        if not isinstance(instruments, list) or not instruments:
+            return Response({'error': 'Provide a non-empty list of instruments to approve.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        validated = _validate_instrument_rows(instruments)
+        valid_rows = [r for r in validated if r['is_valid']]
+        failed_rows = [r for r in validated if not r['is_valid']]
+
+        if not valid_rows:
+            return Response({
+                'error': 'No valid instrument rows to import.',
+                'failed': failed_rows,
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        created = []
+        with transaction.atomic():
+            for row in valid_rows:
+                last_date = _parse_cal_date(row['last_calibration_date'], default_date=timezone.localdate())
+                freq = int(row['calibration_frequency_days'])
+                next_date = last_date + timedelta(days=freq)
+                eq = CalibrationEquipment.objects.create(
+                    equipment_id=row['equipment_id'],
+                    equipment_name=row['equipment_name'],
+                    equipment_type=row['equipment_type'],
+                    manufacturer=row['manufacturer'],
+                    model_number=row['model_number'],
+                    range_size=row['range_size'],
+                    least_count=row['least_count'],
+                    acceptance_criteria=row['acceptance_criteria'],
+                    department=row['department'],
+                    location=row['location'],
+                    calibration_frequency_days=freq,
+                    last_calibration_date=last_date,
+                    next_calibration_date=next_date,
+                    remarks=row['remarks'],
+                )
+                created.append(CalibrationEquipmentSerializer(eq).data)
+
+        return Response({
+            'created_count': len(created),
+            'created_instruments': created,
+            'failed_count': len(failed_rows),
+            'failed': failed_rows,
+        }, status=status.HTTP_201_CREATED)
+

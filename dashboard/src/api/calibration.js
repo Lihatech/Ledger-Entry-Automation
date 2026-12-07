@@ -44,3 +44,14 @@ export const deleteCalibrationPlanEntry = (entryId) =>
 
 export const getCalibrationReport = (recordId) =>
   api.get(`/api/calibration/records/${recordId}/report/`, { responseType: 'blob' });
+
+export const downloadInstrumentTemplate = () =>
+  api.get('/api/calibration/import/template/', { responseType: 'blob' });
+
+export const parseInstrumentExcel = (formData) =>
+  api.post('/api/calibration/import/parse/', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+
+export const approveInstrumentImport = (instruments) =>
+  api.post('/api/calibration/import/approve/', { instruments });
