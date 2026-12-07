@@ -52,6 +52,7 @@ const DocumentControlDCRPage = lazy(() => import('./pages/DocumentControlDCRPage
 const MasterDatabasePage = lazy(() => import('./pages/MasterDatabasePage'));
 const EmployeesMasterPage = lazy(() => import('./pages/EmployeesMasterPage'));
 const ControlPlansMasterPage = lazy(() => import('./pages/ControlPlansMasterPage'));
+const InstrumentsMasterPage = lazy(() => import('./pages/InstrumentsMasterPage'));
 const MasterDatabaseModulePage = lazy(() => import('./pages/MasterDatabaseModulePage'));
 const CalibrationPage = lazy(() => import('./pages/CalibrationPage'));
 
@@ -402,6 +403,14 @@ export default function App() {
         element={
           <ProtectedLayout pendingCount={pendingCount}>
             <EmployeesMasterPage />
+          </ProtectedLayout>
+        }
+      />
+      <Route
+        path="/master-database/instruments-gauges"
+        element={
+          <ProtectedLayout pendingCount={pendingCount}>
+            <InstrumentsMasterPage />
           </ProtectedLayout>
         }
       />
