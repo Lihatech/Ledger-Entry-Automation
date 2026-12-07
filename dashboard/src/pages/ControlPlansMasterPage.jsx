@@ -518,6 +518,7 @@ export default function ControlPlansMasterPage() {
                     <th style={{ padding: '8px 4px' }}>Nominal</th>
                     <th style={{ padding: '8px 4px' }}>Lower Limit</th>
                     <th style={{ padding: '8px 4px' }}>Upper Limit</th>
+                    <th style={{ padding: '8px 4px' }}>Sample (Size/Freq)</th>
                     <th style={{ padding: '8px 4px', textAlign: 'center' }}>Crit</th>
                   </tr>
                 </thead>
@@ -635,6 +636,15 @@ export default function ControlPlansMasterPage() {
                           style={{ width: '78px', padding: '4px 6px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12px' }}
                         />
                       </td>
+                      <td style={{ padding: '4px' }}>
+                        <input
+                          type="text"
+                          value={row.sample_size || ''}
+                          onChange={(e) => handleRowChange(row._key, 'sample_size', e.target.value)}
+                          placeholder="Size / Freq"
+                          style={{ width: '100%', minWidth: '105px', boxSizing: 'border-box', padding: '4px 6px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                        />
+                      </td>
                       <td style={{ padding: '4px', textAlign: 'center' }}>
                         <input
                           type="checkbox"
@@ -706,6 +716,7 @@ export default function ControlPlansMasterPage() {
                     <th style={{ padding: '10px 10px' }}>Type</th>
                     <th style={{ padding: '10px 10px' }}>Nominal</th>
                     <th style={{ padding: '10px 10px' }}>Limits</th>
+                    <th style={{ padding: '10px 10px' }}>Sample (Size/Freq)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -726,11 +737,14 @@ export default function ControlPlansMasterPage() {
                       <td style={{ padding: '9px 10px', color: '#334155', fontFamily: 'monospace' }}>
                         {p.lower_limit} – {p.upper_limit}
                       </td>
+                      <td style={{ padding: '9px 10px', color: '#334155' }}>
+                        {p.sample_size || '—'}
+                      </td>
                     </tr>
                   ))}
                   {filteredExisting.length === 0 && (
                     <tr>
-                      <td colSpan={7} style={{ padding: '24px', textAlign: 'center', color: '#94A3B8' }}>
+                      <td colSpan={8} style={{ padding: '24px', textAlign: 'center', color: '#94A3B8' }}>
                         No parameters found.
                       </td>
                     </tr>
