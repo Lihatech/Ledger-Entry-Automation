@@ -1169,11 +1169,17 @@ class ControlPlanImportParseView(APIView):
         if not uploaded:
             return Response({'error': 'Please upload a Control Plan Excel (.xlsx or .xls) file.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        machines = list(
-            Machine.objects.filter(is_active=True)
-            .order_by('machine_name')
-            .values('id', 'machine_code', 'machine_name')
-        )
+        machines = [
+            {
+                'id': m['id'],
+                'machine_code': m['machine_code'],
+                'name': m['name'],
+                'machine_name': m['name'],
+            }
+            for m in Machine.objects.filter(is_active=True)
+            .order_by('name')
+            .values('id', 'machine_code', 'name')
+        ]
         try:
             result = parse_control_plan_workbook(uploaded, filename=uploaded.name, machines=machines)
         except Exception as exc:
