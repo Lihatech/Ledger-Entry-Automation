@@ -1255,13 +1255,18 @@ class ControlPlanImportApproveView(APIView):
                 op_no_raw = str(item.get('operation_number') or '').strip()
                 op_num = int(op_no_raw) if op_no_raw.isdigit() else None
                 op_name = str(item.get('operation_name') or '').strip() or (f"Op {op_no_raw}" if op_no_raw else 'General Operation')
+                target_itype = (
+                    InspectionTemplate.InspectionType.HOURLY
+                    if item.get('send_to_operator')
+                    else InspectionTemplate.InspectionType.FIRST_PIECE
+                )
 
-                tmpl_key = (part.id, op_num, op_name.lower(), int(machine_id))
+                tmpl_key = (part.id, op_num, op_name.lower(), int(machine_id), target_itype)
                 template = templates_cache.get(tmpl_key)
                 if not template:
                     qs = InspectionTemplate.objects.filter(
                         part=part,
-                        inspection_type=InspectionTemplate.InspectionType.FIRST_PIECE,
+                        inspection_type=target_itype,
                         operation_number=op_num,
                     )
                     if op_num is None:
@@ -1272,7 +1277,7 @@ class ControlPlanImportApproveView(APIView):
                         latest_ver = (
                             InspectionTemplate.objects.filter(
                                 part=part,
-                                inspection_type=InspectionTemplate.InspectionType.FIRST_PIECE,
+                                inspection_type=target_itype,
                                 operation_number=op_num,
                             )
                             .order_by('-version')
@@ -1285,7 +1290,7 @@ class ControlPlanImportApproveView(APIView):
                             machine_id=machine_id,
                             name=op_name[:150],
                             operation_number=op_num,
-                            inspection_type=InspectionTemplate.InspectionType.FIRST_PIECE,
+                            inspection_type=target_itype,
                             version=latest_ver + 1,
                             status=InspectionTemplate.Status.APPROVED,
                             is_published=True,
