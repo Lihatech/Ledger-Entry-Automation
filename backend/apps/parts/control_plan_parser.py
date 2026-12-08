@@ -446,6 +446,38 @@ def _is_operator_sample(sample_size):
     return False
 
 
+_NOTE_PREFIX_RE = re.compile(
+    r'^(?:notes?\b(?:\s*[:\-])?|legend\b|abbreviations?\b|i\.?\s*p\.?\s*i\.?\s*r\.?\s*[:\-]|p\.?\s*d\.?\s*i\.?\s*r\.?\s*[:\-]|remarks?\s*[:\-])',
+    re.I,
+)
+
+
+def _is_note_or_banner_row(op_name_cell, param_name, raw_spec, char_no):
+    """Detect horizontally-merged note, legend, abbreviation, or report-legend rows."""
+    p_low = _clean(param_name).lower()
+    s_low = _clean(raw_spec).lower()
+    o_low = _clean(op_name_cell).lower()
+    c_low = _clean(char_no).lower()
+
+    if not p_low:
+        return False
+    # Horizontally merged across parameter + specification (or operation/char_no/spec)
+    if s_low and p_low == s_low:
+        return True
+    if o_low and p_low == o_low:
+        return True
+    if o_low and s_low and o_low == s_low:
+        return True
+    if c_low and p_low == c_low:
+        return True
+    # Explicit NOTE / LEGEND / I.P.I.R / P.D.I.R banner prefixes
+    if _NOTE_PREFIX_RE.match(p_low):
+        return True
+    if not c_low and s_low and _NOTE_PREFIX_RE.match(s_low):
+        return True
+    return False
+
+
 def _match_machine(machine_text, machines):
     """Fuzzy-match extracted machine text against Machine records from the database."""
     text = _clean(machine_text).lower()
@@ -516,6 +548,14 @@ def parse_control_plan_workbook(uploaded_file, filename='', machines=None):
             op_no_cell = _get('op_no')
             op_name_cell = _get('op_name')
             machine_cell = _get('machine')
+            prod_char = _get('product_char')
+            proc_char = _get('process_char')
+            param_name = prod_char or proc_char
+            raw_spec = _get('spec')
+            char_no = _get('char_no')
+
+            if _is_note_or_banner_row(op_name_cell, param_name, raw_spec, char_no):
+                continue
 
             if op_no_cell and len(op_no_cell) <= 15:
                 cur_op_no = op_no_cell
@@ -525,13 +565,8 @@ def parse_control_plan_workbook(uploaded_file, filename='', machines=None):
                 cur_machine_raw = machine_cell
                 cur_machine_id = _match_machine(machine_cell, machines)
 
-            prod_char = _get('product_char')
-            proc_char = _get('process_char')
-            param_name = prod_char or proc_char
-            raw_spec = _get('spec')
-
             # Skip footer/continuation lines with no parameter name and no spec
-            if not param_name or (not raw_spec and not _get('char_no')):
+            if not param_name or (not raw_spec and not char_no):
                 continue
 
             seq_counter += 1
