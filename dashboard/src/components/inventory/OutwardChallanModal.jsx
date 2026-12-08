@@ -1,6 +1,55 @@
 import { useState } from 'react';
 import { Printer, X } from 'lucide-react';
 
+const cellInputStyle = {
+  width: '100%',
+  boxSizing: 'border-box',
+  border: 'none',
+  borderBottom: '1px dashed #CBD5E1',
+  background: 'transparent',
+  padding: '2px 4px',
+  fontSize: 12,
+  color: '#0F172A',
+  outline: 'none',
+  fontFamily: 'inherit',
+};
+
+const bannerStyle = {
+  background: '#166534',
+  color: '#FFFFFF',
+  fontWeight: 700,
+  textAlign: 'center',
+  fontSize: 13,
+  letterSpacing: '0.5px',
+  padding: '6px 8px',
+  border: '1px solid #334155',
+};
+
+const subheadStyle = {
+  background: '#DCFCE7',
+  color: '#14532D',
+  fontWeight: 700,
+  fontSize: 11.5,
+  padding: '5px 8px',
+  border: '1px solid #334155',
+};
+
+const labelCellStyle = {
+  background: '#F8FAFC',
+  fontWeight: 700,
+  fontSize: 11.5,
+  color: '#1E293B',
+  padding: '5px 8px',
+  border: '1px solid #334155',
+  whiteSpace: 'nowrap',
+};
+
+const valueCellStyle = {
+  padding: '4px 7px',
+  border: '1px solid #334155',
+  background: '#FFFFFF',
+};
+
 export default function OutwardChallanModal({ receipt, dispatchEvent, onClose }) {
   const dispatchDate = dispatchEvent?.created_at
     ? new Date(dispatchEvent.created_at).toISOString().slice(0, 10)
@@ -38,6 +87,8 @@ export default function OutwardChallanModal({ receipt, dispatchEvent, onClose })
     declaration_remarks: '',
     prepared_by: dispatchEvent?.dispatched_by || '',
   });
+
+  const setField = (key) => (e) => setForm((prev) => ({ ...prev, [key]: e.target.value }));
 
   const handlePrint = () => {
     const win = window.open('', '_blank', 'width=960,height=820');
@@ -222,14 +273,14 @@ export default function OutwardChallanModal({ receipt, dispatchEvent, onClose })
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: 18,
+        padding: 16,
         zIndex: 110,
       }}
     >
       <div
         style={{
-          width: 'min(840px, 100%)',
-          maxHeight: '90vh',
+          width: 'min(920px, 100%)',
+          maxHeight: '92vh',
           overflowY: 'auto',
           background: '#fff',
           borderRadius: 12,
@@ -238,13 +289,13 @@ export default function OutwardChallanModal({ receipt, dispatchEvent, onClose })
           boxShadow: '0 20px 45px rgba(15, 23, 42, 0.25)',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <div>
             <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#166534' }}>
-              Print Outward Delivery Challan
+              Outward Delivery Challan
             </h3>
             <p style={{ margin: '2px 0 0', fontSize: 12.5, color: '#64748B' }}>
-              Verify or fill dispatch details, then click Print Outward Challan.
+              Click any field directly inside the challan to edit before printing.
             </p>
           </div>
           <button
@@ -256,58 +307,223 @@ export default function OutwardChallanModal({ receipt, dispatchEvent, onClose })
           </button>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
-          {[
-            ['Issued By (Company)', 'issued_by_name'],
-            ['Issued By Address', 'issued_by_address'],
-            ['Issued By GSTIN', 'issued_by_gstin'],
-            ['Issued By Contact / Email', 'issued_by_contact'],
-            ['Outward Challan No.', 'challan_no'],
-            ['Challan Date', 'challan_date', 'date'],
-            ['Reference No. (Incoming)', 'reference_no'],
-            ['Place of Supply', 'place_of_supply'],
-            ['Deliver To / Consignee', 'consignee_name'],
-            ['Consignee Address', 'consignee_address'],
-            ['Consignee GSTIN / State', 'consignee_gstin'],
-            ['Consignee Contact No.', 'consignee_contact'],
-            ['Transport Mode', 'transport_mode'],
-            ['Vehicle No.', 'vehicle_no'],
-            ['E-Way Bill No.', 'eway_bill_no'],
-            ['Destination', 'destination'],
-            ['Description of Goods', 'description'],
-            ['HSN', 'hsn'],
-            ['Qty', 'qty'],
-            ['Unit', 'unit'],
-            ['Item Remarks', 'item_remarks'],
-            ['Reason for Movement', 'reason_for_movement'],
-            ['Related Document / PO No.', 'related_po_no'],
-            ['No. of Packages', 'no_of_packages'],
-            ['Approx. Value', 'approx_value'],
-            ['Special Instructions', 'special_instructions'],
-            ['Prepared By', 'prepared_by'],
-          ].map(([label, key, type]) => (
-            <div key={key}>
-              <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, color: '#475569', marginBottom: 3 }}>
-                {label}
-              </label>
-              <input
-                type={type || 'text'}
-                value={form[key]}
-                onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.value }))}
-                style={{
-                  width: '100%',
-                  boxSizing: 'border-box',
-                  padding: '6px 9px',
-                  borderRadius: 6,
-                  border: '1px solid #CBD5E1',
-                  fontSize: 12.5,
-                }}
-              />
-            </div>
-          ))}
+        {/* Live Editable Challan Document */}
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 720 }}>
+            <tbody>
+              <tr>
+                <td colSpan={4} style={{ ...bannerStyle, fontSize: 15, padding: '8px' }}>
+                  DELIVERY CHALLAN
+                </td>
+              </tr>
+              <tr>
+                <td colSpan={2} style={{ ...subheadStyle, width: '58%' }}>ISSUED BY</td>
+                <td colSpan={2} style={{ ...subheadStyle, width: '42%' }}>CHALLAN DETAILS</td>
+              </tr>
+              <tr>
+                <td style={{ ...labelCellStyle, width: '20%' }}>Business / Company Name:</td>
+                <td style={valueCellStyle}>
+                  <input value={form.issued_by_name} onChange={setField('issued_by_name')} style={{ ...cellInputStyle, fontWeight: 600 }} />
+                </td>
+                <td style={{ ...labelCellStyle, width: '16%' }}>Challan No.:</td>
+                <td style={valueCellStyle}>
+                  <input value={form.challan_no} onChange={setField('challan_no')} style={{ ...cellInputStyle, fontWeight: 700 }} />
+                </td>
+              </tr>
+              <tr>
+                <td style={labelCellStyle}>Address:</td>
+                <td style={valueCellStyle}>
+                  <input value={form.issued_by_address} onChange={setField('issued_by_address')} style={cellInputStyle} placeholder="Company address" />
+                </td>
+                <td style={labelCellStyle}>Date:</td>
+                <td style={valueCellStyle}>
+                  <input type="date" value={form.challan_date} onChange={setField('challan_date')} style={cellInputStyle} />
+                </td>
+              </tr>
+              <tr>
+                <td style={labelCellStyle}>GSTIN:</td>
+                <td style={valueCellStyle}>
+                  <input value={form.issued_by_gstin} onChange={setField('issued_by_gstin')} style={cellInputStyle} placeholder="Enter GSTIN" />
+                </td>
+                <td style={labelCellStyle}>Reference No.:</td>
+                <td style={valueCellStyle}>
+                  <input value={form.reference_no} onChange={setField('reference_no')} style={cellInputStyle} />
+                </td>
+              </tr>
+              <tr>
+                <td style={labelCellStyle}>Contact / Email:</td>
+                <td style={valueCellStyle}>
+                  <input value={form.issued_by_contact} onChange={setField('issued_by_contact')} style={cellInputStyle} placeholder="Phone / Email" />
+                </td>
+                <td style={labelCellStyle}>Place of Supply:</td>
+                <td style={valueCellStyle}>
+                  <input value={form.place_of_supply} onChange={setField('place_of_supply')} style={cellInputStyle} placeholder="City / State" />
+                </td>
+              </tr>
+
+              <tr>
+                <td colSpan={2} style={subheadStyle}>DELIVER TO / CONSIGNEE</td>
+                <td colSpan={2} style={subheadStyle}>DISPATCH DETAILS</td>
+              </tr>
+              <tr>
+                <td style={labelCellStyle}>Name:</td>
+                <td style={valueCellStyle}>
+                  <input value={form.consignee_name} onChange={setField('consignee_name')} style={{ ...cellInputStyle, fontWeight: 700 }} />
+                </td>
+                <td style={labelCellStyle}>Transport Mode:</td>
+                <td style={valueCellStyle}>
+                  <input value={form.transport_mode} onChange={setField('transport_mode')} style={cellInputStyle} />
+                </td>
+              </tr>
+              <tr>
+                <td style={labelCellStyle}>Address:</td>
+                <td style={valueCellStyle}>
+                  <input value={form.consignee_address} onChange={setField('consignee_address')} style={cellInputStyle} placeholder="Consignee address" />
+                </td>
+                <td style={labelCellStyle}>Vehicle No.:</td>
+                <td style={valueCellStyle}>
+                  <input value={form.vehicle_no} onChange={setField('vehicle_no')} style={cellInputStyle} />
+                </td>
+              </tr>
+              <tr>
+                <td style={labelCellStyle}>GSTIN / State:</td>
+                <td style={valueCellStyle}>
+                  <input value={form.consignee_gstin} onChange={setField('consignee_gstin')} style={cellInputStyle} placeholder="Consignee GSTIN" />
+                </td>
+                <td style={labelCellStyle}>E-Way Bill No.:</td>
+                <td style={valueCellStyle}>
+                  <input value={form.eway_bill_no} onChange={setField('eway_bill_no')} style={cellInputStyle} placeholder="Optional" />
+                </td>
+              </tr>
+              <tr>
+                <td style={labelCellStyle}>Contact No.:</td>
+                <td style={valueCellStyle}>
+                  <input value={form.consignee_contact} onChange={setField('consignee_contact')} style={cellInputStyle} placeholder="Phone number" />
+                </td>
+                <td style={labelCellStyle}>Destination:</td>
+                <td style={valueCellStyle}>
+                  <input value={form.destination} onChange={setField('destination')} style={cellInputStyle} placeholder="Destination city" />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
+          <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: -1, minWidth: 720 }}>
+            <tbody>
+              <tr>
+                <td colSpan={6} style={bannerStyle}>GOODS / MATERIAL DETAILS</td>
+              </tr>
+              <tr>
+                <th style={{ ...subheadStyle, width: '7%', textAlign: 'center' }}>S.No.</th>
+                <th style={{ ...subheadStyle, width: '39%', textAlign: 'left' }}>Description of Goods / Material</th>
+                <th style={{ ...subheadStyle, width: '14%', textAlign: 'center' }}>HSN</th>
+                <th style={{ ...subheadStyle, width: '12%', textAlign: 'center' }}>Qty</th>
+                <th style={{ ...subheadStyle, width: '10%', textAlign: 'center' }}>Unit</th>
+                <th style={{ ...subheadStyle, width: '18%', textAlign: 'left' }}>Remarks</th>
+              </tr>
+              <tr>
+                <td style={{ ...valueCellStyle, textAlign: 'center', fontWeight: 600 }}>1</td>
+                <td style={valueCellStyle}>
+                  <input value={form.description} onChange={setField('description')} style={{ ...cellInputStyle, fontWeight: 700 }} />
+                </td>
+                <td style={valueCellStyle}>
+                  <input value={form.hsn} onChange={setField('hsn')} style={{ ...cellInputStyle, textAlign: 'center' }} placeholder="HSN" />
+                </td>
+                <td style={valueCellStyle}>
+                  <input value={form.qty} onChange={setField('qty')} style={{ ...cellInputStyle, textAlign: 'center', fontWeight: 700 }} />
+                </td>
+                <td style={valueCellStyle}>
+                  <input value={form.unit} onChange={setField('unit')} style={{ ...cellInputStyle, textAlign: 'center' }} />
+                </td>
+                <td style={valueCellStyle}>
+                  <input value={form.item_remarks} onChange={setField('item_remarks')} style={cellInputStyle} placeholder="Remarks" />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
+          <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: -1, minWidth: 720 }}>
+            <tbody>
+              <tr>
+                <td colSpan={2} style={{ ...subheadStyle, width: '58%' }}>MOVEMENT DETAILS</td>
+                <td colSpan={2} style={{ ...subheadStyle, width: '42%' }}>SUMMARY</td>
+              </tr>
+              <tr>
+                <td style={{ ...labelCellStyle, width: '22%' }}>Reason for Movement:</td>
+                <td style={valueCellStyle}>
+                  <input value={form.reason_for_movement} onChange={setField('reason_for_movement')} style={cellInputStyle} />
+                </td>
+                <td style={{ ...labelCellStyle, width: '20%' }}>Total Quantity:</td>
+                <td style={{ ...valueCellStyle, fontWeight: 700, fontSize: 12 }}>
+                  {form.qty} {form.unit}
+                </td>
+              </tr>
+              <tr>
+                <td style={labelCellStyle}>Related Document / PO No.:</td>
+                <td style={valueCellStyle}>
+                  <input value={form.related_po_no} onChange={setField('related_po_no')} style={cellInputStyle} placeholder="PO / Ref No." />
+                </td>
+                <td style={labelCellStyle}>No. of Packages:</td>
+                <td style={valueCellStyle}>
+                  <input value={form.no_of_packages} onChange={setField('no_of_packages')} style={cellInputStyle} placeholder="e.g. 2 Boxes" />
+                </td>
+              </tr>
+              <tr>
+                <td style={labelCellStyle}>Special Instructions:</td>
+                <td style={valueCellStyle}>
+                  <input value={form.special_instructions} onChange={setField('special_instructions')} style={cellInputStyle} placeholder="Optional" />
+                </td>
+                <td style={labelCellStyle}>Approx. Value (if applicable):</td>
+                <td style={valueCellStyle}>
+                  <input value={form.approx_value} onChange={setField('approx_value')} style={cellInputStyle} placeholder="Optional" />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
+          <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: -1, minWidth: 720 }}>
+            <tbody>
+              <tr>
+                <td colSpan={3} style={bannerStyle}>DECLARATION &amp; ACKNOWLEDGEMENT</td>
+              </tr>
+              <tr>
+                <td style={{ ...labelCellStyle, width: '22%' }}>Remarks / Declaration:</td>
+                <td colSpan={2} style={valueCellStyle}>
+                  <input value={form.declaration_remarks} onChange={setField('declaration_remarks')} style={cellInputStyle} placeholder="Optional remarks or declaration" />
+                </td>
+              </tr>
+              <tr>
+                <td style={{ ...subheadStyle, width: '33.3%', textAlign: 'center' }}>Prepared By</td>
+                <td style={{ ...subheadStyle, width: '33.3%', textAlign: 'center' }}>Authorized Signatory</td>
+                <td style={{ ...subheadStyle, width: '33.3%', textAlign: 'center' }}>Receiver&apos;s Name &amp; Signature</td>
+              </tr>
+              <tr>
+                <td style={{ ...valueCellStyle, height: 48, verticalAlign: 'bottom', textAlign: 'center' }}>
+                  <input value={form.prepared_by} onChange={setField('prepared_by')} style={{ ...cellInputStyle, textAlign: 'center', fontWeight: 700 }} />
+                </td>
+                <td style={{ ...valueCellStyle, height: 48 }} />
+                <td style={{ ...valueCellStyle, height: 48 }} />
+              </tr>
+              <tr>
+                <td
+                  colSpan={3}
+                  style={{
+                    background: '#F7FBF8',
+                    border: '1px solid #334155',
+                    textAlign: 'center',
+                    fontSize: 10.5,
+                    color: '#334155',
+                    padding: '6px',
+                  }}
+                >
+                  This delivery challan is issued for movement of goods and is not a tax invoice.
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
           <button
             type="button"
             onClick={onClose}
