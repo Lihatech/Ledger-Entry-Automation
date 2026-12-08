@@ -434,22 +434,7 @@ class DailyProductionReport(models.Model):
                     previous_receipt_id = previous['inventory_receipt_id']
                     previous_status = previous['status']
             super().save(*args, **kwargs)
-
-            from apps.inventory.services import reconcile_receipt_from_reports
-            receipt_ids = set()
-            if previous_status == self.Status.SUBMITTED and previous_receipt_id:
-                receipt_ids.add(previous_receipt_id)
-            if self.status == self.Status.SUBMITTED and self.inventory_receipt_id:
-                receipt_ids.add(self.inventory_receipt_id)
-            for receipt_id in receipt_ids:
-                from apps.inventory.models import InventoryReceipt
-                receipt = InventoryReceipt.objects.filter(pk=receipt_id).first()
-                if receipt:
-                    reconciled = reconcile_receipt_from_reports(receipt)
-                    if reconciled.completed_quantity < reconciled.dispatched_quantity:
-                        raise ValidationError(
-                            'This report change would reduce completed quantity below parts already dispatched.'
-                        )
+            # Inventory lifecycle reconciliation from DPR is temporarily disabled.
 
         # Immediately ensure linked DowntimeReport is created and updated
         if self.status == self.Status.SUBMITTED:
@@ -457,19 +442,8 @@ class DailyProductionReport(models.Model):
             downtime_report.save()
 
     def delete(self, *args, **kwargs):
-        receipt_id = self.inventory_receipt_id if self.status == self.Status.SUBMITTED else None
         with transaction.atomic():
             result = super().delete(*args, **kwargs)
-            if receipt_id:
-                from apps.inventory.models import InventoryReceipt
-                from apps.inventory.services import reconcile_receipt_from_reports
-                receipt = InventoryReceipt.objects.filter(pk=receipt_id).first()
-                if receipt:
-                    reconciled = reconcile_receipt_from_reports(receipt, preserve_manual=False)
-                    if reconciled.completed_quantity < reconciled.dispatched_quantity:
-                        raise ValidationError(
-                            'This report deletion would reduce completed quantity below parts already dispatched.'
-                        )
         return result
 
     def __str__(self):
