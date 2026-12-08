@@ -44,13 +44,28 @@ def _iter_sheets_from_file(uploaded_file, filename=''):
         data = uploaded_file.read()
         if hasattr(uploaded_file, 'seek'):
             uploaded_file.seek(0)
-        wb = xlrd.open_workbook(file_contents=data, formatting_info=False)
+        try:
+            wb = xlrd.open_workbook(file_contents=data, formatting_info=True)
+        except Exception:
+            wb = xlrd.open_workbook(file_contents=data, formatting_info=False)
         for sheet_name in wb.sheet_names():
             ws = wb.sheet_by_name(sheet_name)
-            grid = [
-                [_clean(ws.cell_value(r, c)) for c in range(ws.ncols)]
-                for r in range(ws.nrows)
-            ]
+            grid = []
+            for r in range(ws.nrows):
+                row_vals = []
+                for c in range(ws.ncols):
+                    val = ws.cell_value(r, c)
+                    if isinstance(val, (int, float)) and getattr(wb, 'formatting_info', False):
+                        try:
+                            xf_idx = ws.cell_xf_index(r, c)
+                            fmt_str = wb.format_map[wb.xf_list[xf_idx].format_key].format_str or ''
+                            if '%' in fmt_str:
+                                row_vals.append(f"{round(float(val) * 100, 4):g}%")
+                                continue
+                        except Exception:
+                            pass
+                    row_vals.append(_clean(val))
+                grid.append(row_vals)
             for rlo, rhi, clo, chi in getattr(ws, 'merged_cells', []):
                 top_val = grid[rlo][clo] if rlo < len(grid) and clo < len(grid[rlo]) else ''
                 if top_val:
@@ -66,10 +81,17 @@ def _iter_sheets_from_file(uploaded_file, filename=''):
             ws = wb[sheet_name]
             max_r = min(ws.max_row or 0, 1000)
             max_c = min(ws.max_column or 0, 40)
-            grid = [
-                [_clean(ws.cell(r, c).value) for c in range(1, max_c + 1)]
-                for r in range(1, max_r + 1)
-            ]
+            grid = []
+            for r in range(1, max_r + 1):
+                row_vals = []
+                for c in range(1, max_c + 1):
+                    cell = ws.cell(r, c)
+                    val = cell.value
+                    if isinstance(val, (int, float)) and '%' in (cell.number_format or ''):
+                        row_vals.append(f"{round(float(val) * 100, 4):g}%")
+                    else:
+                        row_vals.append(_clean(val))
+                grid.append(row_vals)
             for rng in ws.merged_cells.ranges:
                 if rng.min_row > max_r or rng.min_col > max_c:
                     continue
@@ -404,6 +426,26 @@ def parse_specification(raw_spec, param_name=''):
     return _visual('Could not auto-parse numeric limits; review if dimensional')
 
 
+def _is_operator_sample(sample_size):
+    """
+    Return True when sample frequency is allocated to Operators:
+      - 100%
+      - 1 NO. PER 10 JOB (including 1 / 10)
+      - 1 NO. PER 5 JOB (including 1 / 5)
+    All other frequencies belong to Inspectors.
+    """
+    text = re.sub(r'\s+', ' ', str(sample_size or '').strip().upper())
+    if not text:
+        return False
+    if re.search(r'\b100\s*%', text):
+        return True
+    if re.search(r'\b1\s*NO\.?\s*PER\s*(?:5|10)\s*JOBS?\b', text):
+        return True
+    if re.match(r'^1\s*/\s*(?:5|10)\b', text):
+        return True
+    return False
+
+
 def _match_machine(machine_text, machines):
     """Fuzzy-match extracted machine text against Machine records from the database."""
     text = _clean(machine_text).lower()
@@ -526,6 +568,7 @@ def parse_control_plan_workbook(uploaded_file, filename='', machines=None):
                 'is_critical': is_critical,
                 'measurement_technique': _get('technique')[:100],
                 'sample_size': sample_size,
+                'send_to_operator': _is_operator_sample(sample_size),
                 'control_method': _get('control_method')[:100],
                 'parse_note': spec_parsed['parse_note'],
             })
