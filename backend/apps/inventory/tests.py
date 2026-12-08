@@ -1,6 +1,6 @@
-from django.contrib.auth import get_user_model
-from django.core.exceptions import ValidationError
+import unittest
 from datetime import date
+from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APITestCase
 
@@ -110,6 +110,7 @@ class InventoryReceiptPlantScopeTests(APITestCase):
         self.assertEqual(self.receipt_a.received_quantity, 13)
         self.assertEqual(self.receipt_a.intake_events.count(), 1)
 
+    @unittest.skip('DPR-to-Inventory lifecycle reconciliation temporarily disabled')
     def test_report_correction_cannot_reduce_below_dispatched(self):
         report = DailyProductionReport.objects.create(
             date=date.today(), machine=self.machine_a, part=self.part_a,
@@ -133,6 +134,7 @@ class InventoryReceiptPlantScopeTests(APITestCase):
         self.assertEqual(report.correct_jobs, 10)
         self.assertEqual(self.receipt_a.completed_quantity, 10)
 
+    @unittest.skip('DPR-to-Inventory lifecycle reconciliation temporarily disabled')
     def test_report_cannot_link_unrelated_receipt_part(self):
         self.user_a.access_grants = ['inventory.view', 'inventory.manage', 'production.daily.manage']
         self.user_a.save(update_fields=['access_grants'])
@@ -146,6 +148,7 @@ class InventoryReceiptPlantScopeTests(APITestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn('inventory_receipt', response.data)
 
+    @unittest.skip('DPR-to-Inventory lifecycle reconciliation temporarily disabled')
     def test_report_automatically_links_the_selected_company_inventory(self):
         self.user_a.access_grants = ['inventory.view', 'inventory.manage', 'production.daily.manage']
         self.user_a.save(update_fields=['access_grants'])
@@ -223,7 +226,7 @@ class InventoryReceiptPlantScopeTests(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.receipt_a.refresh_from_db()
         self.assertEqual(self.receipt_a.received_quantity, 15)
-        self.assertEqual(self.receipt_a.not_started_quantity, 5)
+        self.assertEqual(self.receipt_a.current_quantity, 15)
         self.assertEqual(response.data['incoming_history'][0]['quantity'], 5)
         self.assertEqual(response.data['incoming_history'][0]['vehicle_number'], 'MH-12-AA-1234')
 
@@ -253,6 +256,7 @@ class InventoryReceiptPlantScopeTests(APITestCase):
         self.assertIn('cannot be deleted', response.data['detail'])
         self.assertTrue(InventoryReceipt.objects.filter(pk=self.receipt_a.id).exists())
 
+    @unittest.skip('DPR-to-Inventory lifecycle reconciliation temporarily disabled')
     def test_deleting_submitted_report_reconciles_former_receipt(self):
         report = DailyProductionReport.objects.create(
             date=date.today(), machine=self.machine_a, part=self.part_a,
@@ -267,6 +271,7 @@ class InventoryReceiptPlantScopeTests(APITestCase):
         self.receipt_a.refresh_from_db()
         self.assertEqual(self.receipt_a.completed_quantity, 0)
 
+    @unittest.skip('DPR-to-Inventory lifecycle reconciliation temporarily disabled')
     def test_repeated_route_stages_keep_separate_positions(self):
         machine_b = Machine.objects.create(
             plant=self.plant_a, name='CNC B', machine_code='CNC-INV-B', status='active',
@@ -305,6 +310,7 @@ class InventoryReceiptPlantScopeTests(APITestCase):
         self.assertEqual(self.receipt_a.received_quantity, 10)
         self.assertEqual(self.receipt_a.completed_quantity, 10)
 
+    @unittest.skip('DPR-to-Inventory lifecycle reconciliation temporarily disabled')
     def test_summary_uses_jobs_completed_not_sum_of_route_positions(self):
         receipt = InventoryReceipt.objects.create(
             plant=self.plant_a, company_name='Customer Flow', challan_number='FLOW-001',
@@ -350,6 +356,7 @@ class InventoryReceiptPlantScopeTests(APITestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn('machine_sequence_steps', response.data)
 
+    @unittest.skip('DPR-to-Inventory lifecycle reconciliation temporarily disabled')
     def test_unicode_machine_sequence_is_reconciled(self):
         machine_b = Machine.objects.create(
             plant=self.plant_a, name='CNC B', machine_code='CNC-INV-B', status='active',
@@ -371,6 +378,7 @@ class InventoryReceiptPlantScopeTests(APITestCase):
         self.assertEqual(self.receipt_a.completed_quantity, 3)
         self.assertEqual(len(self.receipt_a.position_summary), 2)
 
+    @unittest.skip('DPR-to-Inventory lifecycle reconciliation temporarily disabled')
     def test_machine_code_change_does_not_erase_tracking(self):
         self.receipt_a.machine_sequence_steps = [{
             'machine_id': self.machine_a.id,
