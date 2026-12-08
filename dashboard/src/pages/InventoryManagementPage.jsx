@@ -882,11 +882,17 @@ export default function InventoryManagementPage() {
             <h4 style={{ margin: '0 0 8px', fontSize: 13.5, color: '#0F172A' }}>Incoming History</h4>
             <div style={{ fontSize: 12.5, color: '#475569', marginBottom: 14 }}>
               {(detailsReceipt.incoming_history || []).length === 0 ? (
-                <div>Initial receipt: {detailsReceipt.received_quantity}</div>
+                <div style={{ padding: '4px 0' }}>
+                  Initial receipt: <strong>+{detailsReceipt.received_quantity}</strong> · Received by:{' '}
+                  <strong>{detailsReceipt.received_by_name || 'System'}</strong> ·{' '}
+                  {detailsReceipt.created_at ? new Date(detailsReceipt.created_at).toLocaleString() : '—'}
+                </div>
               ) : (
-                detailsReceipt.incoming_history.map((h) => (
-                  <div key={h.id} style={{ padding: '4px 0', borderBottom: '1px solid #F1F5F9' }}>
-                    +{h.quantity} · {h.vehicle_number || '—'} · {new Date(h.created_at).toLocaleString()}
+                detailsReceipt.incoming_history.map((h, idx) => (
+                  <div key={h.id || idx} style={{ padding: '5px 0', borderBottom: '1px solid #F1F5F9' }}>
+                    <strong>+{h.quantity}</strong> · Received by:{' '}
+                    <strong>{h.received_by || 'System'}</strong> · {h.vehicle_number || '—'} ·{' '}
+                    {new Date(h.created_at).toLocaleString()}
                   </div>
                 ))
               )}
@@ -897,9 +903,11 @@ export default function InventoryManagementPage() {
               {(detailsReceipt.dispatch_history || []).length === 0 ? (
                 <div>No parts discharged yet.</div>
               ) : (
-                detailsReceipt.dispatch_history.map((d) => (
-                  <div key={d.id} style={{ padding: '4px 0', borderBottom: '1px solid #F1F5F9' }}>
-                    -{d.quantity} · {d.dispatched_by_name || 'User'} · {new Date(d.created_at).toLocaleString()}
+                detailsReceipt.dispatch_history.map((d, idx) => (
+                  <div key={d.id || idx} style={{ padding: '5px 0', borderBottom: '1px solid #F1F5F9' }}>
+                    <strong style={{ color: '#C2410C' }}>-{d.quantity}</strong> · Discharged by:{' '}
+                    <strong>{d.dispatched_by || d.dispatched_by_name || 'System'}</strong> ·{' '}
+                    {new Date(d.created_at).toLocaleString()}
                   </div>
                 ))
               )}
