@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
+  ChevronDown,
+  ChevronRight,
   ClipboardList,
   Plus,
   Printer,
@@ -15,7 +17,6 @@ import DeliveryChallanModal from '../components/inventory/DeliveryChallanModal';
 import OutwardChallanModal from '../components/inventory/OutwardChallanModal';
 import { useAuth } from '../context/AuthContext';
 import {
-  addIncomingInventory,
   createInventoryReceipt,
   deleteInventoryReceipt,
   dispatchInventoryReceipt,
@@ -60,11 +61,7 @@ export default function InventoryManagementPage() {
   const [dispatchQty, setDispatchQty] = useState('');
   const [dispatchSaving, setDispatchSaving] = useState(false);
 
-  const [incomingReceipt, setIncomingReceipt] = useState(null);
-  const [incomingQty, setIncomingQty] = useState('');
-  const [incomingVehicle, setIncomingVehicle] = useState('');
-  const [incomingNotes, setIncomingNotes] = useState('');
-  const [incomingSaving, setIncomingSaving] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState({});
 
   const [detailsReceipt, setDetailsReceipt] = useState(null);
   const [challanReceipt, setChallanReceipt] = useState(null);
@@ -190,33 +187,45 @@ export default function InventoryManagementPage() {
     }
   };
 
-  const handleAddIncoming = async (e) => {
-    e.preventDefault();
-    if (!incomingReceipt) return;
-    setIncomingSaving(true);
-    setError('');
-    try {
-      const key =
-        typeof crypto !== 'undefined' && crypto.randomUUID
-          ? crypto.randomUUID()
-          : `in-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      await addIncomingInventory(incomingReceipt.id, {
-        quantity: Number(incomingQty),
-        vehicle_number: incomingVehicle.trim(),
-        notes: incomingNotes.trim(),
-        idempotency_key: key,
-      });
-      setIncomingReceipt(null);
-      setIncomingQty('');
-      setIncomingVehicle('');
-      setIncomingNotes('');
-      await load();
-    } catch (err) {
-      const data = err.response?.data;
-      setError(data?.quantity?.[0] || data?.detail || 'Unable to add incoming parts.');
-    } finally {
-      setIncomingSaving(false);
-    }
+  const groupedReceipts = useMemo(() => {
+    const map = new Map();
+    receipts.forEach((row) => {
+      const cKey = (row.company_name || '').trim().toLowerCase();
+      const pKey = (row.part_name || '').trim().toLowerCase();
+      const key = `${cKey}::${pKey}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          company_name: row.company_name,
+          part_name: row.part_name,
+          received_quantity: 0,
+          dispatched_quantity: 0,
+          in_inventory: 0,
+          rows: [],
+        });
+      }
+      const g = map.get(key);
+      const rec = Number(row.received_quantity || 0);
+      const disp = Number(row.dispatched_quantity || 0);
+      g.received_quantity += rec;
+      g.dispatched_quantity += disp;
+      g.in_inventory += Math.max(rec - disp, 0);
+      g.rows.push(row);
+    });
+    return Array.from(map.values());
+  }, [receipts]);
+
+  const companySuggestions = useMemo(
+    () => Array.from(new Set(receipts.map((r) => (r.company_name || '').trim()).filter(Boolean))),
+    [receipts],
+  );
+  const partSuggestions = useMemo(
+    () => Array.from(new Set(receipts.map((r) => (r.part_name || '').trim()).filter(Boolean))),
+    [receipts],
+  );
+
+  const toggleGroup = (key) => {
+    setExpandedGroups((prev) => ({ ...prev, [key]: !(prev[key] ?? true) }));
   };
 
   const handleDelete = async (row) => {
@@ -404,11 +413,17 @@ export default function InventoryManagementPage() {
                 </label>
                 <input
                   required
+                  list="inv-company-list"
                   value={form.company_name}
                   onChange={(e) => setForm((p) => ({ ...p, company_name: e.target.value }))}
                   placeholder="e.g. ABC Engineering"
                   style={fieldStyle}
                 />
+                <datalist id="inv-company-list">
+                  {companySuggestions.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
@@ -428,11 +443,17 @@ export default function InventoryManagementPage() {
                 </label>
                 <input
                   required
+                  list="inv-part-list"
                   value={form.part_name}
                   onChange={(e) => setForm((p) => ({ ...p, part_name: e.target.value }))}
                   placeholder="e.g. Planet Carrier"
                   style={fieldStyle}
                 />
+                <datalist id="inv-part-list">
+                  {partSuggestions.map((p) => (
+                    <option key={p} value={p} />
+                  ))}
+                </datalist>
               </div>
               {!editingReceipt && (
                 <div>
@@ -527,144 +548,184 @@ export default function InventoryManagementPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {receipts.map((row) => {
-                    const inInventory = Math.max(Number(row.received_quantity || 0) - Number(row.dispatched_quantity || 0), 0);
-                    return (
-                      <tr key={row.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                        <td style={{ padding: '10px 12px', fontWeight: 600, color: '#0F172A' }}>{row.company_name}</td>
-                        <td style={{ padding: '10px 12px', color: '#334155', fontFamily: 'monospace' }}>{row.challan_number}</td>
-                        <td style={{ padding: '10px 12px', color: '#0F172A' }}>{row.part_name}</td>
-                        <td style={{ padding: '10px 12px', fontWeight: 600, color: '#1D4ED8' }}>{row.received_quantity}</td>
-                        <td style={{ padding: '10px 12px', fontWeight: 700, color: '#15803D' }}>{inInventory}</td>
-                        <td style={{ padding: '10px 12px', fontWeight: 600, color: '#C2410C' }}>{row.dispatched_quantity}</td>
-                        <td style={{ padding: '10px 12px', color: '#475569' }}>{row.vehicle_number || '—'}</td>
-                        <td style={{ padding: '10px 12px' }}>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                            <button
-                              type="button"
-                              onClick={() => setChallanReceipt(row)}
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 4,
-                                padding: '5px 9px',
-                                borderRadius: 6,
-                                border: '1px solid #CBD5E1',
-                                background: '#F8FAFC',
-                                color: '#1E293B',
-                                fontSize: 12,
-                                fontWeight: 600,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <Printer size={13} />
-                              Print Challan
-                            </button>
-                            {canManageInventory && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setIncomingReceipt(row);
-                                    setIncomingQty('');
-                                    setIncomingVehicle(row.vehicle_number || '');
-                                    setIncomingNotes('');
-                                  }}
-                                  style={{
-                                    padding: '5px 9px',
-                                    borderRadius: 6,
-                                    border: '1px solid #BFDBFE',
-                                    background: '#EFF6FF',
-                                    color: '#1D4ED8',
-                                    fontSize: 12,
-                                    fontWeight: 600,
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  + Incoming
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={inInventory <= 0}
-                                  onClick={() => {
-                                    setDispatchingReceipt(row);
-                                    setDispatchQty('');
-                                  }}
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: 4,
-                                    padding: '5px 9px',
-                                    borderRadius: 6,
-                                    border: '1px solid #FED7AA',
-                                    background: inInventory > 0 ? '#FFF7ED' : '#F1F5F9',
-                                    color: inInventory > 0 ? '#C2410C' : '#94A3B8',
-                                    fontSize: 12,
-                                    fontWeight: 600,
-                                    cursor: inInventory > 0 ? 'pointer' : 'not-allowed',
-                                  }}
-                                >
-                                  <Truck size={13} />
-                                  Discharge
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openEditForm(row)}
-                                  style={{
-                                    padding: '5px 9px',
-                                    borderRadius: 6,
-                                    border: '1px solid #E2E8F0',
-                                    background: '#fff',
-                                    color: '#334155',
-                                    fontSize: 12,
-                                    fontWeight: 600,
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  Edit
-                                </button>
-                              </>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setDetailsReceipt(row)}
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 4,
-                                padding: '5px 9px',
-                                borderRadius: 6,
-                                border: '1px solid #E2E8F0',
-                                background: '#fff',
-                                color: '#334155',
-                                fontSize: 12,
-                                fontWeight: 600,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <ClipboardList size={13} />
-                              History
-                            </button>
-                            {canManageInventory && !row.dispatched_quantity && !(row.incoming_history || []).length && (
+                  {groupedReceipts.map((group) => {
+                    const isMulti = group.rows.length > 1;
+                    const isGroupOpen = expandedGroups[group.key] ?? true;
+
+                    const renderRow = (row, indented = false) => {
+                      const inInventory = Math.max(Number(row.received_quantity || 0) - Number(row.dispatched_quantity || 0), 0);
+                      return (
+                        <tr
+                          key={row.id}
+                          style={{
+                            borderBottom: '1px solid #F1F5F9',
+                            background: indented ? '#FAFCFF' : '#fff',
+                          }}
+                        >
+                          <td style={{ padding: '10px 12px', fontWeight: 600, color: '#0F172A', paddingLeft: indented ? 28 : 12 }}>
+                            {indented ? <span style={{ color: '#64748B', fontWeight: 500 }}>↳ Batch</span> : row.company_name}
+                          </td>
+                          <td style={{ padding: '10px 12px', color: '#334155', fontFamily: 'monospace' }}>{row.challan_number}</td>
+                          <td style={{ padding: '10px 12px', color: '#0F172A' }}>{row.part_name}</td>
+                          <td style={{ padding: '10px 12px', fontWeight: 600, color: '#1D4ED8' }}>{row.received_quantity}</td>
+                          <td style={{ padding: '10px 12px', fontWeight: 700, color: '#15803D' }}>{inInventory}</td>
+                          <td style={{ padding: '10px 12px', fontWeight: 600, color: '#C2410C' }}>{row.dispatched_quantity}</td>
+                          <td style={{ padding: '10px 12px', color: '#475569' }}>{row.vehicle_number || '—'}</td>
+                          <td style={{ padding: '10px 12px' }}>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                               <button
                                 type="button"
-                                onClick={() => handleDelete(row)}
-                                title="Delete entry"
+                                onClick={() => setChallanReceipt(row)}
                                 style={{
-                                  padding: '5px 7px',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  padding: '5px 9px',
                                   borderRadius: 6,
-                                  border: '1px solid #FECACA',
-                                  background: '#FEF2F2',
-                                  color: '#B91C1C',
+                                  border: '1px solid #CBD5E1',
+                                  background: '#F8FAFC',
+                                  color: '#1E293B',
+                                  fontSize: 12,
+                                  fontWeight: 600,
                                   cursor: 'pointer',
                                 }}
                               >
-                                <Trash2 size={13} />
+                                <Printer size={13} />
+                                Print Challan
                               </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
+                              {canManageInventory && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={inInventory <= 0}
+                                    onClick={() => {
+                                      setDispatchingReceipt(row);
+                                      setDispatchQty('');
+                                    }}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: 4,
+                                      padding: '5px 9px',
+                                      borderRadius: 6,
+                                      border: '1px solid #FED7AA',
+                                      background: inInventory > 0 ? '#FFF7ED' : '#F1F5F9',
+                                      color: inInventory > 0 ? '#C2410C' : '#94A3B8',
+                                      fontSize: 12,
+                                      fontWeight: 600,
+                                      cursor: inInventory > 0 ? 'pointer' : 'not-allowed',
+                                    }}
+                                  >
+                                    <Truck size={13} />
+                                    Discharge
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditForm(row)}
+                                    style={{
+                                      padding: '5px 9px',
+                                      borderRadius: 6,
+                                      border: '1px solid #E2E8F0',
+                                      background: '#fff',
+                                      color: '#334155',
+                                      fontSize: 12,
+                                      fontWeight: 600,
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    Edit
+                                  </button>
+                                </>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setDetailsReceipt(row)}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  padding: '5px 9px',
+                                  borderRadius: 6,
+                                  border: '1px solid #E2E8F0',
+                                  background: '#fff',
+                                  color: '#334155',
+                                  fontSize: 12,
+                                  fontWeight: 600,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <ClipboardList size={13} />
+                                History
+                              </button>
+                              {canManageInventory && !row.dispatched_quantity && !(row.incoming_history || []).length && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDelete(row)}
+                                  title="Delete entry"
+                                  style={{
+                                    padding: '5px 7px',
+                                    borderRadius: 6,
+                                    border: '1px solid #FECACA',
+                                    background: '#FEF2F2',
+                                    color: '#B91C1C',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    };
+
+                    if (!isMulti) {
+                      return renderRow(group.rows[0], false);
+                    }
+
+                    return (
+                      <Fragment key={group.key}>
+                        <tr
+                          onClick={() => toggleGroup(group.key)}
+                          style={{
+                            borderBottom: '1px solid #E2E8F0',
+                            background: '#F8FAFC',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <td style={{ padding: '10px 12px', fontWeight: 700, color: '#0F172A' }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                              {isGroupOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                              {group.company_name}
+                            </span>
+                          </td>
+                          <td style={{ padding: '10px 12px' }}>
+                            <span
+                              style={{
+                                display: 'inline-block',
+                                padding: '2px 8px',
+                                borderRadius: 999,
+                                background: '#DBEAFE',
+                                color: '#1E40AF',
+                                fontSize: 11.5,
+                                fontWeight: 600,
+                              }}
+                            >
+                              {group.rows.length} Challans
+                            </span>
+                          </td>
+                          <td style={{ padding: '10px 12px', fontWeight: 700, color: '#0F172A' }}>{group.part_name}</td>
+                          <td style={{ padding: '10px 12px', fontWeight: 700, color: '#1D4ED8' }}>{group.received_quantity}</td>
+                          <td style={{ padding: '10px 12px', fontWeight: 700, color: '#15803D' }}>{group.in_inventory}</td>
+                          <td style={{ padding: '10px 12px', fontWeight: 700, color: '#C2410C' }}>{group.dispatched_quantity}</td>
+                          <td style={{ padding: '10px 12px', color: '#64748B' }}>—</td>
+                          <td style={{ padding: '10px 12px', fontSize: 12, color: '#475569', fontWeight: 600 }}>
+                            {isGroupOpen ? 'Hide batches' : 'Show batches'}
+                          </td>
+                        </tr>
+                        {isGroupOpen && group.rows.map((row) => renderRow(row, true))}
+                      </Fragment>
                     );
                   })}
                   {receipts.length === 0 && (
@@ -746,91 +807,6 @@ export default function InventoryManagementPage() {
                 style={{ padding: '8px 16px', borderRadius: 7, border: 'none', background: '#C2410C', color: '#fff', fontWeight: 600, cursor: 'pointer' }}
               >
                 {dispatchSaving ? 'Saving...' : 'Confirm Discharge'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Add Incoming Modal */}
-      {incomingReceipt && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.45)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 16,
-            zIndex: 90,
-          }}
-        >
-          <form
-            onSubmit={handleAddIncoming}
-            style={{
-              width: 'min(440px, 100%)',
-              background: '#fff',
-              borderRadius: 12,
-              padding: 20,
-              border: '1px solid #CBD5E1',
-            }}
-          >
-            <h3 style={{ margin: '0 0 6px', fontSize: 16, color: '#0F172A' }}>
-              Add Incoming Stock — {incomingReceipt.part_name}
-            </h3>
-            <p style={{ margin: '0 0 14px', fontSize: 12.5, color: '#64748B' }}>
-              Challan: {incomingReceipt.challan_number} · Current received: {incomingReceipt.received_quantity}
-            </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
-                  Additional Quantity *
-                </label>
-                <input
-                  required
-                  type="number"
-                  min="1"
-                  value={incomingQty}
-                  onChange={(e) => setIncomingQty(e.target.value)}
-                  style={fieldStyle}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
-                  Vehicle / Transport
-                </label>
-                <input
-                  value={incomingVehicle}
-                  onChange={(e) => setIncomingVehicle(e.target.value)}
-                  style={fieldStyle}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
-                  Notes
-                </label>
-                <input
-                  value={incomingNotes}
-                  onChange={(e) => setIncomingNotes(e.target.value)}
-                  style={fieldStyle}
-                />
-              </div>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
-              <button
-                type="button"
-                onClick={() => setIncomingReceipt(null)}
-                style={{ padding: '8px 14px', borderRadius: 7, border: '1px solid #CBD5E1', background: '#fff', fontWeight: 600, cursor: 'pointer' }}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={incomingSaving}
-                style={{ padding: '8px 16px', borderRadius: 7, border: 'none', background: '#1D4ED8', color: '#fff', fontWeight: 600, cursor: 'pointer' }}
-              >
-                {incomingSaving ? 'Saving...' : 'Add Stock'}
               </button>
             </div>
           </form>
