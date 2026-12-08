@@ -1,18 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from 'react';
 import {
-  ChevronDown,
-  ChevronUp,
   ClipboardList,
-  GripVertical,
+  Plus,
+  Printer,
   RefreshCw,
   Search,
   Trash2,
+  Truck,
   X,
-} from "lucide-react";
-import Header from "../components/layout/Header";
-import Breadcrumbs from "../components/layout/Breadcrumbs";
-import { useAuth } from "../context/AuthContext";
-import api from "../api/axios";
+} from 'lucide-react';
+import Header from '../components/layout/Header';
+import Breadcrumbs from '../components/layout/Breadcrumbs';
+import DeliveryChallanModal from '../components/inventory/DeliveryChallanModal';
+import { useAuth } from '../context/AuthContext';
 import {
   addIncomingInventory,
   createInventoryReceipt,
@@ -20,1857 +20,898 @@ import {
   dispatchInventoryReceipt,
   getAllInventoryReceipts,
   updateInventoryReceipt,
-} from "../api/inventory";
-import { can } from "../utils/access";
+} from '../api/inventory';
+import { can } from '../utils/access';
 
-const initialSummary = {
-  received_quantity: 0,
-  not_started_quantity: 0,
-  in_process_quantity: 0,
-  completed_quantity: 0,
-  rework_quantity: 0,
-  rejected_quantity: 0,
-  dispatched_quantity: 0,
-};
 const blankForm = {
-  company_name: "",
-  challan_number: "",
-  part_name: "",
-  received_quantity: "",
-  vehicle_number: "",
-  machine_sequence_steps: [],
+  company_name: '',
+  challan_number: '',
+  part_name: '',
+  received_quantity: '',
+  vehicle_number: '',
 };
+
 const fieldStyle = {
-  padding: "9px 10px",
-  border: "1px solid #CBD5E1",
+  width: '100%',
+  boxSizing: 'border-box',
+  padding: '9px 10px',
+  border: '1px solid #CBD5E1',
   borderRadius: 7,
-  background: "#fff",
+  background: '#fff',
+  fontSize: 13.5,
 };
 
 export default function InventoryManagementPage() {
   const { user } = useAuth();
-  const canManageInventory = can(user, "inventory.manage");
+  const canManageInventory = can(user, 'inventory.manage');
+
   const [receipts, setReceipts] = useState([]);
-  const [summary, setSummary] = useState(initialSummary);
-  const [search, setSearch] = useState("");
-  const [detailsReceiptId, setDetailsReceiptId] = useState(null);
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
+
   const [showForm, setShowForm] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [machines, setMachines] = useState([]);
-  const [machinesLoading, setMachinesLoading] = useState(false);
-  const [operations, setOperations] = useState([]);
-  const [operationsLoading, setOperationsLoading] = useState(false);
-  const [dragIndex, setDragIndex] = useState(null);
-  const [form, setForm] = useState(blankForm);
   const [editingReceipt, setEditingReceipt] = useState(null);
-  const [stepDraft, setStepDraft] = useState({ machine_id: "", operation: "" });
-  const [dispatching, setDispatching] = useState(null);
-  const [dispatchQty, setDispatchQty] = useState("");
-  const [dispatchKeys, setDispatchKeys] = useState({});
-  const [incomingReceiptId, setIncomingReceiptId] = useState(null);
-  const [incomingQty, setIncomingQty] = useState("");
-  const [incomingVehicle, setIncomingVehicle] = useState("");
-  const [incomingNotes, setIncomingNotes] = useState("");
+  const [form, setForm] = useState(blankForm);
+  const [saving, setSaving] = useState(false);
+
+  const [dispatchingReceipt, setDispatchingReceipt] = useState(null);
+  const [dispatchQty, setDispatchQty] = useState('');
+  const [dispatchSaving, setDispatchSaving] = useState(false);
+
+  const [incomingReceipt, setIncomingReceipt] = useState(null);
+  const [incomingQty, setIncomingQty] = useState('');
+  const [incomingVehicle, setIncomingVehicle] = useState('');
+  const [incomingNotes, setIncomingNotes] = useState('');
   const [incomingSaving, setIncomingSaving] = useState(false);
-  const [deletingReceiptId, setDeletingReceiptId] = useState(null);
-  const [showIncomingInDetails, setShowIncomingInDetails] = useState(false);
-  // Keep the table row closed; receipt details are shown in the focused popup card.
-  const expanded = null;
-  const setExpanded = setDetailsReceiptId;
+
+  const [detailsReceipt, setDetailsReceipt] = useState(null);
+  const [challanReceipt, setChallanReceipt] = useState(null);
 
   const load = async () => {
     setLoading(true);
-    setError("");
+    setError('');
     try {
       const rows = await getAllInventoryReceipts(search ? { search } : {});
       setReceipts(rows);
-      setSummary(
-        rows.reduce(
-          (totals, row) => {
-            Object.keys(initialSummary).forEach((key) => {
-              totals[key] += Number(row[key] || 0);
-            });
-            return totals;
-          },
-          { ...initialSummary },
-        ),
-      );
     } catch (err) {
-      setError(
-        err.response?.data?.detail || "Unable to load inventory receipts.",
-      );
+      setError(err.response?.data?.detail || 'Unable to load inventory receipts.');
     } finally {
       setLoading(false);
     }
   };
-  const loadMachines = async () => {
-    setMachinesLoading(true);
-    try {
-      const response = await api.get("/api/machines/", {
-        params: {
-          status: "active",
-          ...(user?.plant_id ? { plant: user.plant_id } : {}),
-        },
-      });
-      setMachines(
-        Array.isArray(response.data)
-          ? response.data
-          : response.data?.results || [],
-      );
-    } catch (err) {
-      setError(err.response?.data?.detail || "Unable to load active machines.");
-    } finally {
-      setMachinesLoading(false);
-    }
-  };
-  const loadOperations = async (machineId) => {
-    if (!machineId) {
-      setOperations([]);
-      return;
-    }
-    setOperationsLoading(true);
-    try {
-      const partsResponse = await api.get("/api/parts/", {
-        params: { machine: machineId },
-      });
-      const parts = Array.isArray(partsResponse.data)
-        ? partsResponse.data
-        : partsResponse.data?.results || [];
-      const templateResponses = await Promise.all(
-        parts.map((part) =>
-          api
-            .get(
-              `/api/parts/${encodeURIComponent(part.part_number)}/templates/`,
-              { params: { active: true } },
-            )
-            .catch(() => ({ data: [] })),
-        ),
-      );
-      const loaded = templateResponses.flatMap((response, index) => {
-        const templates = Array.isArray(response.data)
-          ? response.data
-          : response.data?.results || [];
-        return templates
-          .filter(
-            (template) =>
-              template.is_active !== false && template.is_published !== false,
-          )
-          .map((template) => ({
-            value: template.name || template.inspection_type,
-            label: `${template.name || template.inspection_type} (${parts[index].part_number})`,
-          }));
-      });
-      const unique = [
-        ...new Map(loaded.map((item) => [item.value, item])).values(),
-      ];
-      setOperations(unique);
-      setStepDraft((current) => ({
-        ...current,
-        operation: unique.some((item) => item.value === current.operation)
-          ? current.operation
-          : "",
-      }));
-    } catch (err) {
-      setOperations([]);
-      setError(
-        err.response?.data?.detail ||
-          "Unable to load operations for this machine.",
-      );
-    } finally {
-      setOperationsLoading(false);
-    }
-  };
+
   useEffect(() => {
     load();
   }, []);
-  useEffect(() => {
-    if (showForm && !machines.length) loadMachines();
-  }, [showForm]);
-  const sequenceLabel = useMemo(
-    () =>
-      form.machine_sequence_steps
-        .map((step) => `${step.machine_code} / ${step.operation}`)
-        .join(" → "),
-    [form.machine_sequence_steps],
+
+  const totals = receipts.reduce(
+    (acc, row) => {
+      const received = Number(row.received_quantity || 0);
+      const discharged = Number(row.dispatched_quantity || 0);
+      const inInventory = Math.max(received - discharged, 0);
+      acc.received += received;
+      acc.inInventory += inInventory;
+      acc.discharged += discharged;
+      return acc;
+    },
+    { received: 0, inInventory: 0, discharged: 0 },
   );
-  const addStep = () => {
-    const machine = machines.find(
-      (item) => String(item.id) === String(stepDraft.machine_id),
-    );
-    if (!machine || !stepDraft.operation.trim()) return;
-    setForm((current) => ({
-      ...current,
-      machine_sequence_steps: [
-        ...current.machine_sequence_steps,
-        {
-          machine_id: machine.id,
-          machine_code: machine.machine_code,
-          machine_name: machine.name,
-          operation: stepDraft.operation.trim(),
-        },
-      ],
-    }));
-    setStepDraft({ machine_id: "", operation: "" });
+
+  const openCreateForm = () => {
+    setEditingReceipt(null);
+    setForm(blankForm);
+    setShowForm(true);
+    setError('');
   };
-  const removeStep = (index) =>
-    setForm((current) => ({
-      ...current,
-      machine_sequence_steps: current.machine_sequence_steps.filter(
-        (_, i) => i !== index,
-      ),
-    }));
-  const moveStep = (from, to) => {
-    if (to < 0 || to >= form.machine_sequence_steps.length) return;
-    setForm((current) => {
-      const steps = [...current.machine_sequence_steps];
-      const [item] = steps.splice(from, 1);
-      steps.splice(to, 0, item);
-      return { ...current, machine_sequence_steps: steps };
+
+  const openEditForm = (row) => {
+    setEditingReceipt(row);
+    setForm({
+      company_name: row.company_name || '',
+      challan_number: row.challan_number || '',
+      part_name: row.part_name || '',
+      received_quantity: String(row.received_quantity || ''),
+      vehicle_number: row.vehicle_number || '',
     });
+    setShowForm(true);
+    setError('');
   };
-  const saveReceipt = async (event) => {
-    event.preventDefault();
-    if (!form.machine_sequence_steps.length) {
-      setError("Add at least one machine operation to the required sequence.");
-      return;
-    }
+
+  const handleSaveReceipt = async (e) => {
+    e.preventDefault();
     setSaving(true);
-    setError("");
+    setError('');
     try {
-      const selectedPlantIds = [
-        ...new Set(
-          form.machine_sequence_steps
-            .map(
-              (step) =>
-                machines.find(
-                  (machine) => String(machine.id) === String(step.machine_id),
-                )?.plant,
-            )
-            .filter(Boolean)
-            .map(Number),
-        ),
-      ];
-      const plantId =
-        user?.plant_id ||
-        (selectedPlantIds.length === 1 ? selectedPlantIds[0] : undefined);
       const payload = {
-        ...form,
-        machine_sequence: sequenceLabel,
-        received_quantity: Number(form.received_quantity),
-        ...(plantId ? { plant: plantId } : {}),
+        company_name: form.company_name.trim(),
+        challan_number: form.challan_number.trim(),
+        part_name: form.part_name.trim(),
+        vehicle_number: form.vehicle_number.trim(),
+        ...(editingReceipt ? {} : { received_quantity: Number(form.received_quantity) }),
       };
-      if (editingReceipt)
+      if (editingReceipt) {
         await updateInventoryReceipt(editingReceipt.id, payload);
-      else await createInventoryReceipt(payload);
-      setForm(blankForm);
-      setEditingReceipt(null);
+      } else {
+        await createInventoryReceipt(payload);
+      }
       setShowForm(false);
+      setEditingReceipt(null);
+      setForm(blankForm);
       await load();
     } catch (err) {
-      const details = err.response?.data;
-      const message = Object.entries(details || {})
-        .flatMap(([field, values]) =>
-          (Array.isArray(values) ? values : [values])
-            .filter(Boolean)
-            .map((value) => `${field}: ${value}`),
-        )
-        .join(" · ");
-      setError(message || "Unable to save this receipt.");
+      const data = err.response?.data;
+      const msg =
+        data?.detail ||
+        (data && typeof data === 'object' ? Object.values(data).flat().join(' ') : '') ||
+        'Unable to save inventory entry.';
+      setError(msg);
     } finally {
       setSaving(false);
     }
   };
-  const configureSequence = (receipt) => {
-    setEditingReceipt(receipt);
-    setForm({
-      company_name: receipt.company_name || "",
-      challan_number: receipt.challan_number || "",
-      part_name: receipt.part_name || "",
-      received_quantity: receipt.received_quantity || "",
-      vehicle_number: receipt.vehicle_number || "",
-      machine_sequence_steps: receipt.machine_sequence_steps || [],
-    });
-    setStepDraft({ machine_id: "", operation: "" });
-    setShowForm(true);
-    setError("");
-  };
-  const dispatchParts = async (receipt) => {
-    const attemptKey = `${receipt.id}:${dispatchQty}`;
-    const idempotencyKey =
-      dispatchKeys[attemptKey] || `${Date.now()}-${receipt.id}-${dispatchQty}`;
-    if (!dispatchKeys[attemptKey])
-      setDispatchKeys((current) => ({
-        ...current,
-        [attemptKey]: idempotencyKey,
-      }));
-    setDispatching(receipt.id);
-    setError("");
+
+  const handleDispatch = async (e) => {
+    e.preventDefault();
+    if (!dispatchingReceipt) return;
+    setDispatchSaving(true);
+    setError('');
     try {
-      await dispatchInventoryReceipt(
-        receipt.id,
-        Number(dispatchQty),
-        idempotencyKey,
-      );
-      setDispatchQty("");
-      setDispatchKeys((current) => {
-        const next = { ...current };
-        delete next[attemptKey];
-        return next;
-      });
+      const key =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `disp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      await dispatchInventoryReceipt(dispatchingReceipt.id, Number(dispatchQty), key);
+      setDispatchingReceipt(null);
+      setDispatchQty('');
       await load();
     } catch (err) {
-      const details = err.response?.data;
-      setError(
-        details?.quantity?.[0] ||
-          details?.detail ||
-          "Unable to record dispatch. Retry the same quantity to safely continue.",
-      );
+      const data = err.response?.data;
+      const msg =
+        data?.quantity?.[0] ||
+        data?.detail ||
+        'Unable to dispatch parts.';
+      setError(msg);
     } finally {
-      setDispatching(null);
+      setDispatchSaving(false);
     }
   };
-  const recordIncoming = async (receipt) => {
-    if (!receipt) return;
+
+  const handleAddIncoming = async (e) => {
+    e.preventDefault();
+    if (!incomingReceipt) return;
     setIncomingSaving(true);
-    setError("");
+    setError('');
     try {
-      await addIncomingInventory(receipt.id, {
+      const key =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `in-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      await addIncomingInventory(incomingReceipt.id, {
         quantity: Number(incomingQty),
-        vehicle_number: incomingVehicle,
-        notes: incomingNotes,
+        vehicle_number: incomingVehicle.trim(),
+        notes: incomingNotes.trim(),
+        idempotency_key: key,
       });
-      setIncomingReceiptId(null);
-      setIncomingQty("");
-      setIncomingVehicle("");
-      setIncomingNotes("");
+      setIncomingReceipt(null);
+      setIncomingQty('');
+      setIncomingVehicle('');
+      setIncomingNotes('');
       await load();
     } catch (err) {
-      const details = err.response?.data;
-      setError(
-        details?.quantity?.[0] ||
-          details?.detail ||
-          "Unable to record incoming stock.",
-      );
+      const data = err.response?.data;
+      setError(data?.quantity?.[0] || data?.detail || 'Unable to add incoming parts.');
     } finally {
       setIncomingSaving(false);
     }
   };
-  const openIncomingFromDetails = () => {
-    setIncomingQty("");
-    setIncomingVehicle("");
-    setIncomingNotes("");
-    setShowIncomingInDetails(true);
-  };
-  const recordIncomingInDetails = async (receipt) => {
-    if (!receipt) return;
-    setIncomingSaving(true);
-    setError("");
+
+  const handleDelete = async (row) => {
+    if (!window.confirm(`Delete challan "${row.challan_number}" for ${row.part_name}?`)) return;
+    setError('');
     try {
-      await addIncomingInventory(receipt.id, {
-        quantity: Number(incomingQty),
-        vehicle_number: incomingVehicle,
-        notes: incomingNotes,
-      });
-      setIncomingQty("");
-      setIncomingVehicle("");
-      setIncomingNotes("");
-      setShowIncomingInDetails(false);
+      await deleteInventoryReceipt(row.id);
       await load();
     } catch (err) {
-      const details = err.response?.data;
-      setError(
-        details?.quantity?.[0] ||
-          details?.detail ||
-          "Unable to record incoming stock.",
-      );
-    } finally {
-      setIncomingSaving(false);
-    }
-  };
-  const deleteReceipt = async (receipt) => {
-    if (
-      !window.confirm(
-        `Delete receipt ${receipt.challan_number} for ${receipt.company_name}? This is only possible before any incoming, production, or dispatch activity has been recorded.`,
-      )
-    )
-      return;
-    setDeletingReceiptId(receipt.id);
-    setError("");
-    try {
-      await deleteInventoryReceipt(receipt.id);
-      if (expanded === receipt.id) setExpanded(null);
-      if (incomingReceiptId === receipt.id) setIncomingReceiptId(null);
-      await load();
-    } catch (err) {
-      setError(err.response?.data?.detail || "Unable to delete this receipt.");
-    } finally {
-      setDeletingReceiptId(null);
+      setError(err.response?.data?.detail || 'Unable to delete this inventory entry.');
     }
   };
 
   return (
     <>
-      <style>{`.page-content table tbody > tr > td:last-child > button:not(:first-of-type) { display: none; }`}</style>
       <Header
         title="Inventory Management"
+        subtitle="Track parts in inventory, record incoming & discharged quantities, and print vendor delivery challans"
       />
+
       <div
-        className="page-content bg-gradient-animated"
-        style={{ padding: 28, background: "#F8FAFC", minHeight: "100vh" }}
+        className="page-content"
+        style={{
+          padding: '24px 28px',
+          maxWidth: 1400,
+          width: '100%',
+          minWidth: 0,
+          boxSizing: 'border-box',
+          margin: '0 auto',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 18,
+        }}
       >
-        <Breadcrumbs items={[{ label: "Inventory Management" }]} />
+        <Breadcrumbs items={[{ label: 'Store & Dispatch' }, { label: 'Inventory Management' }]} />
+
+        {error && (
+          <div
+            style={{
+              padding: '11px 14px',
+              borderRadius: 9,
+              border: '1px solid #FECACA',
+              background: '#FEF2F2',
+              color: '#991B1B',
+              fontSize: 13,
+              fontWeight: 500,
+            }}
+          >
+            {error}
+          </div>
+        )}
+
+        {/* Summary Cards */}
         <div
           style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-            gap: 12,
-            marginBottom: 20,
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gap: 14,
           }}
         >
           {[
-            ["Received", "received_quantity", "#EFF6FF", "#1D4ED8"],
-            ["Not started", "not_started_quantity", "#F8FAFC", "#475569"],
-            ["In process", "in_process_quantity", "#FFF7ED", "#C2410C"],
-            ["Completed", "completed_quantity", "#F0FDF4", "#15803D"],
-            ["Rework", "rework_quantity", "#FEFCE8", "#A16207"],
-            ["Rejected", "rejected_quantity", "#FEF2F2", "#B91C1C"],
-            ["Dispatched", "dispatched_quantity", "#F5F3FF", "#6D28D9"],
-          ].map(([label, key, bg, color]) => (
+            ['Total Received', totals.received, '#EFF6FF', '#1D4ED8'],
+            ['In Inventory (Available)', totals.inInventory, '#F0FDF4', '#15803D'],
+            ['Discharged', totals.discharged, '#FFF7ED', '#C2410C'],
+          ].map(([label, value, bg, color]) => (
             <div
-              key={key}
-              className="card"
+              key={label}
               style={{
-                padding: "14px 16px",
                 background: bg,
-                border: "1px solid #E2E8F0",
+                border: '1px solid #E2E8F0',
+                borderRadius: 12,
+                padding: '16px 18px',
               }}
             >
-              <div
-                style={{
-                  color,
-                  fontSize: 11,
-                  fontWeight: 700,
-                  textTransform: "uppercase",
-                }}
-              >
-                {label}
-              </div>
-              <div
-                style={{ color, fontSize: 24, fontWeight: 800, marginTop: 4 }}
-              >
-                {summary[key].toLocaleString()}
-              </div>
+              <div style={{ fontSize: 12.5, fontWeight: 600, color: '#475569' }}>{label}</div>
+              <div style={{ fontSize: 26, fontWeight: 700, color, marginTop: 4 }}>{value}</div>
             </div>
           ))}
         </div>
+
+        {/* Toolbar */}
         <div
-          className="card"
-          style={{ padding: 20, borderRadius: 16, border: "1px solid #E2E8F0" }}
+          style={{
+            background: '#fff',
+            borderRadius: 12,
+            border: '1px solid #E2E8F0',
+            padding: '16px 18px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 12,
+          }}
         >
-          <div
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '1 1 280px' }}>
+            <div style={{ position: 'relative', flex: '1 1 240px', maxWidth: 360 }}>
+              <Search
+                size={15}
+                color="#94A3B8"
+                style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)' }}
+              />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && load()}
+                placeholder="Search company, challan, part, vehicle..."
+                style={{ ...fieldStyle, paddingLeft: 34 }}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={load}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '9px 13px',
+                borderRadius: 8,
+                border: '1px solid #CBD5E1',
+                background: '#fff',
+                color: '#334155',
+                fontWeight: 600,
+                fontSize: 13,
+                cursor: 'pointer',
+              }}
+            >
+              <RefreshCw size={14} />
+              Refresh
+            </button>
+          </div>
+
+          {canManageInventory && (
+            <button
+              type="button"
+              onClick={openCreateForm}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 7,
+                padding: '9px 16px',
+                borderRadius: 8,
+                border: 'none',
+                background: '#1D4ED8',
+                color: '#fff',
+                fontWeight: 600,
+                fontSize: 13.5,
+                cursor: 'pointer',
+              }}
+            >
+              <Plus size={16} />
+              Add Inventory Entry
+            </button>
+          )}
+        </div>
+
+        {/* Create / Edit Entry Form */}
+        {showForm && (
+          <form
+            onSubmit={handleSaveReceipt}
             style={{
-              display: "flex",
-              gap: 12,
-              alignItems: "center",
-              justifyContent: "space-between",
-              marginBottom: 16,
-              flexWrap: "wrap",
+              background: '#fff',
+              borderRadius: 12,
+              border: '1px solid #CBD5E1',
+              padding: '18px 20px',
             }}
           >
-            <div>
-              <h2 style={{ margin: 0, fontSize: 18, color: "#0F172A" }}>
-                Incoming Parts
-              </h2>
-              <p style={{ margin: "5px 0 0", color: "#64748B", fontSize: 13 }}>
-                Daily Production Reports update the quantities shown in each
-                row.
-              </p>
-            </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <div style={{ position: "relative" }}>
-                <Search
-                  size={15}
-                  style={{
-                    position: "absolute",
-                    left: 10,
-                    top: 11,
-                    color: "#94A3B8",
-                  }}
-                />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && load()}
-                  placeholder="Search company, challan, part"
-                  style={{
-                    padding: "9px 12px 9px 32px",
-                    border: "1px solid #CBD5E1",
-                    borderRadius: 8,
-                    minWidth: 250,
-                  }}
-                />
-              </div>
-              {canManageInventory && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => setShowForm((value) => !value)}
-                >
-                  Add receipt
-                </button>
-              )}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: '#0F172A' }}>
+                {editingReceipt ? `Edit Entry — ${editingReceipt.challan_number}` : 'New Inventory Entry'}
+              </h3>
               <button
                 type="button"
-                className="btn btn-secondary"
-                onClick={load}
-                disabled={loading}
-                title="Refresh"
+                onClick={() => setShowForm(false)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B' }}
               >
-                <RefreshCw size={15} />
+                <X size={18} />
               </button>
             </div>
-          </div>
-          {showForm && (
-            <form
-              onSubmit={saveReceipt}
-              style={{
-                display: "grid",
-                gap: 12,
-                padding: 14,
-                marginBottom: 16,
-                background: "#F8FAFC",
-                border: "1px solid #E2E8F0",
-                borderRadius: 10,
-              }}
-            >
-              <div
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                  Vendor / Company Name *
+                </label>
+                <input
+                  required
+                  value={form.company_name}
+                  onChange={(e) => setForm((p) => ({ ...p, company_name: e.target.value }))}
+                  placeholder="e.g. ABC Engineering"
+                  style={fieldStyle}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                  Challan Number *
+                </label>
+                <input
+                  required
+                  value={form.challan_number}
+                  onChange={(e) => setForm((p) => ({ ...p, challan_number: e.target.value }))}
+                  placeholder="e.g. CH-1042"
+                  style={fieldStyle}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                  Part Name *
+                </label>
+                <input
+                  required
+                  value={form.part_name}
+                  onChange={(e) => setForm((p) => ({ ...p, part_name: e.target.value }))}
+                  placeholder="e.g. Planet Carrier"
+                  style={fieldStyle}
+                />
+              </div>
+              {!editingReceipt && (
+                <div>
+                  <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                    Quantity Received *
+                  </label>
+                  <input
+                    required
+                    type="number"
+                    min="1"
+                    value={form.received_quantity}
+                    onChange={(e) => setForm((p) => ({ ...p, received_quantity: e.target.value }))}
+                    placeholder="e.g. 500"
+                    style={fieldStyle}
+                  />
+                </div>
+              )}
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                  Transport / Vehicle Number
+                </label>
+                <input
+                  value={form.vehicle_number}
+                  onChange={(e) => setForm((p) => ({ ...p, vehicle_number: e.target.value }))}
+                  placeholder="e.g. MH-09-AB-1234"
+                  style={fieldStyle}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
+              <button
+                type="button"
+                onClick={() => setShowForm(false)}
                 style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-                  gap: 10,
+                  padding: '8px 14px',
+                  borderRadius: 7,
+                  border: '1px solid #CBD5E1',
+                  background: '#fff',
+                  color: '#334155',
+                  fontWeight: 600,
+                  cursor: 'pointer',
                 }}
               >
-                {[
-                  ["company_name", "Company name", true],
-                  ["challan_number", "Challan number", true],
-                  ["part_name", "Part name", true],
-                  ["received_quantity", "Received quantity", true],
-                  ["vehicle_number", "Vehicle number (optional)", false],
-                ].map(([key, label, required]) => (
-                  <label
-                    key={key}
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 5,
-                      fontSize: 12,
-                      color: "#475569",
-                      fontWeight: 600,
-                    }}
-                  >
-                    {label}
-                    <input
-                      required={required}
-                      type={key === "received_quantity" ? "number" : "text"}
-                      min={key === "received_quantity" ? 1 : undefined}
-                      value={form[key]}
-                      onChange={(event) =>
-                        setForm((current) => ({
-                          ...current,
-                          [key]: event.target.value,
-                        }))
-                      }
-                      style={fieldStyle}
-                    />
-                  </label>
-                ))}
-              </div>
-              <div
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
                 style={{
-                  border: "1px solid #CBD5E1",
-                  borderRadius: 8,
-                  background: "#fff",
-                  padding: 12,
+                  padding: '8px 16px',
+                  borderRadius: 7,
+                  border: 'none',
+                  background: '#16A34A',
+                  color: '#fff',
+                  fontWeight: 600,
+                  cursor: saving ? 'not-allowed' : 'pointer',
                 }}
               >
-                <div
-                  style={{
-                    fontWeight: 700,
-                    color: "#334155",
-                    fontSize: 13,
-                    marginBottom: 8,
-                  }}
-                >
-                  Required machine sequence
-                </div>
-                <div
-                  style={{
-                    display: "flex",
-                    gap: 8,
-                    flexWrap: "wrap",
-                    alignItems: "end",
-                  }}
-                >
-                  <label
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 4,
-                      fontSize: 12,
-                      color: "#64748B",
-                      flex: "1 1 220px",
-                    }}
-                  >
-                    Active machine
-                    <select
-                      value={stepDraft.machine_id}
-                      onChange={(e) => {
-                        const machineId = e.target.value;
-                        setStepDraft({ machine_id: machineId, operation: "" });
-                        loadOperations(machineId);
-                      }}
-                      style={fieldStyle}
-                    >
-                      <option value="">
-                        {machinesLoading
-                          ? "Loading machines…"
-                          : "Select machine"}
-                      </option>
-                      {machines.map((machine) => (
-                        <option key={machine.id} value={machine.id}>
-                          {machine.machine_code} — {machine.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 4,
-                      fontSize: 12,
-                      color: "#64748B",
-                      flex: "1 1 220px",
-                    }}
-                  >
-                    Loaded operation
-                    <select
-                      required
-                      value={stepDraft.operation}
-                      onChange={(e) =>
-                        setStepDraft((current) => ({
-                          ...current,
-                          operation: e.target.value,
-                        }))
-                      }
-                      disabled={!stepDraft.machine_id || operationsLoading}
-                      style={fieldStyle}
-                    >
-                      <option value="">
-                        {operationsLoading
-                          ? "Loading operations…"
-                          : operations.length
-                            ? "Select operation"
-                            : "No configured operations"}
-                      </option>
-                      {operations.map((operation) => (
-                        <option key={operation.value} value={operation.value}>
-                          {operation.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={addStep}
-                    disabled={!stepDraft.operation}
-                  >
-                    Add step
-                  </button>
-                </div>
-                {form.machine_sequence_steps.length > 0 && (
-                  <div style={{ marginTop: 12, display: "grid", gap: 6 }}>
-                    {form.machine_sequence_steps.map((step, index) => (
-                      <div
-                        key={`${step.machine_id}-${index}`}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 8,
-                          padding: "8px 10px",
-                          border: "1px solid #E2E8F0",
-                          borderRadius: 7,
-                          background: "#F8FAFC",
-                        }}
-                      >
-                        <strong style={{ color: "#475569", fontSize: 12 }}>
-                          {index + 1}.
-                        </strong>
-                        <span
-                          style={{ flex: 1, color: "#334155", fontSize: 13 }}
-                        >
-                          {step.machine_code} / {step.operation}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => removeStep(index)}
-                          className="btn btn-secondary"
-                          style={{ padding: "4px 7px" }}
-                        >
-                          <X size={14} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={saving}
-                >
-                  {saving ? "Saving…" : "Save receipt"}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setShowForm(false)}
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          )}
-          {showForm && form.machine_sequence_steps.length > 0 && (
-            <div
-              style={{
-                marginBottom: 12,
-                padding: 10,
-                border: "1px solid #E2E8F0",
-                borderRadius: 8,
-                background: "#fff",
-                color: "#475569",
-                fontSize: 12,
-              }}
-            >
-              Sequence order:{" "}
-              {form.machine_sequence_steps.map((step, index) => (
-                <span
-                  key={`${step.machine_id}-${index}`}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                    marginLeft: 8,
-                  }}
-                >
-                  <strong>
-                    {index + 1}. {step.machine_code}
-                  </strong>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    style={{ padding: "2px 5px" }}
-                    disabled={index === 0}
-                    onClick={() => moveStep(index, index - 1)}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    style={{ padding: "2px 5px" }}
-                    disabled={index === form.machine_sequence_steps.length - 1}
-                    onClick={() => moveStep(index, index + 1)}
-                  >
-                    ↓
-                  </button>
-                </span>
-              ))}
+                {saving ? 'Saving...' : editingReceipt ? 'Update Entry' : 'Save Entry'}
+              </button>
             </div>
-          )}
-          {error && (
-            <div
-              style={{
-                padding: 12,
-                marginBottom: 12,
-                background: "#FEF2F2",
-                color: "#B91C1C",
-                borderRadius: 8,
-              }}
-            >
-              {error}
-            </div>
-          )}
+          </form>
+        )}
+
+        {/* Inventory Table */}
+        <div
+          style={{
+            background: '#fff',
+            borderRadius: 12,
+            border: '1px solid #E2E8F0',
+            overflow: 'hidden',
+          }}
+        >
           {loading ? (
-            <div style={{ padding: 40, textAlign: "center", color: "#64748B" }}>
-              Loading receipts…
-            </div>
-          ) : receipts.length === 0 ? (
-            <div style={{ padding: 48, textAlign: "center", color: "#64748B" }}>
-              <ClipboardList size={32} style={{ marginBottom: 8 }} />
-              <div>No incoming receipts yet.</div>
+            <div style={{ padding: 28, textAlign: 'center', color: '#64748B', fontSize: 13.5 }}>
+              Loading inventory...
             </div>
           ) : (
-            <div style={{ overflowX: "auto" }}>
-              <table
-                style={{
-                  width: "100%",
-                  borderCollapse: "collapse",
-                  minWidth: 900,
-                }}
-              >
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead>
-                  <tr style={{ background: "#F8FAFC" }}>
-                    {[
-                      "Company Name",
-                      "Challan Number",
-                      "Part Name",
-                      "Received Qty",
-                      "Vehicle Number",
-                      "Required Machine Sequence",
-                      "",
-                    ].map((label) => (
-                      <th
-                        key={label}
-                        style={{
-                          padding: "12px 10px",
-                          textAlign: "left",
-                          color: "#475569",
-                          fontSize: 12,
-                          borderBottom: "1px solid #E2E8F0",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {label}
-                      </th>
-                    ))}
+                  <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', textAlign: 'left', color: '#475569' }}>
+                    <th style={{ padding: '11px 12px' }}>Vendor / Company</th>
+                    <th style={{ padding: '11px 12px' }}>Challan No.</th>
+                    <th style={{ padding: '11px 12px' }}>Part Name</th>
+                    <th style={{ padding: '11px 12px' }}>Received</th>
+                    <th style={{ padding: '11px 12px' }}>In Inventory</th>
+                    <th style={{ padding: '11px 12px' }}>Discharged</th>
+                    <th style={{ padding: '11px 12px' }}>Vehicle / Transport</th>
+                    <th style={{ padding: '11px 12px' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {receipts.map((row) => {
-                    const isOpen = expanded === row.id;
-                    const readyToDispatch = Math.max(
-                      Number(row.completed_quantity || 0) -
-                        Number(row.dispatched_quantity || 0),
-                      0,
-                    );
+                    const inInventory = Math.max(Number(row.received_quantity || 0) - Number(row.dispatched_quantity || 0), 0);
                     return (
-                      <>
-                        <tr
-                          key={row.id}
-                          style={{
-                            borderBottom: isOpen ? 0 : "1px solid #E2E8F0",
-                          }}
-                        >
-                          <td
-                            style={{
-                              padding: "14px 10px",
-                              fontWeight: 700,
-                              color: "#0F172A",
-                            }}
-                          >
-                            {row.company_name}
-                          </td>
-                          <td
-                            style={{ padding: "14px 10px", color: "#334155" }}
-                          >
-                            {row.challan_number}
-                          </td>
-                          <td
-                            style={{ padding: "14px 10px", color: "#334155" }}
-                          >
-                            {row.part_name}
-                          </td>
-                          <td style={{ padding: "14px 10px", fontWeight: 700 }}>
-                            {Number(
-                              row.received_quantity || 0,
-                            ).toLocaleString()}
-                          </td>
-                          <td
-                            style={{
-                              padding: "14px 10px",
-                              color: row.vehicle_number ? "#334155" : "#94A3B8",
-                            }}
-                          >
-                            {row.vehicle_number || "—"}
-                          </td>
-                          <td
-                            style={{
-                              padding: "14px 10px",
-                              color: row.machine_sequence
-                                ? "#334155"
-                                : "#94A3B8",
-                            }}
-                          >
-                            {row.machine_sequence || "—"}
-                          </td>
-                          <td
-                            style={{
-                              padding: "14px 10px",
-                              textAlign: "right",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
+                      <tr key={row.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
+                        <td style={{ padding: '10px 12px', fontWeight: 600, color: '#0F172A' }}>{row.company_name}</td>
+                        <td style={{ padding: '10px 12px', color: '#334155', fontFamily: 'monospace' }}>{row.challan_number}</td>
+                        <td style={{ padding: '10px 12px', color: '#0F172A' }}>{row.part_name}</td>
+                        <td style={{ padding: '10px 12px', fontWeight: 600, color: '#1D4ED8' }}>{row.received_quantity}</td>
+                        <td style={{ padding: '10px 12px', fontWeight: 700, color: '#15803D' }}>{inInventory}</td>
+                        <td style={{ padding: '10px 12px', fontWeight: 600, color: '#C2410C' }}>{row.dispatched_quantity}</td>
+                        <td style={{ padding: '10px 12px', color: '#475569' }}>{row.vehicle_number || '—'}</td>
+                        <td style={{ padding: '10px 12px' }}>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                             <button
                               type="button"
-                              className="btn btn-secondary"
-                              onClick={() =>
-                                setExpanded(isOpen ? null : row.id)
-                              }
+                              onClick={() => setChallanReceipt(row)}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 4,
+                                padding: '5px 9px',
+                                borderRadius: 6,
+                                border: '1px solid #CBD5E1',
+                                background: '#F8FAFC',
+                                color: '#1E293B',
+                                fontSize: 12,
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                              }}
                             >
-                              {isOpen ? (
-                                <ChevronUp size={15} />
-                              ) : (
-                                <ChevronDown size={15} />
-                              )}
-                              <span style={{ marginLeft: 5 }}>Show more</span>
+                              <Printer size={13} />
+                              Print Challan
                             </button>
                             {canManageInventory && (
                               <>
                                 <button
                                   type="button"
-                                  className="btn btn-secondary"
-                                  style={{ marginLeft: 6 }}
-                                  onClick={() =>
-                                    setIncomingReceiptId(
-                                      incomingReceiptId === row.id
-                                        ? null
-                                        : row.id,
-                                    )
-                                  }
+                                  onClick={() => {
+                                    setIncomingReceipt(row);
+                                    setIncomingQty('');
+                                    setIncomingVehicle(row.vehicle_number || '');
+                                    setIncomingNotes('');
+                                  }}
+                                  style={{
+                                    padding: '5px 9px',
+                                    borderRadius: 6,
+                                    border: '1px solid #BFDBFE',
+                                    background: '#EFF6FF',
+                                    color: '#1D4ED8',
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                  }}
                                 >
-                                  Add incoming
+                                  + Incoming
                                 </button>
                                 <button
                                   type="button"
-                                  className="btn btn-secondary"
-                                  style={{ marginLeft: 6, color: "#B91C1C" }}
-                                  onClick={() => deleteReceipt(row)}
-                                  disabled={deletingReceiptId === row.id}
-                                  title="Delete unused receipt"
+                                  disabled={inInventory <= 0}
+                                  onClick={() => {
+                                    setDispatchingReceipt(row);
+                                    setDispatchQty('');
+                                  }}
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 4,
+                                    padding: '5px 9px',
+                                    borderRadius: 6,
+                                    border: '1px solid #FED7AA',
+                                    background: inInventory > 0 ? '#FFF7ED' : '#F1F5F9',
+                                    color: inInventory > 0 ? '#C2410C' : '#94A3B8',
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    cursor: inInventory > 0 ? 'pointer' : 'not-allowed',
+                                  }}
                                 >
-                                  <Trash2 size={15} />
-                                  <span style={{ marginLeft: 5 }}>
-                                    {deletingReceiptId === row.id
-                                      ? "Deleting…"
-                                      : "Delete"}
-                                  </span>
+                                  <Truck size={13} />
+                                  Discharge
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditForm(row)}
+                                  style={{
+                                    padding: '5px 9px',
+                                    borderRadius: 6,
+                                    border: '1px solid #E2E8F0',
+                                    background: '#fff',
+                                    color: '#334155',
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  Edit
                                 </button>
                               </>
                             )}
-                          </td>
-                        </tr>
-                        {isOpen && (
-                          <tr
-                            key={`${row.id}-details`}
-                            style={{
-                              borderBottom: "1px solid #E2E8F0",
-                              background: "#F8FAFC",
-                            }}
-                          >
-                            <td colSpan={7} style={{ padding: 16 }}>
-                              <div
+                            <button
+                              type="button"
+                              onClick={() => setDetailsReceipt(row)}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 4,
+                                padding: '5px 9px',
+                                borderRadius: 6,
+                                border: '1px solid #E2E8F0',
+                                background: '#fff',
+                                color: '#334155',
+                                fontSize: 12,
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <ClipboardList size={13} />
+                              History
+                            </button>
+                            {canManageInventory && !row.dispatched_quantity && !(row.incoming_history || []).length && (
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(row)}
+                                title="Delete entry"
                                 style={{
-                                  display: "grid",
-                                  gridTemplateColumns:
-                                    "repeat(auto-fit, minmax(130px, 1fr))",
-                                  gap: 10,
+                                  padding: '5px 7px',
+                                  borderRadius: 6,
+                                  border: '1px solid #FECACA',
+                                  background: '#FEF2F2',
+                                  color: '#B91C1C',
+                                  cursor: 'pointer',
                                 }}
                               >
-                                {[
-                                  ["Not started", row.not_started_quantity],
-                                  ["In process", row.in_process_quantity],
-                                  ["Completed", row.completed_quantity],
-                                  ["Ready to dispatch", readyToDispatch],
-                                  ["Rework", row.rework_quantity],
-                                  ["Rejected", row.rejected_quantity],
-                                  ["Dispatched", row.dispatched_quantity],
-                                ].map(([label, value]) => (
-                                  <div
-                                    key={label}
-                                    style={{
-                                      background: "#fff",
-                                      border: "1px solid #E2E8F0",
-                                      borderRadius: 8,
-                                      padding: 10,
-                                    }}
-                                  >
-                                    <div
-                                      style={{ color: "#64748B", fontSize: 11 }}
-                                    >
-                                      {label}
-                                    </div>
-                                    <strong
-                                      style={{ color: "#0F172A", fontSize: 18 }}
-                                    >
-                                      {Number(value || 0).toLocaleString()}
-                                    </strong>
-                                  </div>
-                                ))}
-                              </div>
-                              <div
-                                style={{
-                                  marginTop: 10,
-                                  color: "#64748B",
-                                  fontSize: 12,
-                                }}
-                              >
-                                Received by:{" "}
-                                <strong>
-                                  {row.received_by_name || "System"}
-                                </strong>{" "}
-                                ·{" "}
-                                {row.last_reconciled_at
-                                  ? `Last reconciled ${new Date(row.last_reconciled_at).toLocaleString()}`
-                                  : "Awaiting first Daily Production Report"}
-                              </div>
-                              {row.incoming_history?.length > 0 && (
-                                <div
-                                  style={{
-                                    marginTop: 8,
-                                    color: "#475569",
-                                    fontSize: 12,
-                                  }}
-                                >
-                                  <strong>Incoming history:</strong>{" "}
-                                  {row.incoming_history
-                                    .map(
-                                      (event) =>
-                                        `${event.quantity} parts by ${event.received_by}${event.vehicle_number ? ` (${event.vehicle_number})` : ""} — ${new Date(event.created_at).toLocaleString()}`,
-                                    )
-                                    .join(" · ")}
-                                </div>
-                              )}
-                              {row.dispatch_history?.length > 0 && (
-                                <div
-                                  style={{
-                                    marginTop: 8,
-                                    color: "#475569",
-                                    fontSize: 12,
-                                  }}
-                                >
-                                  <strong>Dispatch history:</strong>{" "}
-                                  {row.dispatch_history
-                                    .map(
-                                      (event) =>
-                                        `${event.quantity} parts by ${event.dispatched_by} (${new Date(event.created_at).toLocaleString()})`,
-                                    )
-                                    .join(" · ")}
-                                </div>
-                              )}
-                              <div
-                                style={{
-                                  marginTop: 12,
-                                  display: "flex",
-                                  gap: 8,
-                                  alignItems: "end",
-                                  flexWrap: "wrap",
-                                }}
-                              >
-                                <label
-                                  style={{
-                                    display: "flex",
-                                    flexDirection: "column",
-                                    gap: 4,
-                                    fontSize: 12,
-                                    color: "#64748B",
-                                  }}
-                                >
-                                  Dispatch quantity
-                                  <input
-                                    type="number"
-                                    min="1"
-                                    max={readyToDispatch || undefined}
-                                    value={dispatchQty}
-                                    onChange={(e) =>
-                                      setDispatchQty(e.target.value)
-                                    }
-                                    placeholder={`Up to ${readyToDispatch}`}
-                                    style={{ ...fieldStyle, width: 150 }}
-                                  />
-                                </label>
-                                <button
-                                  type="button"
-                                  className="btn btn-primary"
-                                  disabled={
-                                    !readyToDispatch ||
-                                    !dispatchQty ||
-                                    dispatching === row.id
-                                  }
-                                  onClick={() => dispatchParts(row)}
-                                >
-                                  {dispatching === row.id
-                                    ? "Recording…"
-                                    : readyToDispatch
-                                      ? "Confirm dispatch"
-                                      : "Nothing ready"}
-                                </button>
-                              </div>
-                              {row.position_summary &&
-                                Object.keys(row.position_summary).length >
-                                  0 && (
-                                  <div
-                                    style={{
-                                      marginTop: 10,
-                                      color: "#475569",
-                                      fontSize: 12,
-                                    }}
-                                  >
-                                    <strong>Current position:</strong>{" "}
-                                    {Object.entries(row.position_summary)
-                                      .map(([stage, qty]) => `${stage}: ${qty}`)
-                                      .join(" · ")}
-                                  </div>
-                                )}
-                            </td>
-                          </tr>
-                        )}
-                      </>
+                                <Trash2 size={13} />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
                     );
                   })}
+                  {receipts.length === 0 && (
+                    <tr>
+                      <td colSpan={8} style={{ padding: 28, textAlign: 'center', color: '#94A3B8' }}>
+                        No inventory entries found.
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
           )}
         </div>
-        {detailsReceiptId &&
-          (() => {
-            const receipt = receipts.find((row) => row.id === detailsReceiptId);
-            if (!receipt) return null;
-            const readyToDispatch = Math.max(
-              Number(receipt.completed_quantity || 0) -
-                Number(receipt.dispatched_quantity || 0),
-              0,
-            );
-            const positionEntries = Object.entries(
-              receipt.position_summary || {},
-            );
-            const firstStageQuantity = Number(positionEntries[0]?.[1] || 0);
-            const passedForward = Math.max(
-              Number(receipt.received_quantity || 0) - firstStageQuantity,
-              0,
-            );
-            const issueQuantity =
-              Number(receipt.rework_quantity || 0) +
-              Number(receipt.rejected_quantity || 0);
-            return (
-              <div
-                style={{
-                  position: "fixed",
-                  inset: 0,
-                  zIndex: 30,
-                  padding: 24,
-                  background: "rgba(15, 23, 42, .36)",
-                  display: "grid",
-                  placeItems: "center",
-                }}
-              >
-                <section
-                  className="card"
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label={`Receipt details for ${receipt.challan_number}`}
-                  style={{
-                    width: "min(760px, 100%)",
-                    maxHeight: "calc(100vh - 48px)",
-                    overflow: "auto",
-                    padding: 22,
-                    border: "1px solid #CBD5E1",
-                    boxShadow: "0 24px 60px rgba(15,23,42,.28)",
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      gap: 16,
-                      alignItems: "start",
-                      marginBottom: 18,
-                    }}
-                  >
-                    <div>
-                      <h2 style={{ margin: 0, color: "#0F172A", fontSize: 19 }}>
-                        Receipt details
-                      </h2>
-                      <div
-                        style={{ color: "#64748B", marginTop: 5, fontSize: 13 }}
-                      >
-                        {receipt.company_name} · {receipt.challan_number} ·{" "}
-                        {receipt.part_name}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      onClick={() => setDetailsReceiptId(null)}
-                    >
-                      <ChevronUp size={15} />
-                      <span style={{ marginLeft: 5 }}>Minimize details</span>
-                    </button>
-                  </div>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns:
-                        "repeat(auto-fit, minmax(130px, 1fr))",
-                      gap: 10,
-                    }}
-                  >
-                    {[
-                      ["Not started", receipt.not_started_quantity],
-                      ["In process", receipt.in_process_quantity],
-                      ["Completed", receipt.completed_quantity],
-                      ["Ready to dispatch", readyToDispatch],
-                      ["Rework", receipt.rework_quantity],
-                      ["Rejected", receipt.rejected_quantity],
-                      ["Dispatched", receipt.dispatched_quantity],
-                    ].map(([label, value]) => (
-                      <div
-                        key={label}
-                        style={{
-                          background: "#F8FAFC",
-                          border: "1px solid #E2E8F0",
-                          borderRadius: 8,
-                          padding: 10,
-                        }}
-                      >
-                        <div style={{ color: "#64748B", fontSize: 11 }}>
-                          {label}
-                        </div>
-                        <strong style={{ color: "#0F172A", fontSize: 18 }}>
-                          {Number(value || 0).toLocaleString()}
-                        </strong>
-                      </div>
-                    ))}
-                  </div>
-                  <div
-                    style={{ marginTop: 14, color: "#64748B", fontSize: 12 }}
-                  >
-                    Received by:{" "}
-                    <strong>{receipt.received_by_name || "System"}</strong> ·{" "}
-                    {receipt.last_reconciled_at
-                      ? `Last reconciled ${new Date(receipt.last_reconciled_at).toLocaleString()}`
-                      : "Awaiting first Daily Production Report"}
-                  </div>
-                  {receipt.incoming_history?.length > 0 && (
-                    <div
-                      style={{ marginTop: 10, color: "#475569", fontSize: 12 }}
-                    >
-                      <strong>Incoming history:</strong>{" "}
-                      {receipt.incoming_history
-                        .map(
-                          (event) =>
-                            `${event.quantity} parts by ${event.received_by}${event.vehicle_number ? ` (${event.vehicle_number})` : ""} — ${new Date(event.created_at).toLocaleString()}`,
-                        )
-                        .join(" · ")}
-                    </div>
-                  )}
-                  {receipt.dispatch_history?.length > 0 && (
-                    <div
-                      style={{ marginTop: 10, color: "#475569", fontSize: 12 }}
-                    >
-                      <strong>Dispatch history:</strong>{" "}
-                      {receipt.dispatch_history
-                        .map(
-                          (event) =>
-                            `${event.quantity} parts by ${event.dispatched_by} (${new Date(event.created_at).toLocaleString()})`,
-                        )
-                        .join(" · ")}
-                    </div>
-                  )}
-                  <div
-                    style={{
-                      marginTop: 18,
-                      display: "flex",
-                      gap: 8,
-                      alignItems: "end",
-                      flexWrap: "wrap",
-                    }}
-                  >
-                    <label
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 4,
-                        fontSize: 12,
-                        color: "#64748B",
-                      }}
-                    >
-                      Dispatch quantity
-                      <input
-                        type="number"
-                        min="1"
-                        max={readyToDispatch || undefined}
-                        value={dispatchQty}
-                        onChange={(event) => setDispatchQty(event.target.value)}
-                        placeholder={`Up to ${readyToDispatch}`}
-                        style={{ ...fieldStyle, width: 150 }}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={
-                        !readyToDispatch ||
-                        !dispatchQty ||
-                        dispatching === receipt.id
-                      }
-                      onClick={() => dispatchParts(receipt)}
-                    >
-                      {dispatching === receipt.id
-                        ? "Recording…"
-                        : readyToDispatch
-                          ? "Confirm dispatch"
-                          : "Nothing ready"}
-                    </button>
-                    {canManageInventory && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={openIncomingFromDetails}
-                      >
-                        Add incoming
-                      </button>
-                    )}
-                  </div>
-                  {receipt.position_summary &&
-                    Object.keys(receipt.position_summary).length > 0 && (
-                      <div style={{ marginTop: 18 }}>
-                        <div
-                          style={{
-                            color: "#334155",
-                            fontSize: 13,
-                            fontWeight: 700,
-                            marginBottom: 8,
-                          }}
-                        >
-                          Production flow by stage
-                        </div>
-                        <div
-                          style={{
-                            display: "grid",
-                            gridTemplateColumns:
-                              "repeat(auto-fit, minmax(180px, 1fr))",
-                            gap: 10,
-                          }}
-                        >
-                          {positionEntries.map(
-                            ([stage, qty], index, entries) => (
-                              <div
-                                key={stage}
-                                style={{
-                                  position: "relative",
-                                  background: "#F8FAFC",
-                                  border: "1px solid #CBD5E1",
-                                  borderRadius: 10,
-                                  padding: 12,
-                                }}
-                              >
-                                {index < entries.length - 1 && (
-                                  <span
-                                    aria-hidden="true"
-                                    style={{
-                                      position: "absolute",
-                                      right: -9,
-                                      top: "50%",
-                                      color: "#94A3B8",
-                                      fontSize: 18,
-                                      transform: "translateY(-50%)",
-                                    }}
-                                  >
-                                    →
-                                  </span>
-                                )}
-                                <div
-                                  style={{
-                                    color: "#64748B",
-                                    fontSize: 11,
-                                    fontWeight: 700,
-                                    textTransform: "uppercase",
-                                  }}
-                                >
-                                  Step {index + 1}
-                                </div>
-                                <div
-                                  style={{
-                                    color: "#1E3A8A",
-                                    fontSize: 12,
-                                    fontWeight: 700,
-                                    marginTop: 4,
-                                    minHeight: 32,
-                                    background: "#EFF6FF",
-                                    borderLeft: "3px solid #2563EB",
-                                    borderRadius: 5,
-                                    padding: "6px 8px",
-                                  }}
-                                >
-                                  {stage}
-                                </div>
-                                <strong
-                                  style={{
-                                    display: "block",
-                                    color: "#0F172A",
-                                    fontSize: 22,
-                                    marginTop: 8,
-                                  }}
-                                >
-                                  {Number(qty || 0).toLocaleString()}
-                                </strong>
-                                {index === 0 ? (
-                                  <>
-                                    <div
-                                      style={{
-                                        color: "#64748B",
-                                        fontSize: 11,
-                                        marginTop: 2,
-                                      }}
-                                    >
-                                      remaining at or before this stage
-                                    </div>
-                                    <div
-                                      style={{
-                                        color: "#15803D",
-                                        fontSize: 11,
-                                        marginTop: 8,
-                                      }}
-                                    >
-                                      {passedForward.toLocaleString()} passed
-                                      forward
-                                    </div>
-                                    <div
-                                      style={{
-                                        color: "#B45309",
-                                        fontSize: 11,
-                                        marginTop: 2,
-                                      }}
-                                    >
-                                      {issueQuantity.toLocaleString()}{" "}
-                                      issue/rework
-                                    </div>
-                                  </>
-                                ) : (
-                                  <div
-                                    style={{
-                                      color: "#64748B",
-                                      fontSize: 11,
-                                      marginTop: 2,
-                                    }}
-                                  >
-                                    waiting for this stage
-                                  </div>
-                                )}
-                              </div>
-                            ),
-                          )}
-                          <div
-                            style={{
-                              position: "relative",
-                              background: "#F0FDF4",
-                              border: "1px solid #BBF7D0",
-                              borderRadius: 10,
-                              padding: 12,
-                            }}
-                          >
-                            <div
-                              style={{
-                                color: "#15803D",
-                                fontSize: 11,
-                                fontWeight: 700,
-                                textTransform: "uppercase",
-                              }}
-                            >
-                              Final output
-                            </div>
-                            <div
-                              style={{
-                                color: "#166534",
-                                fontSize: 12,
-                                marginTop: 4,
-                                minHeight: 32,
-                              }}
-                            >
-                              Completed
-                            </div>
-                            <strong
-                              style={{
-                                display: "block",
-                                color: "#166534",
-                                fontSize: 22,
-                                marginTop: 8,
-                              }}
-                            >
-                              {Number(
-                                receipt.completed_quantity || 0,
-                              ).toLocaleString()}
-                            </strong>
-                            <div
-                              style={{
-                                color: "#15803D",
-                                fontSize: 11,
-                                marginTop: 2,
-                              }}
-                            >
-                              ready after all stages
-                            </div>
-                          </div>
-                        </div>
-                        <div
-                          style={{
-                            color: "#64748B",
-                            fontSize: 11,
-                            marginTop: 8,
-                          }}
-                        >
-                          Stage quantities show route positions; they are not
-                          additional stock and should not be added together.
-                        </div>
-                      </div>
-                    )}
-                  {canManageInventory && (
-                    <div
-                      style={{
-                        marginTop: 20,
-                        paddingTop: 14,
-                        borderTop: "1px solid #FECACA",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        gap: 12,
-                        alignItems: "center",
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <div>
-                        <strong style={{ color: "#991B1B" }}>
-                          Delete receipt
-                        </strong>
-                        <div
-                          style={{
-                            color: "#7F1D1D",
-                            fontSize: 12,
-                            marginTop: 3,
-                          }}
-                        >
-                          Only possible before incoming, production, or dispatch
-                          activity.
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        style={{ color: "#B91C1C" }}
-                        onClick={() => deleteReceipt(receipt)}
-                        disabled={deletingReceiptId === receipt.id}
-                      >
-                        <Trash2 size={15} />
-                        <span style={{ marginLeft: 5 }}>
-                          {deletingReceiptId === receipt.id
-                            ? "Deleting…"
-                            : "Delete receipt"}
-                        </span>
-                      </button>
-                    </div>
-                  )}
-                </section>
-              </div>
-            );
-          })()}
-        {detailsReceiptId &&
-          showIncomingInDetails &&
-          (() => {
-            const receipt = receipts.find((row) => row.id === detailsReceiptId);
-            return receipt ? (
-              <div
-                style={{
-                  position: "fixed",
-                  inset: 0,
-                  zIndex: 31,
-                  padding: 24,
-                  display: "grid",
-                  placeItems: "center",
-                }}
-              >
-                <section
-                  className="card"
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label={`Add incoming stock for ${receipt.challan_number}`}
-                  style={{
-                    width: "min(760px, 100%)",
-                    padding: 22,
-                    border: "1px solid #CBD5E1",
-                    boxShadow: "0 24px 60px rgba(15,23,42,.28)",
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      gap: 16,
-                      alignItems: "start",
-                      marginBottom: 18,
-                    }}
-                  >
-                    <div>
-                      <h2 style={{ margin: 0, color: "#0F172A", fontSize: 19 }}>
-                        Add incoming stock
-                      </h2>
-                      <div
-                        style={{ color: "#64748B", marginTop: 5, fontSize: 13 }}
-                      >
-                        {receipt.company_name} · {receipt.challan_number} ·{" "}
-                        {receipt.part_name}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      onClick={() => setShowIncomingInDetails(false)}
-                    >
-                      <X size={15} />
-                      <span style={{ marginLeft: 5 }}>Back to details</span>
-                    </button>
-                  </div>
-                  <div style={{ display: "grid", gap: 12 }}>
-                    <label
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 5,
-                        fontSize: 12,
-                        color: "#475569",
-                      }}
-                    >
-                      Quantity
-                      <input
-                        type="number"
-                        min="1"
-                        value={incomingQty}
-                        onChange={(event) => setIncomingQty(event.target.value)}
-                        style={fieldStyle}
-                      />
-                    </label>
-                    <label
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 5,
-                        fontSize: 12,
-                        color: "#475569",
-                      }}
-                    >
-                      Vehicle number (optional)
-                      <input
-                        value={incomingVehicle}
-                        onChange={(event) =>
-                          setIncomingVehicle(event.target.value)
-                        }
-                        style={fieldStyle}
-                      />
-                    </label>
-                    <label
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 5,
-                        fontSize: 12,
-                        color: "#475569",
-                      }}
-                    >
-                      Notes (optional)
-                      <input
-                        value={incomingNotes}
-                        onChange={(event) =>
-                          setIncomingNotes(event.target.value)
-                        }
-                        style={fieldStyle}
-                      />
-                    </label>
-                    <div
-                      style={{
-                        display: "flex",
-                        gap: 8,
-                        justifyContent: "end",
-                        marginTop: 4,
-                      }}
-                    >
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => setShowIncomingInDetails(false)}
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={!incomingQty || incomingSaving}
-                        onClick={() => recordIncomingInDetails(receipt)}
-                      >
-                        {incomingSaving ? "Recording…" : "Record arrival"}
-                      </button>
-                    </div>
-                  </div>
-                </section>
-              </div>
-            ) : null;
-          })()}
-        {receipts.filter((row) => !row.machine_sequence_steps?.length).length >
-          0 && (
-          <div
-            className="card"
+      </div>
+
+      {/* Discharge Modal */}
+      {dispatchingReceipt && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.45)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+            zIndex: 90,
+          }}
+        >
+          <form
+            onSubmit={handleDispatch}
             style={{
-              marginTop: 16,
-              padding: 14,
-              border: "1px solid #FCD34D",
-              background: "#FFFBEB",
-              color: "#92400E",
+              width: 'min(420px, 100%)',
+              background: '#fff',
+              borderRadius: 12,
+              padding: 20,
+              border: '1px solid #CBD5E1',
             }}
           >
-            <strong>Machine tracking is unavailable for some receipts.</strong>
-            <div style={{ marginTop: 6, fontSize: 12 }}>
-              Configure a required machine sequence to show each part's current
-              production position.
-            </div>
-            <div
-              style={{
-                display: "flex",
-                gap: 8,
-                flexWrap: "wrap",
-                marginTop: 10,
-              }}
-            >
-              {receipts
-                .filter((row) => !row.machine_sequence_steps?.length)
-                .map((row) => (
-                  <button
-                    key={row.id}
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => configureSequence(row)}
-                  >
-                    Configure {row.company_name} · {row.challan_number}
-                  </button>
-                ))}
-            </div>
-          </div>
-        )}
-        {incomingReceiptId && (
-          <div
-            className="card"
-            style={{
-              position: "fixed",
-              right: 28,
-              bottom: 28,
-              width: 360,
-              maxWidth: "calc(100vw - 56px)",
-              zIndex: 20,
-              padding: 16,
-              border: "1px solid #CBD5E1",
-              boxShadow: "0 12px 35px rgba(15,23,42,.18)",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: 12,
-              }}
-            >
-              <strong>Add incoming stock</strong>
+            <h3 style={{ margin: '0 0 6px', fontSize: 16, color: '#0F172A' }}>
+              Discharge Parts — {dispatchingReceipt.part_name}
+            </h3>
+            <p style={{ margin: '0 0 14px', fontSize: 12.5, color: '#64748B' }}>
+              Challan: {dispatchingReceipt.challan_number} · Available in inventory:{' '}
+              <strong>
+                {Math.max(
+                  Number(dispatchingReceipt.received_quantity || 0) - Number(dispatchingReceipt.dispatched_quantity || 0),
+                  0,
+                )}
+              </strong>
+            </p>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+              Quantity to Discharge *
+            </label>
+            <input
+              required
+              type="number"
+              min="1"
+              max={Math.max(
+                Number(dispatchingReceipt.received_quantity || 0) - Number(dispatchingReceipt.dispatched_quantity || 0),
+                1,
+              )}
+              value={dispatchQty}
+              onChange={(e) => setDispatchQty(e.target.value)}
+              style={fieldStyle}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
               <button
                 type="button"
-                className="btn btn-secondary"
-                onClick={() => setIncomingReceiptId(null)}
+                onClick={() => setDispatchingReceipt(null)}
+                style={{ padding: '8px 14px', borderRadius: 7, border: '1px solid #CBD5E1', background: '#fff', fontWeight: 600, cursor: 'pointer' }}
               >
-                <X size={14} />
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={dispatchSaving}
+                style={{ padding: '8px 16px', borderRadius: 7, border: 'none', background: '#C2410C', color: '#fff', fontWeight: 600, cursor: 'pointer' }}
+              >
+                {dispatchSaving ? 'Saving...' : 'Confirm Discharge'}
               </button>
             </div>
-            <div style={{ color: "#64748B", fontSize: 12, marginBottom: 10 }}>
-              {
-                receipts.find((item) => item.id === incomingReceiptId)
-                  ?.company_name
-              }{" "}
-              ·{" "}
-              {
-                receipts.find((item) => item.id === incomingReceiptId)
-                  ?.challan_number
-              }
+          </form>
+        </div>
+      )}
+
+      {/* Add Incoming Modal */}
+      {incomingReceipt && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.45)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+            zIndex: 90,
+          }}
+        >
+          <form
+            onSubmit={handleAddIncoming}
+            style={{
+              width: 'min(440px, 100%)',
+              background: '#fff',
+              borderRadius: 12,
+              padding: 20,
+              border: '1px solid #CBD5E1',
+            }}
+          >
+            <h3 style={{ margin: '0 0 6px', fontSize: 16, color: '#0F172A' }}>
+              Add Incoming Stock — {incomingReceipt.part_name}
+            </h3>
+            <p style={{ margin: '0 0 14px', fontSize: 12.5, color: '#64748B' }}>
+              Challan: {incomingReceipt.challan_number} · Current received: {incomingReceipt.received_quantity}
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                  Additional Quantity *
+                </label>
+                <input
+                  required
+                  type="number"
+                  min="1"
+                  value={incomingQty}
+                  onChange={(e) => setIncomingQty(e.target.value)}
+                  style={fieldStyle}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                  Vehicle / Transport
+                </label>
+                <input
+                  value={incomingVehicle}
+                  onChange={(e) => setIncomingVehicle(e.target.value)}
+                  style={fieldStyle}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                  Notes
+                </label>
+                <input
+                  value={incomingNotes}
+                  onChange={(e) => setIncomingNotes(e.target.value)}
+                  style={fieldStyle}
+                />
+              </div>
             </div>
-            <label
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 4,
-                fontSize: 12,
-                color: "#475569",
-                marginBottom: 8,
-              }}
-            >
-              Quantity
-              <input
-                type="number"
-                min="1"
-                value={incomingQty}
-                onChange={(e) => setIncomingQty(e.target.value)}
-                style={fieldStyle}
-              />
-            </label>
-            <label
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 4,
-                fontSize: 12,
-                color: "#475569",
-                marginBottom: 8,
-              }}
-            >
-              Vehicle number (optional)
-              <input
-                value={incomingVehicle}
-                onChange={(e) => setIncomingVehicle(e.target.value)}
-                style={fieldStyle}
-              />
-            </label>
-            <label
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 4,
-                fontSize: 12,
-                color: "#475569",
-                marginBottom: 12,
-              }}
-            >
-              Notes (optional)
-              <input
-                value={incomingNotes}
-                onChange={(e) => setIncomingNotes(e.target.value)}
-                style={fieldStyle}
-              />
-            </label>
-            <button
-              type="button"
-              className="btn btn-primary"
-              style={{ width: "100%" }}
-              disabled={!incomingQty || incomingSaving}
-              onClick={() =>
-                recordIncoming(
-                  receipts.find((item) => item.id === incomingReceiptId),
-                )
-              }
-            >
-              {incomingSaving ? "Recording…" : "Record arrival"}
-            </button>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
+              <button
+                type="button"
+                onClick={() => setIncomingReceipt(null)}
+                style={{ padding: '8px 14px', borderRadius: 7, border: '1px solid #CBD5E1', background: '#fff', fontWeight: 600, cursor: 'pointer' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={incomingSaving}
+                style={{ padding: '8px 16px', borderRadius: 7, border: 'none', background: '#1D4ED8', color: '#fff', fontWeight: 600, cursor: 'pointer' }}
+              >
+                {incomingSaving ? 'Saving...' : 'Add Stock'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* History Modal */}
+      {detailsReceipt && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.45)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+            zIndex: 90,
+          }}
+        >
+          <div
+            style={{
+              width: 'min(620px, 100%)',
+              maxHeight: '85vh',
+              overflowY: 'auto',
+              background: '#fff',
+              borderRadius: 12,
+              padding: 20,
+              border: '1px solid #CBD5E1',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ margin: 0, fontSize: 16, color: '#0F172A' }}>
+                {detailsReceipt.company_name} · {detailsReceipt.part_name} ({detailsReceipt.challan_number})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDetailsReceipt(null)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, marginBottom: 16 }}>
+              <div style={{ background: '#EFF6FF', padding: 10, borderRadius: 8 }}>
+                <div style={{ fontSize: 11.5, color: '#475569' }}>Total Received</div>
+                <div style={{ fontSize: 18, fontWeight: 700, color: '#1D4ED8' }}>{detailsReceipt.received_quantity}</div>
+              </div>
+              <div style={{ background: '#F0FDF4', padding: 10, borderRadius: 8 }}>
+                <div style={{ fontSize: 11.5, color: '#475569' }}>In Inventory</div>
+                <div style={{ fontSize: 18, fontWeight: 700, color: '#15803D' }}>
+                  {Math.max(Number(detailsReceipt.received_quantity || 0) - Number(detailsReceipt.dispatched_quantity || 0), 0)}
+                </div>
+              </div>
+              <div style={{ background: '#FFF7ED', padding: 10, borderRadius: 8 }}>
+                <div style={{ fontSize: 11.5, color: '#475569' }}>Discharged</div>
+                <div style={{ fontSize: 18, fontWeight: 700, color: '#C2410C' }}>{detailsReceipt.dispatched_quantity}</div>
+              </div>
+            </div>
+
+            <h4 style={{ margin: '0 0 8px', fontSize: 13.5, color: '#0F172A' }}>Incoming History</h4>
+            <div style={{ fontSize: 12.5, color: '#475569', marginBottom: 14 }}>
+              {(detailsReceipt.incoming_history || []).length === 0 ? (
+                <div>Initial receipt: {detailsReceipt.received_quantity}</div>
+              ) : (
+                detailsReceipt.incoming_history.map((h) => (
+                  <div key={h.id} style={{ padding: '4px 0', borderBottom: '1px solid #F1F5F9' }}>
+                    +{h.quantity} · {h.vehicle_number || '—'} · {new Date(h.created_at).toLocaleString()}
+                  </div>
+                ))
+              )}
+            </div>
+
+            <h4 style={{ margin: '0 0 8px', fontSize: 13.5, color: '#0F172A' }}>Discharge History</h4>
+            <div style={{ fontSize: 12.5, color: '#475569' }}>
+              {(detailsReceipt.dispatch_history || []).length === 0 ? (
+                <div>No parts discharged yet.</div>
+              ) : (
+                detailsReceipt.dispatch_history.map((d) => (
+                  <div key={d.id} style={{ padding: '4px 0', borderBottom: '1px solid #F1F5F9' }}>
+                    -{d.quantity} · {d.dispatched_by_name || 'User'} · {new Date(d.created_at).toLocaleString()}
+                  </div>
+                ))
+              )}
+            </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {/* Print Challan Modal */}
+      {challanReceipt && (
+        <DeliveryChallanModal receipt={challanReceipt} onClose={() => setChallanReceipt(null)} />
+      )}
     </>
   );
 }

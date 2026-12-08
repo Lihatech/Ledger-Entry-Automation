@@ -153,9 +153,9 @@ class InventoryReceiptDispatchView(APIView):
                     if previous_dispatch.receipt_id != receipt.pk:
                         return Response({'idempotency_key': ['Request key has already been used for another receipt.']}, status=status.HTTP_409_CONFLICT)
                     return Response(InventoryReceiptSerializer(receipt).data, status=status.HTTP_200_OK)
-            ready = max(receipt.completed_quantity - receipt.dispatched_quantity, 0)
+            ready = max(receipt.received_quantity - receipt.dispatched_quantity, 0)
             if quantity > ready:
-                return Response({'quantity': [f'Only {ready} parts are ready to dispatch.']}, status=status.HTTP_400_BAD_REQUEST)
+                return Response({'quantity': [f'Only {ready} parts are available in inventory to dispatch.']}, status=status.HTTP_400_BAD_REQUEST)
             receipt.dispatched_quantity += quantity
             receipt.last_dispatched_at = timezone.now()
             receipt.last_dispatched_by = request.user
@@ -205,9 +205,7 @@ class InventoryReceiptIntakeView(APIView):
                     return Response(InventoryReceiptSerializer(receipt).data, status=status.HTTP_200_OK)
 
             receipt.received_quantity += quantity
-            from .services import reconcile_receipt_from_reports
             receipt.save(update_fields=['received_quantity', 'updated_at'])
-            receipt = reconcile_receipt_from_reports(receipt)
             InventoryReceiptIntake.objects.create(
                 receipt=receipt,
                 quantity=quantity,
