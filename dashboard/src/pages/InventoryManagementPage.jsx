@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import {
   ClipboardList,
   Plus,
@@ -52,6 +52,8 @@ export default function InventoryManagementPage() {
 
   const [showForm, setShowForm] = useState(false);
   const [editingReceipt, setEditingReceipt] = useState(null);
+  const [editForm, setEditForm] = useState(blankForm);
+  const [editSaving, setEditSaving] = useState(false);
   const [form, setForm] = useState(blankForm);
   const [saving, setSaving] = useState(false);
 
@@ -105,17 +107,46 @@ export default function InventoryManagementPage() {
     setError('');
   };
 
-  const openEditForm = (row) => {
+  const toggleInlineEdit = (row) => {
+    if (editingReceipt?.id === row.id) {
+      setEditingReceipt(null);
+      return;
+    }
     setEditingReceipt(row);
-    setForm({
+    setEditForm({
       company_name: row.company_name || '',
       challan_number: row.challan_number || '',
       part_name: row.part_name || '',
       received_quantity: String(row.received_quantity || ''),
       vehicle_number: row.vehicle_number || '',
     });
-    setShowForm(true);
     setError('');
+  };
+
+  const handleSaveInlineEdit = async (e) => {
+    e.preventDefault();
+    if (!editingReceipt) return;
+    setEditSaving(true);
+    setError('');
+    try {
+      await updateInventoryReceipt(editingReceipt.id, {
+        company_name: editForm.company_name.trim(),
+        challan_number: editForm.challan_number.trim(),
+        part_name: editForm.part_name.trim(),
+        vehicle_number: editForm.vehicle_number.trim(),
+      });
+      setEditingReceipt(null);
+      await load();
+    } catch (err) {
+      const data = err.response?.data;
+      const msg =
+        data?.detail ||
+        (data && typeof data === 'object' ? Object.values(data).flat().join(' ') : '') ||
+        'Unable to update inventory entry.';
+      setError(msg);
+    } finally {
+      setEditSaving(false);
+    }
   };
 
   const handleSaveReceipt = async (e) => {
@@ -128,15 +159,10 @@ export default function InventoryManagementPage() {
         challan_number: form.challan_number.trim(),
         part_name: form.part_name.trim(),
         vehicle_number: form.vehicle_number.trim(),
-        ...(editingReceipt ? {} : { received_quantity: Number(form.received_quantity) }),
+        received_quantity: Number(form.received_quantity),
       };
-      if (editingReceipt) {
-        await updateInventoryReceipt(editingReceipt.id, payload);
-      } else {
-        await createInventoryReceipt(payload);
-      }
+      await createInventoryReceipt(payload);
       setShowForm(false);
-      setEditingReceipt(null);
       setForm(blankForm);
       await load();
     } catch (err) {
@@ -516,8 +542,10 @@ export default function InventoryManagementPage() {
                 <tbody>
                   {receipts.map((row) => {
                     const inInventory = Math.max(Number(row.received_quantity || 0) - Number(row.dispatched_quantity || 0), 0);
+                    const isEditing = editingReceipt?.id === row.id;
                     return (
-                      <tr key={row.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
+                      <Fragment key={row.id}>
+                      <tr style={{ borderBottom: isEditing ? 'none' : '1px solid #F1F5F9', background: isEditing ? '#F8FAFC' : '#fff' }}>
                         <td style={{ padding: '10px 12px', fontWeight: 600, color: '#0F172A' }}>{row.company_name}</td>
                         <td style={{ padding: '10px 12px', color: '#334155', fontFamily: 'monospace' }}>{row.challan_number}</td>
                         <td style={{ padding: '10px 12px', color: '#0F172A' }}>{row.part_name}</td>
@@ -596,19 +624,19 @@ export default function InventoryManagementPage() {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => openEditForm(row)}
+                                  onClick={() => toggleInlineEdit(row)}
                                   style={{
                                     padding: '5px 9px',
                                     borderRadius: 6,
-                                    border: '1px solid #E2E8F0',
-                                    background: '#fff',
-                                    color: '#334155',
+                                    border: `1px solid ${isEditing ? '#2563EB' : '#E2E8F0'}`,
+                                    background: isEditing ? '#EFF6FF' : '#fff',
+                                    color: isEditing ? '#1D4ED8' : '#334155',
                                     fontSize: 12,
                                     fontWeight: 600,
                                     cursor: 'pointer',
                                   }}
                                 >
-                                  Edit
+                                  {isEditing ? 'Close' : 'Edit'}
                                 </button>
                               </>
                             )}
@@ -652,6 +680,94 @@ export default function InventoryManagementPage() {
                           </div>
                         </td>
                       </tr>
+                      {isEditing && (
+                        <tr style={{ borderBottom: '1px solid #CBD5E1', background: '#F8FAFC' }}>
+                          <td colSpan={8} style={{ padding: '12px 16px' }}>
+                            <form onSubmit={handleSaveInlineEdit}>
+                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+                                <div>
+                                  <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                                    Vendor / Company Name *
+                                  </label>
+                                  <input
+                                    required
+                                    value={editForm.company_name}
+                                    onChange={(e) => setEditForm((p) => ({ ...p, company_name: e.target.value }))}
+                                    style={fieldStyle}
+                                  />
+                                </div>
+                                <div>
+                                  <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                                    Challan Number *
+                                  </label>
+                                  <input
+                                    required
+                                    value={editForm.challan_number}
+                                    onChange={(e) => setEditForm((p) => ({ ...p, challan_number: e.target.value }))}
+                                    style={fieldStyle}
+                                  />
+                                </div>
+                                <div>
+                                  <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                                    Part Name *
+                                  </label>
+                                  <input
+                                    required
+                                    value={editForm.part_name}
+                                    onChange={(e) => setEditForm((p) => ({ ...p, part_name: e.target.value }))}
+                                    style={fieldStyle}
+                                  />
+                                </div>
+                                <div>
+                                  <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                                    Transport / Vehicle Number
+                                  </label>
+                                  <input
+                                    value={editForm.vehicle_number}
+                                    onChange={(e) => setEditForm((p) => ({ ...p, vehicle_number: e.target.value }))}
+                                    style={fieldStyle}
+                                  />
+                                </div>
+                              </div>
+                              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 10 }}>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingReceipt(null)}
+                                  style={{
+                                    padding: '7px 13px',
+                                    borderRadius: 7,
+                                    border: '1px solid #CBD5E1',
+                                    background: '#fff',
+                                    color: '#334155',
+                                    fontSize: 12.5,
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="submit"
+                                  disabled={editSaving}
+                                  style={{
+                                    padding: '7px 15px',
+                                    borderRadius: 7,
+                                    border: 'none',
+                                    background: '#16A34A',
+                                    color: '#fff',
+                                    fontSize: 12.5,
+                                    fontWeight: 600,
+                                    cursor: editSaving ? 'not-allowed' : 'pointer',
+                                  }}
+                                >
+                                  {editSaving ? 'Saving...' : 'Save Changes'}
+                                </button>
+                              </div>
+                            </form>
+                          </td>
+                        </tr>
+                      )}
+                      </Fragment>
                     );
                   })}
                   {receipts.length === 0 && (
