@@ -12,6 +12,7 @@ import {
 import Header from '../components/layout/Header';
 import Breadcrumbs from '../components/layout/Breadcrumbs';
 import DeliveryChallanModal from '../components/inventory/DeliveryChallanModal';
+import OutwardChallanModal from '../components/inventory/OutwardChallanModal';
 import { useAuth } from '../context/AuthContext';
 import {
   addIncomingInventory,
@@ -67,6 +68,7 @@ export default function InventoryManagementPage() {
 
   const [detailsReceipt, setDetailsReceipt] = useState(null);
   const [challanReceipt, setChallanReceipt] = useState(null);
+  const [outwardChallan, setOutwardChallan] = useState(null); // { receipt, dispatchEvent }
 
   const load = async () => {
     setLoading(true);
@@ -157,14 +159,25 @@ export default function InventoryManagementPage() {
     setDispatchSaving(true);
     setError('');
     try {
+      const qtyNum = Number(dispatchQty);
+      const targetReceipt = dispatchingReceipt;
       const key =
         typeof crypto !== 'undefined' && crypto.randomUUID
           ? crypto.randomUUID()
           : `disp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      await dispatchInventoryReceipt(dispatchingReceipt.id, Number(dispatchQty), key);
+      const res = await dispatchInventoryReceipt(targetReceipt.id, qtyNum, key);
+      const updatedReceipt = res.data || targetReceipt;
       setDispatchingReceipt(null);
       setDispatchQty('');
       await load();
+      setOutwardChallan({
+        receipt: updatedReceipt,
+        dispatchEvent: {
+          quantity: qtyNum,
+          dispatched_by: user?.full_name || [user?.first_name, user?.last_name].filter(Boolean).join(' ') || user?.username || '',
+          created_at: new Date().toISOString(),
+        },
+      });
     } catch (err) {
       const data = err.response?.data;
       const msg =
@@ -882,11 +895,17 @@ export default function InventoryManagementPage() {
             <h4 style={{ margin: '0 0 8px', fontSize: 13.5, color: '#0F172A' }}>Incoming History</h4>
             <div style={{ fontSize: 12.5, color: '#475569', marginBottom: 14 }}>
               {(detailsReceipt.incoming_history || []).length === 0 ? (
-                <div>Initial receipt: {detailsReceipt.received_quantity}</div>
+                <div style={{ padding: '4px 0' }}>
+                  Initial receipt: <strong>+{detailsReceipt.received_quantity}</strong> · Received by:{' '}
+                  <strong>{detailsReceipt.received_by_name || 'System'}</strong> ·{' '}
+                  {detailsReceipt.created_at ? new Date(detailsReceipt.created_at).toLocaleString() : '—'}
+                </div>
               ) : (
-                detailsReceipt.incoming_history.map((h) => (
-                  <div key={h.id} style={{ padding: '4px 0', borderBottom: '1px solid #F1F5F9' }}>
-                    +{h.quantity} · {h.vehicle_number || '—'} · {new Date(h.created_at).toLocaleString()}
+                detailsReceipt.incoming_history.map((h, idx) => (
+                  <div key={h.id || idx} style={{ padding: '5px 0', borderBottom: '1px solid #F1F5F9' }}>
+                    <strong>+{h.quantity}</strong> · Received by:{' '}
+                    <strong>{h.received_by || 'System'}</strong> · {h.vehicle_number || '—'} ·{' '}
+                    {new Date(h.created_at).toLocaleString()}
                   </div>
                 ))
               )}
@@ -897,9 +916,44 @@ export default function InventoryManagementPage() {
               {(detailsReceipt.dispatch_history || []).length === 0 ? (
                 <div>No parts discharged yet.</div>
               ) : (
-                detailsReceipt.dispatch_history.map((d) => (
-                  <div key={d.id} style={{ padding: '4px 0', borderBottom: '1px solid #F1F5F9' }}>
-                    -{d.quantity} · {d.dispatched_by_name || 'User'} · {new Date(d.created_at).toLocaleString()}
+                detailsReceipt.dispatch_history.map((d, idx) => (
+                  <div
+                    key={d.id || idx}
+                    style={{
+                      padding: '6px 0',
+                      borderBottom: '1px solid #F1F5F9',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <div>
+                      <strong style={{ color: '#C2410C' }}>-{d.quantity}</strong> · Discharged by:{' '}
+                      <strong>{d.dispatched_by || d.dispatched_by_name || 'System'}</strong> ·{' '}
+                      {new Date(d.created_at).toLocaleString()}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setOutwardChallan({ receipt: detailsReceipt, dispatchEvent: d })}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        padding: '4px 8px',
+                        borderRadius: 6,
+                        border: '1px solid #BBF7D0',
+                        background: '#F0FDF4',
+                        color: '#166534',
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      <Printer size={12} />
+                      Outward Challan
+                    </button>
                   </div>
                 ))
               )}
@@ -911,6 +965,15 @@ export default function InventoryManagementPage() {
       {/* Print Challan Modal */}
       {challanReceipt && (
         <DeliveryChallanModal receipt={challanReceipt} onClose={() => setChallanReceipt(null)} />
+      )}
+
+      {/* Outward Dispatch Challan Modal */}
+      {outwardChallan && (
+        <OutwardChallanModal
+          receipt={outwardChallan.receipt}
+          dispatchEvent={outwardChallan.dispatchEvent}
+          onClose={() => setOutwardChallan(null)}
+        />
       )}
     </>
   );
