@@ -44,13 +44,28 @@ def _iter_sheets_from_file(uploaded_file, filename=''):
         data = uploaded_file.read()
         if hasattr(uploaded_file, 'seek'):
             uploaded_file.seek(0)
-        wb = xlrd.open_workbook(file_contents=data, formatting_info=False)
+        try:
+            wb = xlrd.open_workbook(file_contents=data, formatting_info=True)
+        except Exception:
+            wb = xlrd.open_workbook(file_contents=data, formatting_info=False)
         for sheet_name in wb.sheet_names():
             ws = wb.sheet_by_name(sheet_name)
-            grid = [
-                [_clean(ws.cell_value(r, c)) for c in range(ws.ncols)]
-                for r in range(ws.nrows)
-            ]
+            grid = []
+            for r in range(ws.nrows):
+                row_vals = []
+                for c in range(ws.ncols):
+                    val = ws.cell_value(r, c)
+                    if isinstance(val, (int, float)) and getattr(wb, 'formatting_info', False):
+                        try:
+                            xf_idx = ws.cell_xf_index(r, c)
+                            fmt_str = wb.format_map[wb.xf_list[xf_idx].format_key].format_str or ''
+                            if '%' in fmt_str:
+                                row_vals.append(f"{round(float(val) * 100, 4):g}%")
+                                continue
+                        except Exception:
+                            pass
+                    row_vals.append(_clean(val))
+                grid.append(row_vals)
             for rlo, rhi, clo, chi in getattr(ws, 'merged_cells', []):
                 top_val = grid[rlo][clo] if rlo < len(grid) and clo < len(grid[rlo]) else ''
                 if top_val:
@@ -66,10 +81,17 @@ def _iter_sheets_from_file(uploaded_file, filename=''):
             ws = wb[sheet_name]
             max_r = min(ws.max_row or 0, 1000)
             max_c = min(ws.max_column or 0, 40)
-            grid = [
-                [_clean(ws.cell(r, c).value) for c in range(1, max_c + 1)]
-                for r in range(1, max_r + 1)
-            ]
+            grid = []
+            for r in range(1, max_r + 1):
+                row_vals = []
+                for c in range(1, max_c + 1):
+                    cell = ws.cell(r, c)
+                    val = cell.value
+                    if isinstance(val, (int, float)) and '%' in (cell.number_format or ''):
+                        row_vals.append(f"{round(float(val) * 100, 4):g}%")
+                    else:
+                        row_vals.append(_clean(val))
+                grid.append(row_vals)
             for rng in ws.merged_cells.ranges:
                 if rng.min_row > max_r or rng.min_col > max_c:
                     continue

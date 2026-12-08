@@ -513,12 +513,12 @@ export default function ControlPlansMasterPage() {
                     <th style={{ padding: '8px 4px' }}>Machine (DB)</th>
                     <th style={{ padding: '8px 4px' }}>Parameter</th>
                     <th style={{ padding: '8px 4px' }}>Raw Spec (Excel)</th>
+                    <th style={{ padding: '8px 4px' }}>Sample (Size/Freq)</th>
                     <th style={{ padding: '8px 4px' }}>Type</th>
                     <th style={{ padding: '8px 4px' }}>Unit</th>
                     <th style={{ padding: '8px 4px' }}>Nominal</th>
                     <th style={{ padding: '8px 4px' }}>Lower Limit</th>
                     <th style={{ padding: '8px 4px' }}>Upper Limit</th>
-                    <th style={{ padding: '8px 4px' }}>Sample (Size/Freq)</th>
                     <th style={{ padding: '8px 4px', textAlign: 'center' }}>Crit</th>
                   </tr>
                 </thead>
@@ -592,6 +592,15 @@ export default function ControlPlansMasterPage() {
                         </span>
                       </td>
                       <td style={{ padding: '4px' }}>
+                        <input
+                          type="text"
+                          value={row.sample_size || ''}
+                          onChange={(e) => handleRowChange(row._key, 'sample_size', e.target.value)}
+                          placeholder="Size / Freq"
+                          style={{ width: '100%', minWidth: '105px', boxSizing: 'border-box', padding: '4px 6px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                        />
+                      </td>
+                      <td style={{ padding: '4px' }}>
                         <select
                           value={row.measurement_type || 'dimensional'}
                           onChange={(e) => handleRowChange(row._key, 'measurement_type', e.target.value)}
@@ -634,15 +643,6 @@ export default function ControlPlansMasterPage() {
                           value={row.upper_limit ?? ''}
                           onChange={(e) => handleRowChange(row._key, 'upper_limit', e.target.value)}
                           style={{ width: '78px', padding: '4px 6px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12px' }}
-                        />
-                      </td>
-                      <td style={{ padding: '4px' }}>
-                        <input
-                          type="text"
-                          value={row.sample_size || ''}
-                          onChange={(e) => handleRowChange(row._key, 'sample_size', e.target.value)}
-                          placeholder="Size / Freq"
-                          style={{ width: '100%', minWidth: '105px', boxSizing: 'border-box', padding: '4px 6px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12px' }}
                         />
                       </td>
                       <td style={{ padding: '4px', textAlign: 'center' }}>
