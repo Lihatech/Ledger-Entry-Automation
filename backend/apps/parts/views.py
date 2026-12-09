@@ -1233,8 +1233,10 @@ class ControlPlanImportApproveView(APIView):
                 if not part_no or not param_name:
                     continue
 
-                machine_id = item.get('machine_id') or fallback_machine
-                if not machine_id:
+                raw_mid = item.get('machine_id')
+                is_no_machine = bool(item.get('no_machine_pdi')) or raw_mid == 'NO_MACHINE'
+                part_machine_id = (None if is_no_machine else raw_mid) or fallback_machine
+                if not part_machine_id:
                     return Response(
                         {'error': 'At least one active Machine must exist or be selected before saving parameters.'},
                         status=status.HTTP_400_BAD_REQUEST,
@@ -1247,21 +1249,23 @@ class ControlPlanImportApproveView(APIView):
                         part = Part.objects.create(
                             part_number=part_no[:50],
                             part_name=part_name[:150] or part_no[:50],
-                            machine_id=machine_id,
+                            machine_id=part_machine_id,
                             created_by=request.user,
                         )
                     parts_cache[part_no.lower()] = part
 
+                template_machine_id = None if is_no_machine else int(part_machine_id)
                 op_no_raw = str(item.get('operation_number') or '').strip()
                 op_num = int(op_no_raw) if op_no_raw.isdigit() else None
                 op_name = str(item.get('operation_name') or '').strip() or (f"Op {op_no_raw}" if op_no_raw else 'General Operation')
-                target_itype = (
-                    InspectionTemplate.InspectionType.HOURLY
-                    if item.get('send_to_operator')
-                    else InspectionTemplate.InspectionType.FIRST_PIECE
-                )
+                if item.get('send_to_operator'):
+                    target_itype = InspectionTemplate.InspectionType.HOURLY
+                elif is_no_machine:
+                    target_itype = InspectionTemplate.InspectionType.FINAL
+                else:
+                    target_itype = InspectionTemplate.InspectionType.FIRST_PIECE
 
-                tmpl_key = (part.id, op_num, op_name.lower(), int(machine_id), target_itype)
+                tmpl_key = (part.id, op_num, op_name.lower(), template_machine_id, target_itype)
                 template = templates_cache.get(tmpl_key)
                 if not template:
                     qs = InspectionTemplate.objects.filter(
@@ -1287,7 +1291,7 @@ class ControlPlanImportApproveView(APIView):
                         )
                         template = InspectionTemplate.objects.create(
                             part=part,
-                            machine_id=machine_id,
+                            machine_id=template_machine_id,
                             name=op_name[:150],
                             operation_number=op_num,
                             inspection_type=target_itype,
@@ -1299,8 +1303,8 @@ class ControlPlanImportApproveView(APIView):
                             approved_at=timezone.now(),
                             created_by=request.user,
                         )
-                    elif machine_id and template.machine_id != int(machine_id):
-                        template.machine_id = machine_id
+                    elif template.machine_id != template_machine_id:
+                        template.machine_id = template_machine_id
                         template.save(update_fields=['machine'])
                     templates_cache[tmpl_key] = template
 

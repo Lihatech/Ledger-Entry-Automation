@@ -478,6 +478,15 @@ def _is_note_or_banner_row(op_name_cell, param_name, raw_spec, char_no):
     return False
 
 
+def _is_non_machine_operation(op_name, machine_raw):
+    """Return True for non-machining stages (Final Inspection, Oiling, Packing, Dispatch, Incoming)."""
+    combined = f"{_clean(op_name)} {_clean(machine_raw)}".lower()
+    return any(
+        kw in combined
+        for kw in ('final inspection', 'oiling', 'packing', 'dispatch', 'incoming', 'manual', 'inspection table')
+    )
+
+
 def _match_machine(machine_text, machines):
     """Fuzzy-match extracted machine text against Machine records from the database."""
     text = _clean(machine_text).lower()
@@ -581,6 +590,7 @@ def parse_control_plan_workbook(uploaded_file, filename='', machines=None):
             else:
                 sample_size = (s_size or s_freq)[:100]
 
+            is_non_machine = _is_non_machine_operation(cur_op_name, cur_machine_raw)
             rows.append({
                 'sheet_name': sheet_name,
                 'row_number': r_idx + 1,
@@ -589,7 +599,8 @@ def parse_control_plan_workbook(uploaded_file, filename='', machines=None):
                 'operation_number': cur_op_no,
                 'operation_name': cur_op_name,
                 'machine_raw': cur_machine_raw,
-                'machine_id': cur_machine_id,
+                'machine_id': None if is_non_machine else cur_machine_id,
+                'no_machine_pdi': is_non_machine,
                 'sequence_order': seq_counter,
                 'parameter_name': param_name[:150],
                 'raw_spec': raw_spec,

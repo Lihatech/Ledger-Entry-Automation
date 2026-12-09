@@ -88,6 +88,7 @@ export default function ControlPlansMasterPage() {
 
       const rows = (data.rows || []).map((r, i) => ({
         ...r,
+        machine_id: r.no_machine_pdi ? 'NO_MACHINE' : r.machine_id,
         _key: `${r.sheet_name || 's'}-${r.row_number || i}-${i}`,
       }));
       setPendingRows(rows);
@@ -164,9 +165,10 @@ export default function ControlPlansMasterPage() {
   const applyBulkMachine = (machineIdVal) => {
     setBulkMachineId(machineIdVal);
     if (!machineIdVal) return;
-    const mid = Number(machineIdVal);
+    const isNoMachine = machineIdVal === 'NO_MACHINE';
+    const mid = isNoMachine ? 'NO_MACHINE' : Number(machineIdVal);
     setPendingRows((prev) =>
-      prev.map((r) => (selectedKeys.has(r._key) ? { ...r, machine_id: mid } : r))
+      prev.map((r) => (selectedKeys.has(r._key) ? { ...r, machine_id: mid, no_machine_pdi: isNoMachine } : r))
     );
   };
 
@@ -183,10 +185,11 @@ export default function ControlPlansMasterPage() {
   };
 
   const applyMachineToOperation = (group, machineIdVal) => {
-    const mid = machineIdVal ? Number(machineIdVal) : null;
+    const isNoMachine = machineIdVal === 'NO_MACHINE';
+    const mid = isNoMachine ? 'NO_MACHINE' : (machineIdVal ? Number(machineIdVal) : null);
     const keySet = new Set(group.keys);
     setPendingRows((prev) =>
-      prev.map((r) => (keySet.has(r._key) ? { ...r, machine_id: mid } : r))
+      prev.map((r) => (keySet.has(r._key) ? { ...r, machine_id: mid, no_machine_pdi: isNoMachine } : r))
     );
   };
 
@@ -222,7 +225,8 @@ export default function ControlPlansMasterPage() {
           part_name: r.part_name || partName,
           operation_number: r.operation_number,
           operation_name: r.operation_name,
-          machine_id: r.machine_id ? Number(r.machine_id) : null,
+          no_machine_pdi: r.machine_id === 'NO_MACHINE' || Boolean(r.no_machine_pdi),
+          machine_id: r.machine_id && r.machine_id !== 'NO_MACHINE' ? Number(r.machine_id) : null,
           parameter_name: r.parameter_name,
           measurement_type: r.measurement_type,
           unit: r.unit,
@@ -607,6 +611,7 @@ export default function ControlPlansMasterPage() {
                         }}
                       >
                         <option value="">-- Machine --</option>
+                        <option value="NO_MACHINE">No Machine (PDI / Final)</option>
                         {machines.map((m) => (
                           <option key={m.id} value={m.id}>
                             {m.machine_code ? `${m.machine_code} — ${m.name || m.machine_name}` : (m.name || m.machine_name)}
@@ -679,6 +684,7 @@ export default function ControlPlansMasterPage() {
                           style={{ width: '100%', minWidth: '135px', boxSizing: 'border-box', padding: '4px 6px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12px' }}
                         >
                           <option value="">-- Select Machine --</option>
+                          <option value="NO_MACHINE">No Machine (PDI / Final)</option>
                           {machines.map((m) => (
                             <option key={m.id} value={m.id}>
                               {m.machine_code ? `${m.machine_code} — ${m.name || m.machine_name}` : (m.name || m.machine_name)}
