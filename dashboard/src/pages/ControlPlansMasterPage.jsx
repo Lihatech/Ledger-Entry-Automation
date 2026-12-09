@@ -130,11 +130,64 @@ export default function ControlPlansMasterPage() {
     );
   };
 
+  const operationGroups = useMemo(() => {
+    const map = new Map();
+    pendingRows.forEach((r) => {
+      const opNo = String(r.operation_number || '').trim();
+      const opName = String(r.operation_name || '').trim();
+      const opKey = `${opNo}::${opName}`;
+      if (!map.has(opKey)) {
+        map.set(opKey, {
+          opKey,
+          operation_number: opNo,
+          operation_name: opName,
+          keys: [],
+          machineIds: new Set(),
+        });
+      }
+      const g = map.get(opKey);
+      g.keys.push(r._key);
+      g.machineIds.add(r.machine_id ? String(r.machine_id) : '');
+    });
+    return Array.from(map.values()).map((g) => {
+      const selectedCount = g.keys.filter((k) => selectedKeys.has(k)).length;
+      const uniqueMids = Array.from(g.machineIds).filter(Boolean);
+      return {
+        ...g,
+        selectedCount,
+        allSelected: selectedCount === g.keys.length && g.keys.length > 0,
+        machineId: uniqueMids.length === 1 && !g.machineIds.has('') ? uniqueMids[0] : '',
+      };
+    });
+  }, [pendingRows, selectedKeys]);
+
   const applyBulkMachine = (machineIdVal) => {
     setBulkMachineId(machineIdVal);
     if (!machineIdVal) return;
     const mid = Number(machineIdVal);
-    setPendingRows((prev) => prev.map((r) => ({ ...r, machine_id: mid })));
+    setPendingRows((prev) =>
+      prev.map((r) => (selectedKeys.has(r._key) ? { ...r, machine_id: mid } : r))
+    );
+  };
+
+  const toggleOperation = (group) => {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (group.allSelected) {
+        group.keys.forEach((k) => next.delete(k));
+      } else {
+        group.keys.forEach((k) => next.add(k));
+      }
+      return next;
+    });
+  };
+
+  const applyMachineToOperation = (group, machineIdVal) => {
+    const mid = machineIdVal ? Number(machineIdVal) : null;
+    const keySet = new Set(group.keys);
+    setPendingRows((prev) =>
+      prev.map((r) => (keySet.has(r._key) ? { ...r, machine_id: mid } : r))
+    );
   };
 
   const toggleSelect = (key) => {
@@ -481,7 +534,7 @@ export default function ControlPlansMasterPage() {
               </div>
               <div style={{ flex: '1 1 220px' }}>
                 <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>
-                  Apply Machine to All Rows
+                  Apply Machine to Selected Rows
                 </label>
                 <select
                   value={bulkMachineId}
@@ -497,6 +550,74 @@ export default function ControlPlansMasterPage() {
                 </select>
               </div>
             </div>
+
+            {/* Operations Selection & Per-Operation Machine Assignment */}
+            {operationGroups.length > 0 && (
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  background: '#F8FAFC',
+                  border: '1px solid #E2E8F0',
+                  marginBottom: '14px',
+                }}
+              >
+                <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>
+                  Operations ({operationGroups.length}) — Tick operations to include &amp; assign a Machine per Operation
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                  {operationGroups.map((group) => (
+                    <div
+                      key={group.opKey}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        padding: '6px 10px',
+                        borderRadius: '8px',
+                        border: `1px solid ${group.allSelected ? '#93C5FD' : '#CBD5E1'}`,
+                        background: group.allSelected ? '#EFF6FF' : '#FFFFFF',
+                        fontSize: '12px',
+                      }}
+                    >
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontWeight: 600, color: '#0F172A' }}>
+                        <input
+                          type="checkbox"
+                          checked={group.allSelected}
+                          onChange={() => toggleOperation(group)}
+                        />
+                        <span>
+                          {group.operation_number ? `Op ${group.operation_number}` : 'Op'}
+                          {group.operation_name ? ` — ${group.operation_name.slice(0, 26)}${group.operation_name.length > 26 ? '…' : ''}` : ''}
+                        </span>
+                        <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 500 }}>
+                          ({group.selectedCount}/{group.keys.length})
+                        </span>
+                      </label>
+                      <select
+                        value={group.machineId}
+                        onChange={(e) => applyMachineToOperation(group, e.target.value)}
+                        style={{
+                          padding: '4px 6px',
+                          borderRadius: '6px',
+                          border: '1px solid #CBD5E1',
+                          fontSize: '11.5px',
+                          background: '#FFFFFF',
+                          maxWidth: '155px',
+                        }}
+                      >
+                        <option value="">-- Machine --</option>
+                        {machines.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.machine_code ? `${m.machine_code} — ${m.name || m.machine_name}` : (m.name || m.machine_name)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div style={{ width: '100%', maxWidth: '100%', overflowX: 'auto', paddingBottom: '4px' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
