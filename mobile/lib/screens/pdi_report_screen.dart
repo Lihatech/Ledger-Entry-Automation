@@ -29,7 +29,6 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
 
   final TextEditingController _customCompanyController = TextEditingController();
   final TextEditingController _invoiceController = TextEditingController();
-  final TextEditingController _qtyController = TextEditingController();
   final Map<String, TextEditingController> _controllers = {};
   final Map<String, String> _visualJudgements = {};
   final ScrollController _scrollController = ScrollController();
@@ -46,7 +45,6 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
     _scrollController.dispose();
     _customCompanyController.dispose();
     _invoiceController.dispose();
-    _qtyController.dispose();
     for (final controller in _controllers.values) {
       controller.dispose();
     }
@@ -139,13 +137,11 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
     });
 
     try {
-      final qty = int.tryParse(_qtyController.text.trim());
       final report = await ApiService.createPdiReport(
         machineId: machineId,
         templateId: templateId,
         customerName: _resolvedCompanyName,
         invoiceNumber: _invoiceController.text.trim(),
-        suppliedQuantity: qty,
       );
       if (!mounted) return;
       if (request != _selectionRequest || _templateId != templateId) return;
@@ -247,14 +243,12 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
     }
     setState(() => _saving = true);
     try {
-      // Ensure latest company_name, invoice_number, and supplied_quantity are saved on the draft report
-      final qty = int.tryParse(_qtyController.text.trim());
+      // Ensure latest company_name and invoice_number are saved on the draft report
       await ApiService.createPdiReport(
         machineId: _machineId,
         templateId: _templateId!,
         customerName: company,
         invoiceNumber: _invoiceController.text.trim(),
-        suppliedQuantity: qty,
       );
 
       final saved = await _saveCurrentJobReadings();
@@ -359,29 +353,12 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
                     ),
                   ],
                   const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _invoiceController,
-                          decoration: const InputDecoration(
-                            labelText: 'Invoice No. (optional)',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: _qtyController,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Lot Qty (optional)',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
+                  TextField(
+                    controller: _invoiceController,
+                    decoration: const InputDecoration(
+                      labelText: 'Invoice No. (optional)',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
                   if (_parts.isEmpty && !_loading) ...[
                     const SizedBox(height: 16),

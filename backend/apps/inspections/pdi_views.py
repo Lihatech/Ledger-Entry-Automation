@@ -210,7 +210,9 @@ class PDIFinalOptionsView(APIView):
         )
         if plant_id:
             templates_qs = templates_qs.filter(
-                Q(machine__plant_id=plant_id) | Q(machine__isnull=True, part__machine__plant_id=plant_id)
+                Q(machine__plant_id=plant_id)
+                | Q(machine__isnull=True, part__machine__plant_id=plant_id)
+                | Q(machine__isnull=True, part__machine__plant__isnull=True)
             )
 
         parts_map = {}
@@ -285,7 +287,11 @@ class PDIReportCreateView(APIView):
             )
             plant_id = getattr(request.user, 'plant_id', None)
             if plant_id:
-                qs = qs.filter(Q(machine__plant_id=plant_id) | Q(machine__isnull=True, part__machine__plant_id=plant_id))
+                qs = qs.filter(
+                    Q(machine__plant_id=plant_id)
+                    | Q(machine__isnull=True, part__machine__plant_id=plant_id)
+                    | Q(machine__isnull=True, part__machine__plant__isnull=True)
+                )
             template = qs.first()
             if not template:
                 return Response({'error': 'Approved operation is not available.'}, status=status.HTTP_400_BAD_REQUEST)

@@ -1258,10 +1258,10 @@ class ControlPlanImportApproveView(APIView):
                 op_no_raw = str(item.get('operation_number') or '').strip()
                 op_num = int(op_no_raw) if op_no_raw.isdigit() else None
                 op_name = str(item.get('operation_name') or '').strip() or (f"Op {op_no_raw}" if op_no_raw else 'General Operation')
-                if item.get('send_to_operator'):
-                    target_itype = InspectionTemplate.InspectionType.HOURLY
-                elif is_no_machine:
+                if is_no_machine:
                     target_itype = InspectionTemplate.InspectionType.FINAL
+                elif item.get('send_to_operator'):
+                    target_itype = InspectionTemplate.InspectionType.HOURLY
                 else:
                     target_itype = InspectionTemplate.InspectionType.FIRST_PIECE
 
