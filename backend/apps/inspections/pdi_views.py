@@ -319,6 +319,9 @@ class PDIReportCreateView(APIView):
             invoice_val = str(request.data.get('invoice_number') or '').strip()
             if report:
                 update_fields = []
+                if report.parameter_snapshot != snapshot:
+                    report.parameter_snapshot = snapshot
+                    update_fields.append('parameter_snapshot')
                 if customer_val and report.customer_name != customer_val:
                     report.customer_name = customer_val
                     update_fields.append('customer_name')
