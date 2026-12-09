@@ -50,7 +50,6 @@ export default function NewPdiReportModal({ onClose, onCreated }) {
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [reportDate, setReportDate] = useState(todayIso());
   const [invoiceNumber, setInvoiceNumber] = useState('');
-  const [suppliedQty, setSuppliedQty] = useState('');
   const [readings, setReadings] = useState({});
 
   useEffect(() => {
@@ -177,7 +176,6 @@ export default function NewPdiReportModal({ onClose, onCreated }) {
         report_date: reportDate,
         customer_name: resolvedCompany,
         invoice_number: invoiceNumber.trim(),
-        supplied_quantity: suppliedQty === '' ? 0 : Number(suppliedQty),
       });
       const report = createRes.data;
       const reportId = report.report_id || report.id;
@@ -391,21 +389,6 @@ export default function NewPdiReportModal({ onClose, onCreated }) {
                   placeholder="Optional"
                   value={invoiceNumber}
                   onChange={(e) => setInvoiceNumber(e.target.value)}
-                  style={{ width: '100%' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 4 }}>
-                  Total Lot / Supplied Qty
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  className="form-control"
-                  placeholder="0"
-                  value={suppliedQty}
-                  onChange={(e) => setSuppliedQty(e.target.value)}
                   style={{ width: '100%' }}
                 />
               </div>
