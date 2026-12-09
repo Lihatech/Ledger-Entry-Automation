@@ -10,79 +10,80 @@ class PdiReportScreen extends StatefulWidget {
 }
 
 class _PdiReportScreenState extends State<PdiReportScreen> {
-  List<dynamic> _machines = [];
-  List<dynamic> _operations = [];
+  static const String _customCompanyKey = '__custom__';
+
+  List<String> _companies = [];
+  List<Map<String, dynamic>> _parts = [];
+  List<Map<String, dynamic>> _templates = [];
   List<dynamic> _parameters = [];
-  int? _machineId;
+
+  String? _selectedCompany;
+  int? _partId;
   int? _templateId;
+  int? _machineId;
   String? _reportId;
   int _sample = 1;
   bool _loading = true;
   bool _saving = false;
   String? _error;
+
+  final TextEditingController _customCompanyController = TextEditingController();
+  final TextEditingController _invoiceController = TextEditingController();
+  final TextEditingController _qtyController = TextEditingController();
   final Map<String, TextEditingController> _controllers = {};
   final Map<String, String> _visualJudgements = {};
-  final Map<int, List<dynamic>> _operationsCache = {};
   final ScrollController _scrollController = ScrollController();
   int _selectionRequest = 0;
 
   @override
   void initState() {
     super.initState();
-    _loadMachines();
+    _loadFinalOptions();
   }
 
   @override
   void dispose() {
     _scrollController.dispose();
-    for (final controller in _controllers.values) controller.dispose();
+    _customCompanyController.dispose();
+    _invoiceController.dispose();
+    _qtyController.dispose();
+    for (final controller in _controllers.values) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
-  Future<void> _loadMachines() async {
-    try {
-      final machines = await ApiService.getMachinesStrict();
-      if (!mounted) return;
-      setState(() {
-        _machines = machines;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = e.toString();
-      });
+  String get _resolvedCompanyName {
+    if (_selectedCompany == _customCompanyKey) {
+      return _customCompanyController.text.trim();
     }
+    return (_selectedCompany ?? '').trim();
   }
 
-  Future<void> _selectMachine(int? id) async {
-    if (id == null) return;
-    final request = ++_selectionRequest;
-    final cachedOps = _operationsCache[id];
+  Future<void> _loadFinalOptions() async {
     setState(() {
-      _machineId = id;
-      _templateId = null;
-      _parameters = [];
-      _operations = cachedOps ?? [];
-      _reportId = null;
-      _sample = 1;
-      _loading = cachedOps == null;
+      _loading = true;
       _error = null;
     });
-    if (cachedOps != null) return;
     try {
-      final operations = await ApiService.getPdiOperations(id);
-      _operationsCache[id] = operations;
+      final data = await ApiService.getPdiFinalOptions();
       if (!mounted) return;
-      if (request != _selectionRequest || _machineId != id) return;
+      final companies = ((data['companies'] as List<dynamic>?) ?? [])
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      final parts = ((data['parts'] as List<dynamic>?) ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+
       setState(() {
-        _operations = operations;
+        _companies = companies;
+        _parts = parts;
+        _selectedCompany = companies.isNotEmpty ? companies.first : _customCompanyKey;
         _loading = false;
       });
     } catch (e) {
       if (!mounted) return;
-      if (request != _selectionRequest || _machineId != id) return;
       setState(() {
         _loading = false;
         _error = e.toString();
@@ -90,25 +91,67 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
     }
   }
 
-  Future<void> _selectOperation(int? id) async {
-    if (id == null || _machineId == null) return;
-    final machineId = _machineId!;
-    final request = ++_selectionRequest;
+  Future<void> _selectPart(int? partId) async {
+    if (partId == null) return;
+    final part = _parts.firstWhere(
+      (p) => p['id'] == partId,
+      orElse: () => <String, dynamic>{},
+    );
+    if (part.isEmpty) return;
+
+    final templates = ((part['templates'] as List<dynamic>?) ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+
     setState(() {
-      _templateId = id;
+      _partId = partId;
+      _templates = templates;
+      _templateId = templates.isNotEmpty ? templates.first['id'] as int : null;
+      _machineId = (templates.isNotEmpty ? templates.first['machine_id'] : part['machine_id']) as int?;
+      _parameters = [];
+      _reportId = null;
+      _sample = 1;
+      _error = null;
+    });
+
+    if (templates.isNotEmpty) {
+      await _loadTemplateReport(templates.first['id'] as int);
+    }
+  }
+
+  Future<void> _loadTemplateReport(int? templateId) async {
+    if (templateId == null) return;
+    final request = ++_selectionRequest;
+    final tmpl = _templates.firstWhere(
+      (t) => t['id'] == templateId,
+      orElse: () => <String, dynamic>{},
+    );
+    final machineId = (tmpl['machine_id'] ?? _machineId) as int?;
+
+    setState(() {
+      _templateId = templateId;
+      _machineId = machineId;
       _parameters = [];
       _reportId = null;
       _sample = 1;
       _loading = true;
       _error = null;
     });
+
     try {
-      // createPdiReport already returns parameter_snapshot + existing readings in 1 call
-      final report = await ApiService.createPdiReport(machineId: machineId, templateId: id);
+      final qty = int.tryParse(_qtyController.text.trim());
+      final report = await ApiService.createPdiReport(
+        machineId: machineId,
+        templateId: templateId,
+        customerName: _resolvedCompanyName,
+        invoiceNumber: _invoiceController.text.trim(),
+        suppliedQuantity: qty,
+      );
       if (!mounted) return;
-      if (request != _selectionRequest || _machineId != machineId || _templateId != id) return;
+      if (request != _selectionRequest || _templateId != templateId) return;
+
       final parameters = (report['parameter_snapshot'] as List<dynamic>?) ??
-          await ApiService.getPdiParameters(id);
+          ((tmpl['parameters'] as List<dynamic>?) ?? []);
       _restoreReadings(parameters, report['readings'] as List<dynamic>? ?? const []);
       setState(() {
         _parameters = parameters;
@@ -117,7 +160,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
       });
     } catch (e) {
       if (!mounted) return;
-      if (request != _selectionRequest || _machineId != machineId || _templateId != id) return;
+      if (request != _selectionRequest || _templateId != templateId) return;
       setState(() {
         _loading = false;
         _error = e.toString();
@@ -130,11 +173,12 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
     for (final raw in parameters) {
       final parameter = Map<String, dynamic>.from(raw as Map);
       final id = parameter['id'] as int;
+      final isVisual = _isVisualParam(parameter);
       for (var sample = 1; sample <= 5; sample++) {
         final reading = byId['${id}_$sample'];
         if (reading == null) continue;
         final key = '${id}_$sample';
-        if (parameter['measurement_type'] == 'visual') {
+        if (isVisual) {
           _visualJudgements[key] = reading['judgement']?.toString() ?? 'pass';
         } else {
           final controller = _controllers.putIfAbsent(key, () => TextEditingController());
@@ -142,6 +186,11 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
         }
       }
     }
+  }
+
+  bool _isVisualParam(Map<String, dynamic> parameter) {
+    final mt = (parameter['measurement_type'] ?? '').toString().toLowerCase();
+    return mt == 'visual' || mt == 'pass_fail' || mt == 'attribute';
   }
 
   Future<bool> _saveCurrentJobReadings() async {
@@ -154,18 +203,10 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
       final parameter = Map<String, dynamic>.from(raw as Map);
       final parameterId = parameter['id'] as int;
       final key = '${parameterId}_$sampleNumber';
-      final isVisual = parameter['measurement_type'] == 'visual';
+      final isVisual = _isVisualParam(parameter);
 
       if (isVisual) {
-        final judgement = _visualJudgements[key];
-        if (judgement == null || judgement.isEmpty) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Select judgement for ${parameter['parameter_code']} (X$sampleNumber)')),
-            );
-          }
-          return false;
-        }
+        final judgement = _visualJudgements[key] ?? 'pass';
         tasks.add(ApiService.savePdiReading(
           reportId: reportId,
           parameterId: parameterId,
@@ -196,9 +237,26 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
   }
 
   Future<void> _nextOrSubmit() async {
-    if (_reportId == null || _saving) return;
+    if (_reportId == null || _templateId == null || _saving) return;
+    final company = _resolvedCompanyName;
+    if (company.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please select or enter Company Name')),
+      );
+      return;
+    }
     setState(() => _saving = true);
     try {
+      // Ensure latest company_name, invoice_number, and supplied_quantity are saved on the draft report
+      final qty = int.tryParse(_qtyController.text.trim());
+      await ApiService.createPdiReport(
+        machineId: _machineId,
+        templateId: _templateId!,
+        customerName: company,
+        invoiceNumber: _invoiceController.text.trim(),
+        suppliedQuantity: qty,
+      );
+
       final saved = await _saveCurrentJobReadings();
       if (!saved || !mounted) return;
 
@@ -232,39 +290,111 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('PDI Report')),
-      body: _loading && _machines.isEmpty
+      body: _loading && _parts.isEmpty && _error == null
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
-              onRefresh: _loadMachines,
+              onRefresh: _loadFinalOptions,
               child: ListView(
                 controller: _scrollController,
                 padding: const EdgeInsets.all(16),
                 children: [
                   const Text('Pre-Dispatch Inspection', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 6),
-                  const Text('Select the approved machine operation and record five jobs: X1 to X5.'),
+                  const Text('Select Company Name and Part to load Final Inspection parameters (X1 to X5).'),
                   const SizedBox(height: 16),
-                  if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
-                  DropdownButtonFormField<int>(
-                    value: _machineId,
-                    decoration: const InputDecoration(labelText: 'Machine', border: OutlineInputBorder()),
-                    items: _machines.map((machine) => DropdownMenuItem<int>(
-                      value: machine['id'] as int,
-                      child: Text('${machine['machine_code'] ?? machine['code'] ?? ''} ${machine['name'] ?? ''}'),
-                    )).toList(),
-                    onChanged: _selectMachine,
+                  if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(_error!, style: const TextStyle(color: Colors.red)),
+                    ),
+                  DropdownButtonFormField<String>(
+                    value: _selectedCompany,
+                    decoration: const InputDecoration(labelText: 'Company Name *', border: OutlineInputBorder()),
+                    items: [
+                      ..._companies.map((company) => DropdownMenuItem<String>(
+                            value: company,
+                            child: Text(company),
+                          )),
+                      const DropdownMenuItem<String>(
+                        value: _customCompanyKey,
+                        child: Text('+ Enter other company...'),
+                      ),
+                    ],
+                    onChanged: (value) => setState(() => _selectedCompany = value),
                   ),
+                  if (_selectedCompany == _customCompanyKey) ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _customCompanyController,
+                      decoration: const InputDecoration(
+                        labelText: 'Enter Company Name *',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   DropdownButtonFormField<int>(
-                    value: _templateId,
-                    decoration: const InputDecoration(labelText: 'Part / Operation', border: OutlineInputBorder()),
-                    items: _operations.map((operation) => DropdownMenuItem<int>(
-                      value: operation['id'] as int,
-                      child: Text('${operation['part_number']} — ${operation['name']}'),
+                    value: _partId,
+                    decoration: const InputDecoration(labelText: 'Part *', border: OutlineInputBorder()),
+                    items: _parts.map((part) => DropdownMenuItem<int>(
+                      value: part['id'] as int,
+                      child: Text('${part['part_number']} — ${part['part_name']}'),
                     )).toList(),
-                    onChanged: _selectOperation,
+                    onChanged: _selectPart,
                   ),
-                  if (_loading && _machines.isNotEmpty) ...[
+                  if (_templates.length > 1) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int>(
+                      value: _templateId,
+                      decoration: const InputDecoration(labelText: 'Final Inspection Operation', border: OutlineInputBorder()),
+                      items: _templates.map((op) {
+                        final opNum = (op['operation_number'] ?? '').toString().trim();
+                        final label = opNum.isNotEmpty ? 'Op $opNum — ${op['name']}' : '${op['name']}';
+                        return DropdownMenuItem<int>(
+                          value: op['id'] as int,
+                          child: Text(label),
+                        );
+                      }).toList(),
+                      onChanged: _loadTemplateReport,
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _invoiceController,
+                          decoration: const InputDecoration(
+                            labelText: 'Invoice No. (optional)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _qtyController,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Lot Qty (optional)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_parts.isEmpty && !_loading) ...[
+                    const SizedBox(height: 16),
+                    const Card(
+                      child: Padding(
+                        padding: EdgeInsets.all(14),
+                        child: Text(
+                          'No Final Inspection parameters found. Upload and approve a Control Plan with "No Machine (PDI / Final)" assigned to Final Inspection operations.',
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (_loading && _parts.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     const LinearProgressIndicator(),
                   ],
@@ -280,7 +410,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
                       final parameter = Map<String, dynamic>.from(raw as Map);
                       final id = parameter['id'] as int;
                       final key = '${id}_$_sample';
-                      final visual = parameter['measurement_type'] == 'visual';
+                      final visual = _isVisualParam(parameter);
                       final controller = _controllers.putIfAbsent(key, () => TextEditingController());
                       return Card(
                         margin: const EdgeInsets.only(bottom: 10),
@@ -288,12 +418,12 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
                           padding: const EdgeInsets.all(12),
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text('${parameter['parameter_code']} — ${parameter['parameter_name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                            Text('${parameter['specification']} ${parameter['inspection_method'] ?? ''}', style: const TextStyle(color: Colors.grey)),
+                            Text('${parameter['specification'] ?? ''} ${parameter['inspection_method'] ?? ''}', style: const TextStyle(color: Colors.grey)),
                             const SizedBox(height: 8),
                             visual
                                 ? DropdownButtonFormField<String>(
                                     key: ValueKey('pdi_visual_${id}_$_sample'),
-                                    value: _visualJudgements[key],
+                                    value: _visualJudgements[key] ?? 'pass',
                                     decoration: const InputDecoration(labelText: 'Judgement', border: OutlineInputBorder()),
                                     items: const [
                                       DropdownMenuItem(value: 'pass', child: Text('Pass')),

@@ -183,8 +183,8 @@ class PDIReportParametersView(APIView):
 
 
 class PDIFinalOptionsView(APIView):
-    permission_classes = [HasAccess]
-    access_key = 'quality.reports.view'
+    permission_classes = [MobileInspectionAccess]
+    access_key = 'quality.inspections.record'
 
     def get(self, request):
         plant_id = getattr(request.user, 'plant_id', None)
