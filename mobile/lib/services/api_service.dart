@@ -639,6 +639,18 @@ class ApiService {
   }
 
   // ── Pre-Dispatch Inspection (five samples X1-X5) ─────────────────────────
+  static Future<Map<String, dynamic>> getPdiFinalOptions() async {
+    final response = await authenticatedRequest(
+      (headers) => http.get(
+        Uri.parse('$baseUrl/inspections/pdi/final-options/'),
+        headers: headers,
+      ).timeout(const Duration(seconds: 20)),
+    );
+    final decoded = jsonDecode(response.body);
+    if (response.statusCode == 200 && decoded is Map) return Map<String, dynamic>.from(decoded);
+    throw Exception(decoded is Map ? decoded['error'] ?? 'Unable to load Final Inspection options.' : 'Unable to load Final Inspection options.');
+  }
+
   static Future<List<dynamic>> getPdiOperations(int machineId) async {
     final response = await authenticatedRequest(
       (headers) => http.get(
@@ -664,18 +676,24 @@ class ApiService {
   }
 
   static Future<Map<String, dynamic>> createPdiReport({
-    required int machineId,
+    int? machineId,
     required int templateId,
     String? shift,
+    String? customerName,
+    String? invoiceNumber,
+    int? suppliedQuantity,
   }) async {
     final response = await authenticatedRequest(
       (headers) => http.post(
         Uri.parse('$baseUrl/inspections/pdi/reports/create/'),
         headers: headers,
         body: jsonEncode({
-          'machine_id': machineId,
+          if (machineId != null) 'machine_id': machineId,
           'template_id': templateId,
           if (shift != null && shift.isNotEmpty) 'shift': shift,
+          if (customerName != null && customerName.isNotEmpty) 'customer_name': customerName,
+          if (invoiceNumber != null && invoiceNumber.isNotEmpty) 'invoice_number': invoiceNumber,
+          if (suppliedQuantity != null) 'supplied_quantity': suppliedQuantity,
         }),
       ).timeout(const Duration(seconds: 20)),
     );
