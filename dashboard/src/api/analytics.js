@@ -38,3 +38,15 @@ export const getPdiReport = (reportId) =>
 export const downloadPdiReportExcel = (reportId) =>
   api.get(`/api/inspections/pdi/reports/${reportId}/xlsx/`, { responseType: 'blob' });
 
+export const getPdiFinalOptions = () =>
+  api.get('/api/inspections/pdi/final-options/');
+
+export const createPdiReport = (payload) =>
+  api.post('/api/inspections/pdi/reports/create/', payload);
+
+export const savePdiReading = (reportId, payload) =>
+  api.post(`/api/inspections/pdi/reports/${reportId}/readings/`, payload);
+
+export const submitPdiReport = (reportId) =>
+  api.post(`/api/inspections/pdi/reports/${reportId}/submit/`);
+
