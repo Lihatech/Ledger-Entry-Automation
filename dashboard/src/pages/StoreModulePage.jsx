@@ -14,19 +14,12 @@ export default function StoreModulePage() {
     {
       id: 'inventory-management',
       title: 'Inventory Management',
-      badge: '● Incoming Challans, Stock & Outward Dispatch',
+      badge: 'Incoming Challans & Stock',
       badgeBg: '#F0FDF4',
       badgeColor: '#15803D',
       icon: Package,
       iconBg: '#DCFCE7',
       iconColor: '#16A34A',
-      description:
-        'Track incoming vendor/customer job-work challans, monitor current stock in inventory, record outward dispatches, and print incoming & outward delivery challans.',
-      details: [
-        'Incoming Challan & Batch Entry',
-        'Live In-Inventory vs Discharged Counts',
-        'Outward Delivery Challan Printing & History',
-      ],
       actionText: 'Open Inventory Management',
       link: '/inventory',
     },
@@ -41,8 +34,8 @@ export default function StoreModulePage() {
         subtitle="Inventory, Warehouse & Stock Management"
       />
 
-      <div className="page-content bg-gradient-animated" style={{ padding: '28px', background: '#F8FAFC', minHeight: '100vh' }}>
-        <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
+      <div className="page-content bg-gradient-animated" style={{ padding: '24px' }}>
+        <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
           <Breadcrumbs items={[{ label: 'Store' }]} />
 
           {visibleCards.length === 0 ? (
@@ -72,54 +65,74 @@ export default function StoreModulePage() {
               </p>
             </div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '24px' }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))',
+                gap: '24px',
+              }}
+            >
               {visibleCards.map((card) => {
-                const IconComponent = card.icon;
+                const CardIcon = card.icon;
                 return (
                   <div
                     key={card.id}
                     className="card shadow-hover-elevate transition-all duration-300"
                     style={{
+                      background: '#ffffff',
+                      border: '1px solid #E2E8F0',
                       borderRadius: '16px',
                       padding: '24px',
                       display: 'flex',
                       flexDirection: 'column',
                       justifyContent: 'space-between',
-                      border: '1px solid #E2E8F0',
-                      backgroundColor: '#ffffff',
                     }}
                   >
                     <div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px' }}>
-                        <div style={{ background: card.iconBg, padding: '12px', borderRadius: '12px' }}>
-                          <IconComponent size={26} color={card.iconColor} />
-                        </div>
-                        <span
+                        <div
                           style={{
-                            fontSize: '11px',
-                            fontWeight: 600,
-                            padding: '4px 10px',
-                            borderRadius: '999px',
-                            background: card.badgeBg,
-                            color: card.badgeColor,
+                            width: '48px',
+                            height: '48px',
+                            borderRadius: '12px',
+                            background: card.iconBg,
+                            color: card.iconColor,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
                           }}
                         >
+                          <CardIcon size={24} />
+                        </div>
+
+                        <span
+                          style={{
+                            background: card.badgeBg,
+                            color: card.badgeColor,
+                            fontSize: '11px',
+                            fontWeight: '700',
+                            padding: '4px 10px',
+                            borderRadius: '20px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: '6px',
+                              height: '6px',
+                              borderRadius: '50%',
+                              background: card.badgeColor,
+                            }}
+                          />
                           {card.badge}
                         </span>
                       </div>
 
-                      <h3 style={{ fontSize: '18px', fontWeight: 700, color: '#0F172A', margin: '0 0 8px 0' }}>
+                      <h3 style={{ fontSize: '18px', fontWeight: '800', color: '#0F172A', marginBottom: '24px' }}>
                         {card.title}
                       </h3>
-                      <p style={{ fontSize: '13.5px', color: '#475569', lineHeight: 1.55, margin: '0 0 16px 0' }}>
-                        {card.description}
-                      </p>
-
-                      <ul style={{ margin: '0 0 20px 0', paddingLeft: '18px', color: '#64748B', fontSize: '12.5px', lineHeight: 1.7 }}>
-                        {card.details.map((item) => (
-                          <li key={item}>{item}</li>
-                        ))}
-                      </ul>
                     </div>
 
                     <button
@@ -128,10 +141,18 @@ export default function StoreModulePage() {
                       onClick={() => navigate(card.link)}
                       style={{
                         width: '100%',
-                        display: 'inline-flex',
+                        padding: '12px 16px',
+                        borderRadius: '10px',
+                        fontSize: '13px',
+                        fontWeight: '700',
+                        display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                         gap: '8px',
+                        backgroundColor: '#EA580C',
+                        borderColor: '#EA580C',
+                        color: '#ffffff',
+                        cursor: 'pointer',
                       }}
                     >
                       <span>{card.actionText}</span>
