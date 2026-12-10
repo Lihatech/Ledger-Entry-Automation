@@ -59,7 +59,7 @@ export function canOpenPath(user, path) {
     ['/users', ['users.view']],
     ['/hr', ['users.view']],
     ['/purchase', ['purchase.view']],
-    ['/store', ['store.view']],
+    ['/store', ['store.view', 'inventory.view']],
     ['/inventory', ['inventory.view']],
     ['/maintenance', ['maintenance.view']],
     ['/marketing', ['marketing.view']],

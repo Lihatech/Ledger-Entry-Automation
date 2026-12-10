@@ -21,6 +21,7 @@ import {
   TrendingUp,
   BarChart3,
   Package,
+  Store,
   MessageSquare,
   FolderOpen,
   PanelLeftClose,
@@ -88,10 +89,10 @@ const MODULES = [
     items: [],
   },
   {
-    key: 'inventory',
-    label: 'Inventory Management',
-    icon: Package,
-    to: '/inventory',
+    key: 'store',
+    label: 'Store',
+    icon: Store,
+    to: '/store',
     items: [],
   },
   {

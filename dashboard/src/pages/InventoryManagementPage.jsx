@@ -260,7 +260,7 @@ export default function InventoryManagementPage() {
           gap: 18,
         }}
       >
-        <Breadcrumbs items={[{ label: 'Store & Dispatch' }, { label: 'Inventory Management' }]} />
+        <Breadcrumbs items={[{ label: 'Store', to: '/store' }, { label: 'Inventory Management' }]} />
 
         {error && (
           <div
