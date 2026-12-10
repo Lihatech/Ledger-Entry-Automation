@@ -244,6 +244,65 @@ class CalibrationEquipmentApiTests(APITestCase):
         self.client.force_authenticate(self.user)
         self.equipment = CalibrationEquipment.objects.create(**equipment_data())
 
+    def test_remove_preserves_history_and_restore_recovers_schedule(self):
+        plan = CalibrationPlanEntry.objects.create(equipment=self.equipment, planned_date=self.equipment.next_calibration_date)
+        record = CalibrationRecord.objects.create(
+            equipment=self.equipment, planned_date=self.equipment.last_calibration_date,
+            calibration_date=self.equipment.last_calibration_date, result='accepted',
+            report_file=b'%PDF-1.4 test certificate', report_file_name='certificate.pdf',
+        )
+        detail = reverse('calibration-equipment-detail', args=[self.equipment.pk])
+        for _ in range(2):
+            self.assertEqual(self.client.delete(detail).status_code, 204)
+        self.equipment.refresh_from_db()
+        self.assertIsNotNone(self.equipment.archived_at)
+        self.assertEqual(self.equipment.calibration_status, 'Removed')
+        self.assertEqual(self.client.get(reverse('calibration-equipment-list')).data, [])
+        self.assertEqual(self.client.get(reverse('calibration-summary')).data['total_equipment'], 0)
+        removed = self.client.get(reverse('calibration-equipment-list'), {'archived': 'true'})
+        self.assertEqual(removed.data[0]['id'], self.equipment.pk)
+        self.assertEqual(self.client.get(reverse('calibration-equipment-history', args=[self.equipment.pk])).status_code, 200)
+        record.refresh_from_db()
+        self.assertEqual(bytes(record.report_file), b'%PDF-1.4 test certificate')
+        self.assertTrue(CalibrationPlanEntry.objects.filter(pk=plan.pk).exists())
+        restored = self.client.post(reverse('calibration-equipment-restore', args=[self.equipment.pk]))
+        self.assertEqual(restored.status_code, 200)
+        self.assertIsNone(restored.data['archived_at'])
+        self.assertEqual(self.client.get(reverse('calibration-summary')).data['total_equipment'], 1)
+
+    def test_removed_equipment_cannot_be_edited_calibrated_or_scheduled(self):
+        self.client.delete(reverse('calibration-equipment-detail', args=[self.equipment.pk]))
+        response = self.client.patch(reverse('calibration-equipment-detail', args=[self.equipment.pk]), {'equipment_name': 'Changed'})
+        self.assertEqual(response.status_code, 400)
+        response = self.client.post(reverse('calibration-equipment-record-result', args=[self.equipment.pk]), {})
+        self.assertEqual(response.status_code, 404)
+        response = self.client.post(reverse('calibration-plan'), {'equipment': self.equipment.pk, 'planned_date': '2027-01-01'})
+        self.assertEqual(response.status_code, 404)
+
+    def test_remove_and_restore_require_manage_permission(self):
+        self.user.role = 'operator'
+        self.user.save(update_fields=['role'])
+        detail = reverse('calibration-equipment-detail', args=[self.equipment.pk])
+        self.assertEqual(self.client.delete(detail).status_code, 403)
+        self.assertEqual(self.client.post(reverse('calibration-equipment-restore', args=[self.equipment.pk])).status_code, 403)
+        self.equipment.refresh_from_db()
+        self.assertIsNone(self.equipment.archived_at)
+
+    def test_removed_equipment_excluded_from_alerts_and_uncompleted_plan(self):
+        from .notification_service import _calibration_alerts, _next_month_equipment
+        from .views import _calibration_plan_rows
+        today = timezone.localdate()
+        self.equipment.next_calibration_date = today
+        self.equipment.save(update_fields=['next_calibration_date'])
+        CalibrationPlanEntry.objects.create(equipment=self.equipment, planned_date=today)
+        self.assertIn(self.equipment, _calibration_alerts(today))
+        self.client.delete(reverse('calibration-equipment-detail', args=[self.equipment.pk]))
+        self.assertNotIn(self.equipment, _calibration_alerts(today))
+        self.assertEqual(_calibration_plan_rows(today.year), [])
+        self.equipment.next_calibration_date = today.replace(day=1) + timedelta(days=32)
+        self.equipment.save(update_fields=['next_calibration_date'])
+        self.assertNotIn(self.equipment, _next_month_equipment(today)[1])
+
     def test_rejected_equipment_can_be_sent_for_repair(self):
         response = self.client.post(
             reverse('calibration-equipment-record-result', args=[self.equipment.pk]),
@@ -587,11 +646,13 @@ class CalibrationEquipmentApiTests(APITestCase):
         self.equipment.refresh_from_db()
         self.assertEqual(self.equipment.next_calibration_date, remaining_entry.planned_date)
 
-    def test_equipment_detail_does_not_allow_delete(self):
+    def test_equipment_delete_archives_instead_of_destroying(self):
         response = self.client.delete(
             reverse('calibration-equipment-detail', args=[self.equipment.pk])
         )
-        self.assertEqual(response.status_code, 405)
+        self.assertEqual(response.status_code, 204)
+        self.equipment.refresh_from_db()
+        self.assertIsNotNone(self.equipment.archived_at)
 
     def test_non_calibrator_cannot_access_calibration_api(self):
         user_model = get_user_model()

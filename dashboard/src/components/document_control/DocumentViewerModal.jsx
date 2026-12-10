@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import {
-  X, Download, ExternalLink, FileText, AlertCircle,
+  X, Download, ExternalLink, FileText, AlertCircle, History,
   Maximize2, Minimize2, Edit3, Calendar, Tag, CheckCircle, Shield, RefreshCw, AlertTriangle, Printer
 } from 'lucide-react';
 import DocumentVersionHistory from './DocumentVersionHistory';
 import { useAuth } from '../../context/AuthContext';
-import { submitForReview, approveDocument, rejectDocument, getDownloadUrl, downloadDocument } from '../../api/documentControl';
+import { submitForReview, approveDocument, rejectDocument, getDownloadUrl, downloadDocument, getDocumentPreview } from '../../api/documentControl';
+import './DocumentViewerModal.css';
 
 const LEVEL_COLORS = {
   L1: { bg: '#f5f3ff', color: '#7c3aed', border: '#ddd6fe', label: 'L1 : Quality Manual' },
@@ -25,16 +26,15 @@ export default function DocumentViewerModal({ doc, onClose, onRequestDCR, canReq
   const [rejectError, setRejectError] = useState('');
   const [actionSuccessMsg, setActionSuccessMsg] = useState('');
   const [showVersions, setShowVersions] = useState(false);
+  const [preview, setPreview] = useState(null);
 
   useEffect(() => {
     setCurrentDoc(doc);
     setActionSuccessMsg('');
   }, [doc]);
 
-  if (!currentDoc) return null;
-
-  const fileName = (currentDoc.file_name || '').toLowerCase();
-  const fileType = (currentDoc.file_type || '').toLowerCase();
+  const fileName = (currentDoc?.file_name || '').toLowerCase();
+  const fileType = (currentDoc?.file_type || '').toLowerCase();
 
   const isPdf = fileName.endsWith('.pdf') || fileType.includes('pdf');
   const isImage = fileType.startsWith('image/') || /\.(png|jpe?g|webp|gif|svg)$/i.test(fileName);
@@ -46,21 +46,42 @@ export default function DocumentViewerModal({ doc, onClose, onRequestDCR, canReq
     fileType.includes('spreadsheet') ||
     fileType.includes('excel');
 
-  const rawDocumentUrl = currentDoc.delivery_url || currentDoc.cloudinary_url;
-  // Ensure documentUrl is always HTTPS to prevent mixed content blocking in iframes
-  const documentUrl = rawDocumentUrl ? rawDocumentUrl.replace(/^http:\/\//i, 'https://') : null;
-
-  const levelInfo = LEVEL_COLORS[currentDoc.doc_level] || LEVEL_COLORS.L2;
-
   // Workflow Sign-off and Action Permissions
   const userRole = user?.role || '';
   const isManager = user?.is_superuser || userRole === 'admin';
-  const isOwner = user && String(currentDoc.uploaded_by) === String(user.id);
-  const myPerms = currentDoc.my_permissions || {};
+  const isOwner = user && String(currentDoc?.uploaded_by) === String(user.id);
+  const myPerms = currentDoc?.my_permissions || {};
 
   const canPreviewDoc = isManager || isOwner || Boolean(myPerms.can_preview);
   const canDownloadDoc = isManager || isOwner || Boolean(myPerms.can_download);
   const canPrintDoc = (isManager || isOwner || Boolean(myPerms.can_print)) && canPreviewDoc;
+
+  const useBlobPreview = isPdf || isImage;
+  const previewId = currentDoc?.id;
+  useEffect(() => {
+    if (!previewId || !canPreviewDoc || !useBlobPreview) return;
+    const controller = new AbortController();
+    let objectUrl;
+    getDocumentPreview(previewId, controller.signal).then(response => {
+      if (controller.signal.aborted) return;
+      // Fetching through the preview API retains permissions and avoids framing
+      // a media response whose X-Frame-Options header blocks embedded PDFs.
+      objectUrl = URL.createObjectURL(response.data);
+      setPreview({ id: previewId, url: objectUrl });
+    }).catch(() => {
+      if (!controller.signal.aborted) setPreview({ id: previewId, error: 'Could not load the document preview. Close and reopen the document to try again.' });
+    });
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [previewId, canPreviewDoc, useBlobPreview]);
+
+  if (!currentDoc) return null;
+  const rawDocumentUrl = currentDoc.delivery_url || currentDoc.cloudinary_url;
+  const documentUrl = useBlobPreview ? (preview?.id === previewId ? preview.url : null) : rawDocumentUrl;
+  const previewError = preview?.id === previewId ? preview.error : null;
+  const levelInfo = LEVEL_COLORS[currentDoc.doc_level] || LEVEL_COLORS.L2;
 
   // Resolve embed URL based on file type (automatic single universal viewer)
   const getEmbedUrl = () => {
@@ -351,9 +372,10 @@ export default function DocumentViewerModal({ doc, onClose, onRequestDCR, canReq
               </button>
             )}
 
-            {canRequestDCR && currentDoc.is_latest_revision && currentDoc.status === 'approved' && (
+            {canRequestDCR && currentDoc.is_latest_revision === true && currentDoc.status === 'approved' && (
               <button
                 onClick={() => {
+                  if (currentDoc.is_latest_revision !== true || currentDoc.status !== 'approved') return;
                   onClose();
                   onRequestDCR(currentDoc);
                 }}
@@ -475,7 +497,7 @@ export default function DocumentViewerModal({ doc, onClose, onRequestDCR, canReq
         </div>
 
         {showVersions && <DocumentVersionHistory documentId={currentDoc.id} onClose={() => setShowVersions(false)} onSelect={version => { setCurrentDoc(version); setShowVersions(false); }} />}
-        <button onClick={() => setShowVersions(true)} style={{ padding: 10 }}>Version history / change report</button>
+        <div className="doc-viewer-history"><button type="button" onClick={() => setShowVersions(true)}><History size={16} aria-hidden="true" />Version history / change report</button>{!currentDoc.is_latest_revision && <span>Previous version · Change requests are available on the current approved version.</span>}</div>
         {/* Sign-off & Audit Strip */}
         <div style={{
           padding: '8px 22px',
@@ -624,6 +646,11 @@ export default function DocumentViewerModal({ doc, onClose, onRequestDCR, canReq
                   <Download size={15} /> Download Document
                 </a>
               )}
+            </div>
+          ) : useBlobPreview && !documentUrl ? (
+            <div role={previewError ? 'alert' : 'status'} style={{ color: '#e2e8f0', textAlign: 'center', padding: 24 }}>
+              {previewError ? <AlertCircle size={28} aria-hidden="true" /> : <RefreshCw size={28} aria-hidden="true" />}
+              <p style={{ marginTop: 12 }}>{previewError || 'Loading document preview…'}</p>
             </div>
           ) : documentUrl ? (
             isImage ? (

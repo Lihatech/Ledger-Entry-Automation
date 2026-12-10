@@ -33,6 +33,7 @@ class CalibrationEquipment(models.Model):
     is_failed = models.BooleanField(default=False, db_index=True)
     failed_date = models.DateField(blank=True, null=True)
     failure_remark = models.TextField(blank=True)
+    archived_at = models.DateTimeField(blank=True, null=True, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -51,12 +52,14 @@ class CalibrationEquipment(models.Model):
 
     @property
     def days_remaining(self):
-        if self.state != self.State.ACTIVE:
+        if self.archived_at or self.state != self.State.ACTIVE:
             return None
         return (self.next_calibration_date - timezone.localdate()).days
 
     @property
     def calibration_status(self):
+        if self.archived_at:
+            return 'Removed'
         if self.state == self.State.REJECTED:
             return 'Rejected'
         if self.state == self.State.REPAIR:

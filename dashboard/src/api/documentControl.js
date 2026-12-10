@@ -64,6 +64,9 @@ export const getPreviewUrl = (id) => {
   return `${BASE}/api/document-control/documents/${id}/preview/`;
 };
 
+export const getDocumentPreview = (id, signal) =>
+  api.get(`/documents/${id}/preview/`, { responseType: 'blob', signal });
+
 export const downloadDocument = async (id, fallbackName = 'document') => {
   const response = await api.get(`/documents/${id}/download/`, { responseType: 'blob' });
   const disposition = response.headers['content-disposition'] || '';

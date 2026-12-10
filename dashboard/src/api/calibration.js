@@ -1,8 +1,14 @@
 import api from './axios';
 
 
-export const getCalibrationEquipment = () =>
-  api.get('/api/calibration/equipment/');
+export const getCalibrationEquipment = (params = {}) =>
+  api.get('/api/calibration/equipment/', { params });
+
+export const removeCalibrationEquipment = (equipmentId) =>
+  api.delete(`/api/calibration/equipment/${equipmentId}/`);
+
+export const restoreCalibrationEquipment = (equipmentId) =>
+  api.post(`/api/calibration/equipment/${equipmentId}/restore/`);
 
 export const createCalibrationEquipment = (data) =>
   api.post('/api/calibration/equipment/', data);

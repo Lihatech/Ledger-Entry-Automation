@@ -36,11 +36,11 @@ class CalibrationEquipmentSerializer(serializers.ModelSerializer):
             'history_card_number', 'department', 'location',
             'calibration_frequency_days', 'last_calibration_date',
             'next_calibration_date', 'days_remaining', 'status', 'state',
-            'calibrated_on_time', 'remarks',
+            'calibrated_on_time', 'remarks', 'archived_at',
             'created_at', 'updated_at',
         ]
         read_only_fields = [
-            'history_card_number', 'next_calibration_date', 'state', 'created_at', 'updated_at',
+            'history_card_number', 'next_calibration_date', 'state', 'archived_at', 'created_at', 'updated_at',
         ]
 
     def validate(self, attrs):
@@ -153,6 +153,8 @@ class CalibrationPlanEntrySerializer(serializers.ModelSerializer):
         equipment = attrs.get('equipment', getattr(self.instance, 'equipment', None))
         planned_date = attrs.get('planned_date', getattr(self.instance, 'planned_date', None))
         if equipment and planned_date:
+            if equipment.archived_at:
+                raise serializers.ValidationError({'equipment': 'Restore removed equipment before scheduling it.'})
             if equipment.state == CalibrationEquipment.State.SCRAPPED:
                 raise serializers.ValidationError({'equipment': 'Scrapped equipment cannot be scheduled.'})
             if not 2000 <= planned_date.year <= 2100:

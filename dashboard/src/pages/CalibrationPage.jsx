@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { CircleCheckBig, CircleX } from 'lucide-react';
+import { CircleCheckBig, CircleX, TriangleAlert } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { can } from '../utils/access';
 
@@ -15,6 +15,7 @@ import {
   createCalibrationPlanEntry, deleteCalibrationPlanEntry, updateCalibrationPlanEntry,
   recordCalibrationResult, setCalibrationDisposition,
   updateCalibrationEquipment,
+  removeCalibrationEquipment, restoreCalibrationEquipment,
 } from '../api/calibration';
 import { EquipmentFields, Field } from '../components/calibration/CalibrationFields';
 import {
@@ -92,6 +93,10 @@ export default function CalibrationPage({ view = 'dashboard' }) {
   const [planTarget, setPlanTarget] = useState(null);
   const [planForm, setPlanForm] = useState(EMPTY_PLAN_FORM);
   const [registryOpen, setRegistryOpen] = useState(false);
+  const [showRemoved, setShowRemoved] = useState(false);
+  const [removingId, setRemovingId] = useState(null);
+  const [removeTarget, setRemoveTarget] = useState(null);
+  const [removeError, setRemoveError] = useState('');
   const canManage = can(user, 'calibration.manage');
   const requireManageAccess = (action = 'edit calibration records') => {
     if (canManage) return true;
@@ -131,12 +136,12 @@ export default function CalibrationPage({ view = 'dashboard' }) {
 
   const refreshData = useCallback(async () => {
     const [equipmentResponse, summaryResponse] = await Promise.all([
-      getCalibrationEquipment(), getCalibrationSummary(),
+      getCalibrationEquipment({ archived: view === 'equipment' && showRemoved }), getCalibrationSummary(),
     ]);
     const rows = equipmentResponse.data?.results ?? equipmentResponse.data ?? [];
     setEquipment(Array.isArray(rows) ? rows : []);
     setSummary({ ...EMPTY_SUMMARY, ...summaryResponse.data });
-  }, []);
+  }, [view, showRemoved]);
 
   useEffect(() => {
     let active = true;
@@ -260,6 +265,32 @@ export default function CalibrationPage({ view = 'dashboard' }) {
     ));
     setFormError('');
     setSuccessMessage('');
+  };
+
+  const handleRemoval = async (item, confirmed = false) => {
+    if (!requireManageAccess('remove or restore equipment')) return;
+    if (removingId !== null) return;
+    const restoring = Boolean(item.archived_at);
+    if (!restoring && !confirmed) {
+      setRemoveError('');
+      setRemoveTarget(item);
+      return;
+    }
+    if (restoring && !window.confirm(`Restore ${item.equipment_id} to the active register? Its original calibration dates and status will apply again.`)) return;
+    setRemovingId(item.id);
+    setRemoveError('');
+    setPageError('');
+    try {
+      await (restoring ? restoreCalibrationEquipment(item.id) : removeCalibrationEquipment(item.id));
+      setRemoveTarget(null);
+      setSuccessMessage(`${item.equipment_id} ${restoring ? 'restored' : 'removed'}.`);
+      try { await refreshData(); }
+      catch { setPageError('Equipment saved, but the list could not be refreshed. Refresh the page.'); }
+    } catch (error) {
+      const message = apiErrorMessage(error, 'Unable to update this equipment.');
+      if (restoring) setPageError(message);
+      else setRemoveError(message);
+    } finally { setRemovingId(null); }
   };
 
   const closeEdit = () => {
@@ -529,6 +560,8 @@ export default function CalibrationPage({ view = 'dashboard' }) {
                 search={search} statusFilter={statusFilter}
                 setSearch={setSearch} setStatusFilter={setStatusFilter}
                 openEdit={openEdit} openStatus={openStatus} onRegister={openRegistry}
+                showRemoved={showRemoved} setShowRemoved={setShowRemoved}
+                onRemove={handleRemoval} removingId={removingId} canManage={canManage}
               />
             )}
             {view === 'register' && (
@@ -543,6 +576,25 @@ export default function CalibrationPage({ view = 'dashboard' }) {
           </>
         )}
       </div>
+
+      {removeTarget && (
+        <Modal
+          title="Remove calibration equipment?"
+          closeOnBackdrop={false}
+          onClose={() => { if (removingId === null) setRemoveTarget(null); }}
+          footer={(
+            <>
+              <button type="button" className="btn btn-ghost" disabled={removingId !== null} onClick={() => setRemoveTarget(null)}>Cancel</button>
+              <button type="button" className="btn btn-danger" disabled={removingId !== null} onClick={() => handleRemoval(removeTarget, true)}>{removingId !== null ? 'Removing…' : 'Remove equipment'}</button>
+            </>
+          )}
+        >
+          <div className="calibration-notice calibration-notice-error"><TriangleAlert size={22} aria-hidden="true" /><strong>This equipment will no longer appear in the active register, dashboard totals, or calibration due alerts.</strong></div>
+          <p className="mb-4"><strong>{removeTarget.equipment_id}</strong> — {removeTarget.equipment_name}</p>
+          <p>Calibration history and certificates will be kept. You can restore this equipment later from <strong>Removed equipment</strong>.</p>
+          {removeError && <div className="calibration-notice calibration-notice-error mt-4" role="alert">{removeError}</div>}
+        </Modal>
+      )}
 
       {editTarget && (
         <Modal

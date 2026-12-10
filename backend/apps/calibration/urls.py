@@ -8,6 +8,7 @@ from .views import (
     CalibrationPlanEntryDetailView,
     CalibrationReportDownloadView,
     EquipmentDetailView,
+    RestoreEquipmentView,
     EquipmentListCreateView,
     EquipmentHistoryView,
     RecordCalibrationResultView,
@@ -21,6 +22,7 @@ from .views import (
 urlpatterns = [
     path('equipment/', EquipmentListCreateView.as_view(), name='calibration-equipment-list'),
     path('equipment/<int:pk>/', EquipmentDetailView.as_view(), name='calibration-equipment-detail'),
+    path('equipment/<int:pk>/restore/', RestoreEquipmentView.as_view(), name='calibration-equipment-restore'),
     path('equipment/<int:pk>/history/', EquipmentHistoryView.as_view(), name='calibration-equipment-history'),
     path('equipment/<int:pk>/history/pdf/', CalibrationHistoryPdfView.as_view(), name='calibration-equipment-history-pdf'),
     path('equipment/<int:pk>/record-result/', RecordCalibrationResultView.as_view(), name='calibration-equipment-record-result'),
