@@ -50,6 +50,10 @@ const DocumentControlDocumentsPage = lazy(() => import('./pages/DocumentControlD
 const DocumentControlApprovalsPage = lazy(() => import('./pages/DocumentControlApprovalsPage'));
 const DocumentControlDCRPage = lazy(() => import('./pages/DocumentControlDCRPage'));
 const MasterDatabasePage = lazy(() => import('./pages/MasterDatabasePage'));
+const EmployeesMasterPage = lazy(() => import('./pages/EmployeesMasterPage'));
+const ControlPlansMasterPage = lazy(() => import('./pages/ControlPlansMasterPage'));
+const InstrumentsMasterPage = lazy(() => import('./pages/InstrumentsMasterPage'));
+const MasterDatabaseModulePage = lazy(() => import('./pages/MasterDatabaseModulePage'));
 const CalibrationPage = lazy(() => import('./pages/CalibrationPage'));
 
 function ProtectedLayout({ children, pendingCount }) {
@@ -382,6 +386,39 @@ export default function App() {
         element={
           <ProtectedLayout pendingCount={pendingCount}>
             <MasterDatabasePage />
+          </ProtectedLayout>
+        }
+      />
+
+      <Route
+        path="/master-database/control-plans"
+        element={
+          <ProtectedLayout pendingCount={pendingCount}>
+            <ControlPlansMasterPage />
+          </ProtectedLayout>
+        }
+      />
+      <Route
+        path="/master-database/employees"
+        element={
+          <ProtectedLayout pendingCount={pendingCount}>
+            <EmployeesMasterPage />
+          </ProtectedLayout>
+        }
+      />
+      <Route
+        path="/master-database/instruments-gauges"
+        element={
+          <ProtectedLayout pendingCount={pendingCount}>
+            <InstrumentsMasterPage />
+          </ProtectedLayout>
+        }
+      />
+      <Route
+        path="/master-database/:moduleSlug"
+        element={
+          <ProtectedLayout pendingCount={pendingCount}>
+            <MasterDatabaseModulePage />
           </ProtectedLayout>
         }
       />

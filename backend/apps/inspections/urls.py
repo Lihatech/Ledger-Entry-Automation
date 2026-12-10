@@ -46,6 +46,7 @@ from .views import (
     RunChartExcelView,
 )
 from .pdi_views import (
+    PDIFinalOptionsView,
     PDIReportOperationsView,
     PDIReportParametersView,
     PDIReportCreateView,
@@ -80,6 +81,7 @@ urlpatterns = [
     path('run-chart/reports/<uuid:report_id>/xlsx/', RunChartExcelView.as_view(), name='run-chart-xlsx'),
 
     # Pre-Dispatch Inspection (five samples X1-X5)
+    path('pdi/final-options/', PDIFinalOptionsView.as_view(), name='pdi-final-options'),
     path('pdi/machines/<int:machine_id>/operations/', PDIReportOperationsView.as_view(), name='pdi-operations'),
     path('pdi/operations/<int:template_id>/parameters/', PDIReportParametersView.as_view(), name='pdi-parameters'),
     path('pdi/reports/', PDIReportListView.as_view(), name='pdi-report-list'),

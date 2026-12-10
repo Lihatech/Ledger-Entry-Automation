@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ClipboardCheck, RefreshCw, Eye, FileSpreadsheet, X } from 'lucide-react';
+import { ClipboardCheck, RefreshCw, Eye, FileSpreadsheet, X, Plus } from 'lucide-react';
 import Header from '../components/layout/Header';
 import Breadcrumbs from '../components/layout/Breadcrumbs';
+import NewPdiReportModal from '../components/NewPdiReportModal';
 import { downloadPdiReportExcel, getPdiReport, getPdiReports } from '../api/analytics';
 
 const statusLabels = {
@@ -39,6 +40,7 @@ export default function PDIReportsPage() {
   const [downloading, setDownloading] = useState(false);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
+  const [showNewModal, setShowNewModal] = useState(false);
   const requestVersion = useRef(0);
 
   const load = async () => {
@@ -114,6 +116,14 @@ export default function PDIReportsPage() {
               <div style={{ display: 'flex', gap: 8 }}>
                 <input type="date" value={date} onChange={(event) => { setDate(event.target.value); setPage(1); }} style={{ padding: '10px 12px', border: '1px solid #CBD5E1', borderRadius: 8 }} />
                 <button className="btn btn-secondary" onClick={load} disabled={loading}><RefreshCw size={16} /></button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setShowNewModal(true)}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                >
+                  <Plus size={16} /> New PDI Report
+                </button>
               </div>
             </div>
             {error && <div style={{ marginTop: 16, color: '#B91C1C' }}>{error}</div>}
@@ -336,6 +346,18 @@ export default function PDIReportsPage() {
             )}
           </section>
         </div>
+      )}
+      {showNewModal && (
+        <NewPdiReportModal
+          onClose={() => setShowNewModal(false)}
+          onCreated={(createdReport) => {
+            setShowNewModal(false);
+            load();
+            if (createdReport) {
+              setDetail(createdReport);
+            }
+          }}
+        />
       )}
     </>
   );

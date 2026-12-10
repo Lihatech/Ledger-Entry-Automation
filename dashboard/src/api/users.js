@@ -26,3 +26,12 @@ export const deleteRole = (slug) => api.delete(`/api/users/access/roles/${slug}/
 export const getUserAccess = (id) => api.get(`/api/users/${id}/access/`);
 export const updateUserAccess = (id, data) => api.put(`/api/users/${id}/access/`, data);
 export const getAccessEvents = (params = {}) => api.get('/api/users/access/events/', { params });
+
+export const downloadEmployeeTemplate = () =>
+  api.get('/api/users/import/template/', { responseType: 'blob' });
+export const parseEmployeeExcel = (formData) =>
+  api.post('/api/users/import/parse/', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+export const approveEmployeeImport = (employees) =>
+  api.post('/api/users/import/approve/', { employees });

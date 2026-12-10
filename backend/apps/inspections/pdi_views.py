@@ -15,6 +15,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.inventory.models import InventoryReceipt
 from apps.machines.models import Machine
 from apps.parts.models import InspectionParameter, InspectionTemplate, Part
 from apps.users.permissions import HasAccess, MobileInspectionAccess
@@ -181,22 +182,122 @@ class PDIReportParametersView(APIView):
         return Response([_parameter_snapshot(parameter) for parameter in parameters])
 
 
+class PDIFinalOptionsView(APIView):
+    permission_classes = [MobileInspectionAccess]
+    access_key = 'quality.inspections.record'
+
+    def get(self, request):
+        plant_id = getattr(request.user, 'plant_id', None)
+        receipts = InventoryReceipt.objects.exclude(company_name='')
+        if plant_id:
+            receipts = receipts.filter(Q(plant_id=plant_id) | Q(plant__isnull=True))
+        companies = sorted(
+            {c.strip() for c in receipts.values_list('company_name', flat=True) if c and c.strip()},
+            key=str.lower,
+        )
+
+        templates_qs = (
+            InspectionTemplate.objects.select_related('part', 'part__machine', 'machine')
+            .prefetch_related('parameters')
+            .filter(
+                is_active=True,
+                is_published=True,
+                status='approved',
+                inspection_type='final',
+                part__is_active=True,
+            )
+            .order_by('part__part_number', 'operation_number', 'name')
+        )
+        if plant_id:
+            templates_qs = templates_qs.filter(
+                Q(machine__plant_id=plant_id)
+                | Q(machine__isnull=True, part__machine__plant_id=plant_id)
+                | Q(machine__isnull=True, part__machine__plant__isnull=True)
+            )
+
+        parts_map = {}
+        for tmpl in templates_qs:
+            part = tmpl.part
+            if not part:
+                continue
+            params = [
+                _parameter_snapshot(p)
+                for p in tmpl.parameters.all().order_by('sequence_order', 'id')
+            ]
+            if not params:
+                continue
+            entry = parts_map.setdefault(
+                part.id,
+                {
+                    'id': part.id,
+                    'part_number': part.part_number,
+                    'part_name': part.part_name,
+                    'machine_id': tmpl.machine_id or part.machine_id,
+                    'templates': [],
+                },
+            )
+            entry['templates'].append(
+                {
+                    'id': tmpl.id,
+                    'name': tmpl.name,
+                    'operation_number': tmpl.operation_number,
+                    'inspection_type': tmpl.inspection_type,
+                    'machine_id': tmpl.machine_id or part.machine_id,
+                    'parameter_count': len(params),
+                    'parameters': params,
+                }
+            )
+
+        return Response(
+            {
+                'companies': companies,
+                'parts': list(parts_map.values()),
+            }
+        )
+
+
 class PDIReportCreateView(APIView):
     permission_classes = [MobileInspectionAccess]
     access_key = 'quality.inspections.record'
 
     def post(self, request):
+        raw_machine_id = request.data.get('machine_id')
         try:
-            machine_id = int(request.data.get('machine_id'))
             template_id = int(request.data.get('template_id'))
         except (TypeError, ValueError):
-            return Response({'error': 'machine_id and template_id are required.'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'error': 'template_id is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        machine_id = None
+        if raw_machine_id not in (None, ''):
+            try:
+                machine_id = int(raw_machine_id)
+            except (TypeError, ValueError):
+                return Response({'error': 'machine_id must be a valid integer.'}, status=status.HTTP_400_BAD_REQUEST)
         report_date = _parse_date(request.data.get('report_date'))
         if report_date is None:
             return Response({'error': 'report_date must use YYYY-MM-DD format.'}, status=status.HTTP_400_BAD_REQUEST)
-        template = _pdi_templates(machine_id, request).filter(pk=template_id).first()
-        if not template:
-            return Response({'error': 'Approved operation is not available for this machine.'}, status=status.HTTP_400_BAD_REQUEST)
+        if machine_id is not None:
+            template = _pdi_templates(machine_id, request).filter(pk=template_id).first()
+            if not template:
+                return Response({'error': 'Approved operation is not available for this machine.'}, status=status.HTTP_400_BAD_REQUEST)
+        else:
+            qs = (
+                InspectionTemplate.objects.select_related('part', 'part__machine', 'machine')
+                .prefetch_related('parameters')
+                .filter(pk=template_id, is_active=True, is_published=True, status='approved')
+            )
+            plant_id = getattr(request.user, 'plant_id', None)
+            if plant_id:
+                qs = qs.filter(
+                    Q(machine__plant_id=plant_id)
+                    | Q(machine__isnull=True, part__machine__plant_id=plant_id)
+                    | Q(machine__isnull=True, part__machine__plant__isnull=True)
+                )
+            template = qs.first()
+            if not template:
+                return Response({'error': 'Approved operation is not available.'}, status=status.HTTP_400_BAD_REQUEST)
+            machine_id = template.machine_id or getattr(template.part, 'machine_id', None)
+            if not machine_id:
+                return Response({'error': 'No machine is associated with this part or operation.'}, status=status.HTTP_400_BAD_REQUEST)
         snapshot = [_parameter_snapshot(p) for p in template.parameters.order_by('sequence_order', 'id')]
         if not snapshot:
             return Response({'error': 'This operation has no active inspection parameters.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -214,6 +315,24 @@ class PDIReportCreateView(APIView):
                 shift=shift, created_by=request.user,
                 status__in=[PDIReport.Status.DRAFT, PDIReport.Status.IN_PROGRESS],
             ).first()
+            customer_val = str(request.data.get('customer_name') or request.data.get('company_name') or '').strip()
+            invoice_val = str(request.data.get('invoice_number') or '').strip()
+            if report:
+                update_fields = []
+                if report.parameter_snapshot != snapshot:
+                    report.parameter_snapshot = snapshot
+                    update_fields.append('parameter_snapshot')
+                if customer_val and report.customer_name != customer_val:
+                    report.customer_name = customer_val
+                    update_fields.append('customer_name')
+                if invoice_val and report.invoice_number != invoice_val:
+                    report.invoice_number = invoice_val
+                    update_fields.append('invoice_number')
+                if supplied_raw not in (None, '') and report.supplied_quantity != supplied_quantity:
+                    report.supplied_quantity = supplied_quantity
+                    update_fields.append('supplied_quantity')
+                if update_fields:
+                    report.save(update_fields=update_fields)
             if not report:
                 prefix = f'PDI-{report_date:%Y%m%d}'
                 for _ in range(3):
@@ -223,8 +342,8 @@ class PDIReportCreateView(APIView):
                                 report_number=f'{prefix}-{uuid.uuid4().hex[:8].upper()}', report_date=report_date,
                                 shift=shift, machine_id=machine_id, part=template.part,
                                 template=template, created_by=request.user, parameter_snapshot=snapshot,
-                                customer_name=str(request.data.get('customer_name') or ''),
-                                invoice_number=str(request.data.get('invoice_number') or ''),
+                                customer_name=customer_val,
+                                invoice_number=invoice_val,
                                 supplied_quantity=supplied_quantity,
                             )
                         break
