@@ -1,0 +1,16 @@
+.calibration-equipment-table { min-width: 0; }
+.calibration-equipment-table__scroll-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px 16px; margin-bottom: 10px; border: 1px solid #bfdbfe; border-radius: 10px; background: #eff6ff; color: #1e40af; }
+.calibration-equipment-table__scroll-tools p { display: flex; align-items: center; gap: 10px; margin: 0; }
+.calibration-equipment-table__scroll-tools p > svg { flex-shrink: 0; }
+.calibration-equipment-table__scroll-tools strong, .calibration-equipment-table__scroll-tools small { display: block; }
+.calibration-equipment-table__scroll-tools strong { font-size: 13px; }
+.calibration-equipment-table__scroll-tools small { margin-top: 2px; color: #475569; font-size: 12px; }
+.calibration-equipment-table__scroll-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.calibration-equipment-table__scroll-buttons button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 8px 12px; border: 1px solid #bfdbfe; border-radius: 8px; background: #fff; color: #1d4ed8; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.calibration-equipment-table__scroll-buttons button:hover:not(:disabled) { background: #dbeafe; }
+.calibration-equipment-table__scroll-buttons button:disabled { opacity: .45; cursor: default; }
+.calibration-equipment-table__scroll-buttons button:focus-visible, .calibration-equipment-table__viewport:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.calibration-equipment-table__viewport { scrollbar-width: auto; scrollbar-color: #64748b #e2e8f0; }
+.calibration-equipment-table__viewport::-webkit-scrollbar { height: 12px; }
+.calibration-equipment-table__viewport::-webkit-scrollbar-track { background: #e2e8f0; border-radius: 6px; }
+.calibration-equipment-table__viewport::-webkit-scrollbar-thumb { background: #64748b; border: 2px solid #e2e8f0; border-radius: 6px; }

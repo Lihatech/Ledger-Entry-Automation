@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import {
   Bar, BarChart, CartesianGrid, Cell,
@@ -8,12 +8,13 @@ import {
   CalendarClock, CircleCheckBig,
   CalendarDays, ChevronLeft, ChevronRight, ClipboardCheck, ClipboardList,
   Download, Eye, FileClock, LayoutDashboard, PackageCheck, Pencil, Plus, Printer,
-  Search, ShieldCheck, Trash2, TriangleAlert, Wrench,
+  Search, ShieldCheck, Trash2, TriangleAlert, Wrench, Archive, RotateCcw,
 } from 'lucide-react';
 
 import StatCard from '../cards/StatCard';
 import Modal from '../common/Modal';
 import { EquipmentFields } from './CalibrationFields';
+import './CalibrationEquipmentTable.css';
 import {
   dashboardFilterLabel, daysLabel, filterDashboardEquipment, formatDate, STATUS_BADGES,
 } from '../../utils/calibrationData';
@@ -328,14 +329,15 @@ export function CalibrationDashboard({ summary, equipment, selectedFilter, onFil
   );
 }
 
-export function EquipmentManagement({ equipment, filteredEquipment, search, statusFilter, setSearch, setStatusFilter, openEdit, openStatus, onRegister }) {
+export function EquipmentManagement({ equipment, filteredEquipment, search, statusFilter, setSearch, setStatusFilter, openEdit, openStatus, onRegister, showRemoved, setShowRemoved, onRemove, removingId, canManage }) {
   return (
     <section className="card" aria-labelledby="equipment-registry-title">
       <div className="section-header calibration-section-header">
-        <h2 className="section-title" id="equipment-registry-title"><span className="dot" /> Equipment Registry ({filteredEquipment.length})</h2>
+        <h2 className="section-title" id="equipment-registry-title"><span className="dot" /> {showRemoved ? 'Removed Equipment' : 'Equipment Registry'} ({filteredEquipment.length})</h2>
         <button className="btn btn-primary calibration-register-button" type="button" onClick={onRegister}><Plus size={16} aria-hidden="true" /> Register Equipment</button>
       </div>
       <div className="filter-bar calibration-toolbar">
+        <button type="button" className="btn btn-ghost" aria-pressed={showRemoved} onClick={() => { setShowRemoved(!showRemoved); setStatusFilter(''); }}><Archive size={16} aria-hidden="true" />{showRemoved ? 'Back to active equipment' : 'Removed equipment'}</button>
         <label className="calibration-search">
           <span className="sr-only">Search equipment</span><Search size={16} aria-hidden="true" />
           <input className="form-input" type="search" placeholder="Search ID, name, type, history card, department or location" value={search} onChange={(event) => setSearch(event.target.value)} />
@@ -349,28 +351,62 @@ export function EquipmentManagement({ equipment, filteredEquipment, search, stat
         </label>
       </div>
       {filteredEquipment.length === 0 ? (
-        <div className="empty-state"><PackageCheck className="empty-state-icon" aria-hidden="true" /><div className="empty-state-text">{equipment.length === 0 ? 'No equipment registered yet.' : 'No equipment matches the current filters.'}</div></div>
-      ) : <EquipmentTable equipment={filteredEquipment} openEdit={openEdit} openStatus={openStatus} />}
+        <div className="empty-state"><PackageCheck className="empty-state-icon" aria-hidden="true" /><div className="empty-state-text">{equipment.length === 0 ? (showRemoved ? 'No removed equipment.' : 'No equipment registered yet.') : 'No equipment matches the current filters.'}</div></div>
+      ) : <EquipmentTable equipment={filteredEquipment} openEdit={openEdit} openStatus={openStatus} onRemove={onRemove} removingId={removingId} canManage={canManage} />}
     </section>
   );
 }
 
-function EquipmentTable({ equipment, openEdit, openStatus }) {
+function EquipmentTable({ equipment, openEdit, openStatus, onRemove, removingId, canManage }) {
+  const scrollArea = useRef(null);
+  const hintId = useId();
+  const [scrollable, setScrollable] = useState({ left: false, right: false });
+  useEffect(() => {
+    const area = scrollArea.current;
+    const update = () => {
+      const left = area.scrollLeft > 2;
+      const right = area.scrollLeft + area.clientWidth < area.scrollWidth - 2;
+      setScrollable(previous => previous.left === left && previous.right === right ? previous : { left, right });
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(area);
+    observer.observe(area.firstElementChild);
+    area.addEventListener('scroll', update, { passive: true });
+    update();
+    return () => { observer.disconnect(); area.removeEventListener('scroll', update); };
+  }, []);
+  const move = (direction) => {
+    const area = scrollArea.current;
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+    if (direction === 'actions') area.scrollTo({ left: area.scrollWidth, behavior });
+    else area.scrollBy({ left: direction * Math.max(240, area.clientWidth * .7), behavior });
+  };
   return (
-    <div className="table-wrapper">
+    <div className="calibration-equipment-table">
+      {(scrollable.left || scrollable.right) && <div className="calibration-equipment-table__scroll-tools">
+        <p id={hintId}><ChevronRight size={18} aria-hidden="true" /><span><strong>More columns available</strong><small>Swipe or scroll sideways to see all equipment details and actions.</small></span></p>
+        <div className="calibration-equipment-table__scroll-buttons">
+          <button type="button" onClick={() => move(-1)} disabled={!scrollable.left} aria-label="Scroll equipment table left"><ChevronLeft size={18} aria-hidden="true" /></button>
+          <button type="button" onClick={() => move(1)} disabled={!scrollable.right} aria-label="Scroll equipment table right"><ChevronRight size={18} aria-hidden="true" /></button>
+          <button type="button" onClick={() => move('actions')} disabled={!scrollable.right}>Jump to actions<ChevronRight size={16} aria-hidden="true" /></button>
+        </div>
+      </div>}
+    <div ref={scrollArea} className="table-wrapper calibration-equipment-table__viewport" role="region" aria-label="Calibration equipment details and actions" aria-describedby={scrollable.left || scrollable.right ? hintId : undefined} tabIndex={0}>
       <table className="calibration-table">
         <thead><tr><th>Equipment ID</th><th>Equipment Name</th><th>Equipment Type</th><th>History Card No.</th><th>Department</th><th>Location</th><th>Last Calibration</th><th>Next Calibration</th><th>Days Remaining</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody>{equipment.map((item) => (
           <tr key={item.id}>
             <td className="font-mono font-bold text-blue">{item.equipment_id}</td><td>{item.equipment_name}</td><td>{item.equipment_type}</td><td className="font-mono">{item.history_card_number || '-'}</td><td>{item.department || '-'}</td><td>{item.location || '-'}</td><td>{formatDate(item.last_calibration_date)}</td><td>{formatDate(item.next_calibration_date)}</td><td className={item.days_remaining < 0 ? 'text-red font-bold' : ''}>{daysLabel(item)}</td><td><span className={`badge ${STATUS_BADGES[item.status] ?? 'badge-manual'}`}>{item.status}</span></td>
             <td><div className="calibration-actions">
-              <button className="btn btn-ghost btn-sm" onClick={() => openEdit(item)} aria-label={`Edit ${item.equipment_id}`}><Pencil size={14} aria-hidden="true" /> Edit</button>
-              {item.state !== 'scrapped' && <button className="btn btn-ghost btn-sm" onClick={() => openStatus(item)} aria-label={`Record calibration action for ${item.equipment_id}`}><ClipboardCheck size={14} aria-hidden="true" /> {item.state === 'rejected' ? 'Repair / Scrap' : item.state === 'repair' ? 'Recalibrate' : 'Record Result'}</button>}
+              {!item.archived_at && <button className="btn btn-ghost btn-sm" onClick={() => openEdit(item)} aria-label={`Edit ${item.equipment_id}`}><Pencil size={14} aria-hidden="true" /> Edit</button>}
+              {!item.archived_at && item.state !== 'scrapped' && <button className="btn btn-ghost btn-sm" onClick={() => openStatus(item)} aria-label={`Record calibration action for ${item.equipment_id}`}><ClipboardCheck size={14} aria-hidden="true" /> {item.state === 'rejected' ? 'Repair / Scrap' : item.state === 'repair' ? 'Recalibrate' : 'Record Result'}</button>}
               <Link className="btn btn-ghost btn-sm" to={`/calibration/equipment/${item.id}/history`} state={{ calibrationPath: [{ label: 'Equipment Management', to: '/calibration/equipment' }] }} aria-label={`View history card for ${item.equipment_id}`}><FileClock size={14} aria-hidden="true" /> History</Link>
+              {canManage && <button type="button" className={`btn ${item.archived_at ? 'btn-ghost' : 'btn-danger'} btn-sm`} disabled={removingId !== null} onClick={() => onRemove(item)} aria-label={`${item.archived_at ? 'Restore' : 'Remove'} ${item.equipment_id}`}>{item.archived_at ? <RotateCcw size={14} aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />}{removingId === item.id ? 'Saving…' : item.archived_at ? 'Restore' : 'Remove'}</button>}
             </div></td>
           </tr>
         ))}</tbody>
       </table>
+    </div>
     </div>
   );
 }
@@ -426,7 +462,7 @@ function planDateCell(date, year, month) {
 }
 
 function planRemarks(row) {
-  return [row.plan_remarks, row.record_remarks].filter(Boolean).join(' · ');
+  return [row.equipment_archived ? 'Removed equipment' : '', row.plan_remarks, row.record_remarks].filter(Boolean).join(' · ');
 }
 
 function planResultLabel(row) {
@@ -503,7 +539,7 @@ export function CalibrationPlanReport({ year, setYear, rows, company, equipment,
         <table className="calibration-report-table">
           <thead><tr><th>Equipment</th><th>Equipment ID</th><th>Planned Date</th><th>Actual Date</th><th>Result</th><th>Remarks</th><th>Controls</th></tr></thead>
           <tbody>{filteredRows.length === 0 ? <tr><td colSpan="7">No equipment matches the selected plan filters for {year}.</td></tr> : visibleRows.map((row) => (
-            <tr key={row.key}><td>{row.equipment_name}</td><td>{row.equipment_id}</td><td>{formatDate(row.planned_date)}</td><td>{formatDate(row.actual_date)}</td><td><span className={`calibration-plan-result ${planResultClass(row)}`}>{planResultLabel(row)}</span></td><td>{planRemarks(row) || '-'}</td><td><div className="calibration-actions"><button type="button" className="btn btn-ghost btn-sm" onClick={() => openDetails(row)}><Eye size={14} aria-hidden="true" /> Details</button><button type="button" className="btn btn-ghost btn-sm" onClick={() => openEditor(row)}><Pencil size={14} aria-hidden="true" /> Edit</button><button type="button" className="btn btn-ghost btn-sm" onClick={() => removeEntry(row)}><Trash2 size={14} aria-hidden="true" /> Remove</button></div></td></tr>
+            <tr key={row.key}><td>{row.equipment_name}</td><td>{row.equipment_id}</td><td>{formatDate(row.planned_date)}</td><td>{formatDate(row.actual_date)}</td><td><span className={`calibration-plan-result ${planResultClass(row)}`}>{planResultLabel(row)}</span></td><td>{planRemarks(row) || '-'}</td><td><div className="calibration-actions"><button type="button" className="btn btn-ghost btn-sm" onClick={() => openDetails(row)}><Eye size={14} aria-hidden="true" /> Details</button>{!row.equipment_archived && <><button type="button" className="btn btn-ghost btn-sm" onClick={() => openEditor(row)}><Pencil size={14} aria-hidden="true" /> Edit</button><button type="button" className="btn btn-ghost btn-sm" onClick={() => removeEntry(row)}><Trash2 size={14} aria-hidden="true" /> Remove</button></>}</div></td></tr>
           ))}</tbody>
         </table>
       </div>

@@ -14,6 +14,7 @@ from rest_framework import generics, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.exceptions import ValidationError
 
 from apps.users.permissions import IsCalibratorOrAdmin
 from apps.users.models import User
@@ -103,6 +104,9 @@ def _calibration_plan_rows(year, search='', result='', month='', due=''):
         ]
         candidates = [item for item in candidates if item.planned_date == entry.planned_date]
         record = max(candidates, key=lambda item: item.created_at, default=None)
+        # Keep completed work in annual reports, but stop scheduling removed equipment.
+        if entry.equipment.archived_at and not record:
+            continue
         if record:
             used_record_ids.add(record.pk)
         rows.append({
@@ -116,6 +120,7 @@ def _calibration_plan_rows(year, search='', result='', month='', due=''):
             'result': record.get_result_display() if record else 'Planned',
             'disposition': record.disposition if record else '',
             'equipment_state': entry.equipment.state,
+            'equipment_archived': bool(entry.equipment.archived_at),
             'certificate_number': record.certificate_number if record else '',
             'plan_remarks': entry.remarks,
             'record_remarks': record.remarks if record else '',
@@ -188,7 +193,8 @@ class EquipmentListCreateView(generics.ListCreateAPIView):
     pagination_class = None
 
     def get_queryset(self):
-        return _equipment_queryset()
+        removed = self.request.query_params.get('archived') == 'true'
+        return _equipment_queryset().filter(archived_at__isnull=not removed)
 
     @transaction.atomic
     def perform_create(self, serializer):
@@ -199,13 +205,16 @@ class EquipmentListCreateView(generics.ListCreateAPIView):
         )
 
 
-class EquipmentDetailView(generics.RetrieveUpdateAPIView):
+class EquipmentDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = _equipment_queryset()
     serializer_class = CalibrationEquipmentSerializer
     permission_classes = [IsCalibratorOrAdmin]
 
     @transaction.atomic
     def perform_update(self, serializer):
+        serializer.instance = CalibrationEquipment.objects.select_for_update().get(pk=serializer.instance.pk)
+        if serializer.instance.archived_at:
+            raise ValidationError({'detail': 'Restore removed equipment before editing it.'})
         equipment = serializer.save()
         _set_unresolved_plan(
             equipment,
@@ -213,12 +222,30 @@ class EquipmentDetailView(generics.RetrieveUpdateAPIView):
             'Updated from equipment calibration schedule',
         )
 
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        equipment = CalibrationEquipment.objects.select_for_update().get(pk=instance.pk)
+        if not equipment.archived_at:
+            equipment.archived_at = timezone.now()
+            equipment.save(update_fields=['archived_at', 'updated_at'])
+
+
+class RestoreEquipmentView(APIView):
+    permission_classes = [IsCalibratorOrAdmin]
+
+    @transaction.atomic
+    def post(self, request, pk):
+        equipment = get_object_or_404(CalibrationEquipment.objects.select_for_update(), pk=pk)
+        equipment.archived_at = None
+        equipment.save(update_fields=['archived_at', 'updated_at'])
+        return Response(CalibrationEquipmentSerializer(equipment).data)
+
 
 class RecordCalibrationResultView(APIView):
     permission_classes = [IsCalibratorOrAdmin]
 
     def post(self, request, pk):
-        equipment = get_object_or_404(CalibrationEquipment, pk=pk)
+        equipment = get_object_or_404(CalibrationEquipment, pk=pk, archived_at__isnull=True)
         serializer = CalibrationResultSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -243,7 +270,7 @@ class RecordCalibrationResultView(APIView):
         if missing:
             return Response(missing, status=status.HTTP_400_BAD_REQUEST)
         with transaction.atomic():
-            equipment = CalibrationEquipment.objects.select_for_update().get(pk=pk)
+            equipment = get_object_or_404(CalibrationEquipment.objects.select_for_update(), pk=pk, archived_at__isnull=True)
             if equipment.state == CalibrationEquipment.State.SCRAPPED:
                 return Response({'detail': 'Scrapped equipment cannot be recalibrated.'}, status=status.HTTP_400_BAD_REQUEST)
             if equipment.state == CalibrationEquipment.State.REJECTED:
@@ -336,7 +363,7 @@ class SetCalibrationDispositionView(APIView):
 
         with transaction.atomic():
             equipment = get_object_or_404(
-                CalibrationEquipment.objects.select_for_update(), pk=pk,
+                CalibrationEquipment.objects.select_for_update(), pk=pk, archived_at__isnull=True,
             )
             if equipment.state != CalibrationEquipment.State.REJECTED:
                 return Response({'detail': 'Only rejected equipment needs a disposition.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -460,6 +487,7 @@ class CalibrationPlanView(APIView):
             equipment = get_object_or_404(
                 CalibrationEquipment.objects.select_for_update(),
                 pk=equipment_pk,
+                archived_at__isnull=True,
             )
             unresolved = _unresolved_plan_entries(equipment).select_for_update()
             current = unresolved.filter(
@@ -504,7 +532,7 @@ class CalibrationPlanPdfView(APIView):
 
 
 class CalibrationPlanEntryDetailView(generics.RetrieveUpdateDestroyAPIView):
-    queryset = CalibrationPlanEntry.objects.select_related('equipment')
+    queryset = CalibrationPlanEntry.objects.select_related('equipment').filter(equipment__archived_at__isnull=True)
     serializer_class = CalibrationPlanEntrySerializer
     permission_classes = [IsCalibratorOrAdmin]
 
@@ -518,11 +546,15 @@ class CalibrationPlanEntryDetailView(generics.RetrieveUpdateDestroyAPIView):
             for equipment in CalibrationEquipment.objects.select_for_update().filter(pk__in=equipment_ids)
         }
         for equipment_id in equipment_ids:
+            if equipment_by_id[equipment_id].archived_at:
+                raise ValidationError({'equipment': 'Restore removed equipment before changing its plan.'})
             _sync_equipment_next_calibration_date(equipment_by_id[equipment_id])
 
     @transaction.atomic
     def perform_destroy(self, instance):
         equipment = CalibrationEquipment.objects.select_for_update().get(pk=instance.equipment_id)
+        if equipment.archived_at:
+            raise ValidationError({'equipment': 'Restore removed equipment before changing its plan.'})
         instance.delete()
         _sync_equipment_next_calibration_date(equipment)
 
@@ -536,7 +568,7 @@ class CalibrationSummaryView(APIView):
         in_thirty_days = today + timedelta(days=30)
         active = Q(state=CalibrationEquipment.State.ACTIVE)
 
-        summary = CalibrationEquipment.objects.aggregate(
+        summary = CalibrationEquipment.objects.filter(archived_at__isnull=True).aggregate(
             total_equipment=Count('id'),
             valid_equipment=Count('id', filter=active & Q(next_calibration_date__gt=in_thirty_days)),
             due_within_30_days=Count(

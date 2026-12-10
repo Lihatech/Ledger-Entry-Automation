@@ -139,6 +139,7 @@ def _next_month_equipment(today):
         CalibrationEquipment.objects.filter(
             next_calibration_date__year=target_month.year,
             next_calibration_date__month=target_month.month,
+            archived_at__isnull=True,
         ).exclude(state=CalibrationEquipment.State.SCRAPPED).order_by('next_calibration_date', 'equipment_id')
     )
 
@@ -146,7 +147,7 @@ def _next_month_equipment(today):
 def _calibration_alerts(today):
     due_cutoff = today + timedelta(days=10)
     return list(
-        CalibrationEquipment.objects.filter(
+        CalibrationEquipment.objects.filter(archived_at__isnull=True).filter(
             Q(
                 state=CalibrationEquipment.State.ACTIVE,
                 next_calibration_date__lte=due_cutoff,
