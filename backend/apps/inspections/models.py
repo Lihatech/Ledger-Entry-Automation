@@ -136,7 +136,7 @@ class InspectionSession(models.Model):
     def progress_percent(self):
         if self.total_parameters == 0:
             return 0
-        return round((self.recorded_count / self.total_parameters) * 100)
+        return min(100, round((self.recorded_count / self.total_parameters) * 100))
 
 
 class RunChartReport(models.Model):
