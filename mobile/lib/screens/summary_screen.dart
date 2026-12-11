@@ -120,6 +120,32 @@ class _SummaryScreenState extends State<SummaryScreen> {
       return;
     }
 
+    if (!isFirstPiece) {
+      final missingParams = <Map<String, dynamic>>[];
+      int firstMissingIndex = -1;
+      for (var i = 0; i < provider.parameters.length; i++) {
+        final param = Map<String, dynamic>.from(provider.parameters[i] as Map);
+        final code = param['parameter_code']?.toString() ?? '';
+        final rec = provider.recordedResults[code];
+        final hasVal = rec != null &&
+            (rec['measured_value'] != null ||
+                (rec['value'] != null && rec['value'].toString().trim().isNotEmpty));
+        if (!hasVal) {
+          if (firstMissingIndex == -1) firstMissingIndex = i;
+          missingParams.add(param);
+        }
+      }
+      if (missingParams.isNotEmpty) {
+        provider.currentParamIndex = firstMissingIndex;
+        final missingList = missingParams
+            .map((p) => '${p['parameter_code']} (${p['parameter_name']})')
+            .join(', ');
+        _showError('Please fill all parameters before submitting: $missingList');
+        if (mounted) Navigator.pop(context);
+        return;
+      }
+    }
+
     var displayResults = provider.recordedResults.map(
       (key, value) => MapEntry(key, Map<String, dynamic>.from(value)),
     );

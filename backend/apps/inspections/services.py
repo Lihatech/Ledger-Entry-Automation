@@ -1022,7 +1022,27 @@ class InspectionService:
     # ── Complete Session ──────────────────────────────────────────────────
     def complete_session(self, session_id: str) -> InspectionSession:
         """Marks session as pending supervisor review."""
-        session = InspectionSession.objects.get(session_id=session_id)
+        session = InspectionSession.objects.select_related('template').get(session_id=session_id)
+        if session.inspection_type == 'hourly' and session.template_id:
+            expected_codes = list(
+                session.template.parameters.order_by('sequence_order', 'id')
+                .values_list('parameter_code', flat=True)
+            )
+            if expected_codes:
+                doc = doc_utils.get_document(session) or {}
+                slot = session.hourly_unlocked_slot or 1
+                recorded_codes = {
+                    m.get('parameter_code')
+                    for m in doc.get('measurements', [])
+                    if (m.get('inspection_type') or 'hourly') == 'hourly'
+                    and int(m.get('hourly_slot') or slot) == slot
+                    and m.get('measured_value') is not None
+                }
+                missing = [code for code in expected_codes if code not in recorded_codes]
+                if missing:
+                    raise ValueError(
+                        f"Please fill all parameters before submitting (missing: {', '.join(missing)})."
+                    )
         now = datetime.now(timezone.utc)
 
         session.status       = InspectionSession.Status.PENDING_REVIEW
