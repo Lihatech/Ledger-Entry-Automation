@@ -285,20 +285,26 @@ class InspectionParameter(models.Model):
             old_inst = InspectionParameter.objects.filter(pk=self.pk).select_related('template').first()
             if old_inst and old_inst.template_id and getattr(old_inst.template, 'part_id', None):
                 old_pid = old_inst.template.part_id
+                old_tid = old_inst.template_id
                 if old_inst.parameter_code:
                     old_keys.add(f"param_spec_{old_pid}_{old_inst.parameter_code}")
+                    old_keys.add(f"param_spec_t{old_tid}_{old_inst.parameter_code}")
                 if old_inst.parameter_name:
                     old_keys.add(f"param_spec_{old_pid}_{old_inst.parameter_name}")
+                    old_keys.add(f"param_spec_t{old_tid}_{old_inst.parameter_name}")
 
         super().save(*args, **kwargs)
 
         new_keys = set(old_keys)
         if self.template_id and getattr(self.template, 'part_id', None):
             new_pid = self.template.part_id
+            new_tid = self.template_id
             if self.parameter_code:
                 new_keys.add(f"param_spec_{new_pid}_{self.parameter_code}")
+                new_keys.add(f"param_spec_t{new_tid}_{self.parameter_code}")
             if self.parameter_name:
                 new_keys.add(f"param_spec_{new_pid}_{self.parameter_name}")
+                new_keys.add(f"param_spec_t{new_tid}_{self.parameter_name}")
 
         _invalidate_param_cache_keys(new_keys)
 
@@ -306,10 +312,13 @@ class InspectionParameter(models.Model):
         keys = set()
         if self.template_id and getattr(self.template, 'part_id', None):
             pid = self.template.part_id
+            tid = self.template_id
             if self.parameter_code:
                 keys.add(f"param_spec_{pid}_{self.parameter_code}")
+                keys.add(f"param_spec_t{tid}_{self.parameter_code}")
             if self.parameter_name:
                 keys.add(f"param_spec_{pid}_{self.parameter_name}")
+                keys.add(f"param_spec_t{tid}_{self.parameter_name}")
         super().delete(*args, **kwargs)
         _invalidate_param_cache_keys(keys)
 
@@ -414,20 +423,26 @@ class ProcessParameter(models.Model):
             old_inst = ProcessParameter.objects.filter(pk=self.pk).select_related('template').first()
             if old_inst and old_inst.template_id and getattr(old_inst.template, 'part_id', None):
                 old_pid = old_inst.template.part_id
+                old_tid = old_inst.template_id
                 if old_inst.parameter_code:
                     old_keys.add(f"proc_param_spec_{old_pid}_{old_inst.parameter_code}")
+                    old_keys.add(f"proc_param_spec_t{old_tid}_{old_inst.parameter_code}")
                 if old_inst.parameter_name:
                     old_keys.add(f"proc_param_spec_{old_pid}_{old_inst.parameter_name}")
+                    old_keys.add(f"proc_param_spec_t{old_tid}_{old_inst.parameter_name}")
 
         super().save(*args, **kwargs)
 
         new_keys = set(old_keys)
         if self.template_id and getattr(self.template, 'part_id', None):
             new_pid = self.template.part_id
+            new_tid = self.template_id
             if self.parameter_code:
                 new_keys.add(f"proc_param_spec_{new_pid}_{self.parameter_code}")
+                new_keys.add(f"proc_param_spec_t{new_tid}_{self.parameter_code}")
             if self.parameter_name:
                 new_keys.add(f"proc_param_spec_{new_pid}_{self.parameter_name}")
+                new_keys.add(f"proc_param_spec_t{new_tid}_{self.parameter_name}")
 
         _invalidate_param_cache_keys(new_keys)
 
@@ -435,10 +450,13 @@ class ProcessParameter(models.Model):
         keys = set()
         if self.template_id and getattr(self.template, 'part_id', None):
             pid = self.template.part_id
+            tid = self.template_id
             if self.parameter_code:
                 keys.add(f"proc_param_spec_{pid}_{self.parameter_code}")
+                keys.add(f"proc_param_spec_t{tid}_{self.parameter_code}")
             if self.parameter_name:
                 keys.add(f"proc_param_spec_{pid}_{self.parameter_name}")
+                keys.add(f"proc_param_spec_t{tid}_{self.parameter_name}")
         super().delete(*args, **kwargs)
         _invalidate_param_cache_keys(keys)
 
