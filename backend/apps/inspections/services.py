@@ -59,9 +59,13 @@ class CachedParamWrapper:
         return None
 
 
-def _get_cached_parameter(part_id: int, parameter_code: str):
+def _get_cached_parameter(part_id: int, parameter_code: str, template_id: int = None):
     """Retrieves InspectionParameter from Redis cache (1 hour timeout) or DB."""
-    cache_key = f"param_spec_{part_id}_{parameter_code}"
+    cache_key = (
+        f"param_spec_t{template_id}_{parameter_code}"
+        if template_id
+        else f"param_spec_{part_id}_{parameter_code}"
+    )
     cached_param = cache.get(cache_key)
     if cached_param is not None:
         if isinstance(cached_param, dict):
@@ -69,14 +73,13 @@ def _get_cached_parameter(part_id: int, parameter_code: str):
         return cached_param
 
     from django.db.models import Q
-    param = InspectionParameter.objects.filter(template__part_id=part_id).filter(
-        Q(parameter_code__iexact=parameter_code) | Q(parameter_name__iexact=parameter_code)
-    ).first()
-
-    if not param:
-        param = InspectionParameter.objects.filter(
-            Q(parameter_code__iexact=parameter_code) | Q(parameter_name__iexact=parameter_code)
-        ).first()
+    code_filter = Q(parameter_code__iexact=parameter_code) | Q(parameter_name__iexact=parameter_code)
+    if template_id:
+        param = InspectionParameter.objects.filter(template_id=template_id).filter(code_filter).first()
+    else:
+        param = InspectionParameter.objects.filter(template__part_id=part_id).filter(code_filter).first()
+        if not param:
+            param = InspectionParameter.objects.filter(code_filter).first()
 
     if param:
         cache_data = {
@@ -98,9 +101,13 @@ def _get_cached_parameter(part_id: int, parameter_code: str):
     return param
 
 
-def _get_cached_process_parameter(part_id: int, parameter_code: str):
+def _get_cached_process_parameter(part_id: int, parameter_code: str, template_id: int = None):
     """Retrieves ProcessParameter from Redis cache (1 hour timeout) or DB."""
-    cache_key = f"proc_param_spec_{part_id}_{parameter_code}"
+    cache_key = (
+        f"proc_param_spec_t{template_id}_{parameter_code}"
+        if template_id
+        else f"proc_param_spec_{part_id}_{parameter_code}"
+    )
     cached_proc_param = cache.get(cache_key)
     if cached_proc_param is not None:
         if isinstance(cached_proc_param, dict):
@@ -108,14 +115,13 @@ def _get_cached_process_parameter(part_id: int, parameter_code: str):
         return cached_proc_param
 
     from django.db.models import Q
-    proc_param = ProcessParameter.objects.filter(template__part_id=part_id).filter(
-        Q(parameter_code__iexact=parameter_code) | Q(parameter_name__iexact=parameter_code)
-    ).first()
-
-    if not proc_param:
-        proc_param = ProcessParameter.objects.filter(
-            Q(parameter_code__iexact=parameter_code) | Q(parameter_name__iexact=parameter_code)
-        ).first()
+    code_filter = Q(parameter_code__iexact=parameter_code) | Q(parameter_name__iexact=parameter_code)
+    if template_id:
+        proc_param = ProcessParameter.objects.filter(template_id=template_id).filter(code_filter).first()
+    else:
+        proc_param = ProcessParameter.objects.filter(template__part_id=part_id).filter(code_filter).first()
+        if not proc_param:
+            proc_param = ProcessParameter.objects.filter(code_filter).first()
 
     if proc_param:
         cache_data = {
@@ -665,11 +671,11 @@ class InspectionService:
             raise PermissionError(f"1st Piece Inspection for Operation '{op_name}' is finalized and locked.")
 
         # Fetch parameter safely from Redis cache or DB by part_id and parameter_code
-        parameter = _get_cached_parameter(session.part_id, parameter_code)
+        parameter = _get_cached_parameter(session.part_id, parameter_code, template_id=session.template_id)
 
         process_parameter = None
         if not parameter:
-            process_parameter = _get_cached_process_parameter(session.part_id, parameter_code)
+            process_parameter = _get_cached_process_parameter(session.part_id, parameter_code, template_id=session.template_id)
 
         if not parameter and not process_parameter:
             # Removed dangerous fallback that substituted wrong tolerances (C2)
