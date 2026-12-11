@@ -412,6 +412,9 @@ class InspectionService:
                     raise PermissionError(
                         f"1st Piece #{trial_number} for Operation '{op_name}' in Shift {shift} is already finalized and locked."
                     )
+                if existing_session.total_parameters != total_params:
+                    existing_session.total_parameters = total_params
+                    existing_session.save(update_fields=['total_parameters'])
                 return existing_session
 
             # No existing session : safe to create now (lock still held)
