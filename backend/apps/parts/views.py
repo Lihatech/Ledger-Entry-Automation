@@ -187,6 +187,19 @@ class TemplateDetailView(generics.RetrieveUpdateDestroyAPIView):
             return [HasAccess('quality.templates.manage')]
         return [HasAccess(OPERATIONAL_READ)]
 
+    def perform_update(self, serializer):
+        instance = serializer.save()
+        if 'cycle_time_mins' in serializer.validated_data:
+            siblings = InspectionTemplate.objects.filter(
+                part_id=instance.part_id,
+                is_active=True,
+            ).exclude(pk=instance.pk)
+            if instance.operation_number is not None:
+                siblings = siblings.filter(operation_number=instance.operation_number)
+            elif instance.name:
+                siblings = siblings.filter(name__iexact=instance.name)
+            siblings.update(cycle_time_mins=instance.cycle_time_mins)
+
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
         instance.is_active = False
