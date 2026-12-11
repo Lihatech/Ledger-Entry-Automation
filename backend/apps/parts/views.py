@@ -128,6 +128,12 @@ class TemplateListCreateView(generics.ListCreateAPIView):
         inspection_type = self.request.query_params.get('type')
         if inspection_type:
             qs = qs.filter(inspection_type=inspection_type)
+        else:
+            user_role = str(getattr(self.request.user, 'role', '') or '').lower()
+            if user_role == 'operator':
+                qs = qs.filter(inspection_type=InspectionTemplate.InspectionType.HOURLY)
+            elif user_role == 'inspector':
+                qs = qs.filter(inspection_type=InspectionTemplate.InspectionType.FIRST_PIECE)
         machine_id = self.request.query_params.get('machine')
         if machine_id:
             qs = qs.filter(machine_id=machine_id)
