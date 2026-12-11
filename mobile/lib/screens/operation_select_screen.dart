@@ -139,7 +139,12 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
         rawTemplates = [];
       }
 
-      final List<dynamic> sorted = List.from(rawTemplates);
+      final allowedType = auth.isInspector
+          ? 'first_piece'
+          : (auth.isOperator ? 'hourly' : null);
+      final List<dynamic> sorted = rawTemplates
+          .where((t) => allowedType == null || (t['inspection_type'] ?? '').toString() == allowedType)
+          .toList();
       sorted.sort((a, b) {
         final opA = int.tryParse(a['operation_number']?.toString() ?? '') ?? 999999;
         final opB = int.tryParse(b['operation_number']?.toString() ?? '') ?? 999999;
