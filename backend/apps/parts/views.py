@@ -1308,7 +1308,20 @@ class ControlPlanImportApproveView(APIView):
                             .first()
                             or 0
                         )
-                        template = InspectionTemplate.objects.create(
+                        sibling_op = (
+                            InspectionTemplate.objects.filter(
+                                part=part,
+                                operation_number=op_num,
+                                is_active=True,
+                            ).order_by('id').first()
+                            if op_num is not None
+                            else InspectionTemplate.objects.filter(
+                                part=part,
+                                name__iexact=op_name[:150],
+                                is_active=True,
+                            ).order_by('id').first()
+                        )
+                        create_kwargs = dict(
                             part=part,
                             machine_id=template_machine_id,
                             name=op_name[:150],
@@ -1322,6 +1335,9 @@ class ControlPlanImportApproveView(APIView):
                             approved_at=timezone.now(),
                             created_by=request.user,
                         )
+                        if sibling_op:
+                            create_kwargs['operation_key'] = sibling_op.operation_key
+                        template = InspectionTemplate.objects.create(**create_kwargs)
                     elif template.machine_id != template_machine_id:
                         template.machine_id = template_machine_id
                         template.save(update_fields=['machine'])
