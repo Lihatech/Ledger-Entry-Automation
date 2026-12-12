@@ -1343,10 +1343,6 @@ class ControlPlanImportApproveView(APIView):
                         template.save(update_fields=['machine'])
                     templates_cache[tmpl_key] = template
 
-                if InspectionParameter.objects.filter(template=template, parameter_name__iexact=param_name[:150]).exists():
-                    skipped_duplicates += 1
-                    continue
-
                 mtype = str(item.get('measurement_type') or 'dimensional').lower()
                 if mtype == 'visual':
                     nom = Decimal('1.0000')
@@ -1366,6 +1362,17 @@ class ControlPlanImportApproveView(APIView):
                     lo = _dec(item.get('lower_limit'), str(nom))
                     up_tol = hi - nom
                     lo_tol = lo - nom
+
+                if InspectionParameter.objects.filter(
+                    template=template,
+                    parameter_name__iexact=param_name[:150],
+                    measurement_type=mtype,
+                    nominal_value=nom,
+                    upper_tolerance=up_tol,
+                    lower_tolerance=lo_tol,
+                ).exists():
+                    skipped_duplicates += 1
+                    continue
 
                 next_seq = (template.parameters.aggregate(Max('sequence_order'))['sequence_order__max'] or 0) + 1
                 InspectionParameter.objects.create(
