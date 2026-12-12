@@ -1314,7 +1314,20 @@ class InspectionService:
             queryset = queryset.filter(started_at__date=report_date)
 
         if session.report_group_id:
-            queryset = queryset.filter(report_group_id=session.report_group_id)
+            scope_filter = Q(report_group_id=session.report_group_id)
+            op_num = getattr(session.template, 'operation_number', None)
+            t_name = (getattr(session.template, 'name', '') or '').strip()
+            generic_labels = {
+                '1st Piece Cum In-Process Inspection',
+                'Hourly In-Process Inspection',
+                'Final Inspection',
+                'Setup Approval',
+            }
+            if op_num is not None:
+                scope_filter |= Q(template__operation_number=op_num)
+            elif t_name and t_name not in generic_labels:
+                scope_filter |= Q(template__name__iexact=t_name)
+            queryset = queryset.filter(scope_filter)
             if inspection_type:
                 queryset = queryset.filter(inspection_type=inspection_type)
             return queryset
@@ -1550,6 +1563,47 @@ class InspectionService:
 
         # Merge measurements from same-day first piece and hourly sessions
         if session_obj:
+            base_summary = list(doc.get('parameter_summary') or [])
+            seen_codes = {p.get('parameter_code') for p in base_summary if p.get('parameter_code')}
+            sig_to_code = {
+                (
+                    str(p.get('parameter_name') or '').strip().lower(),
+                    str(p.get('lower_limit') if p.get('lower_limit') is not None else ''),
+                    str(p.get('upper_limit') if p.get('upper_limit') is not None else ''),
+                ): p.get('parameter_code')
+                for p in base_summary
+                if p.get('parameter_code')
+            }
+
+            def _map_sibling_params(sib_sess, sib_doc, prefix):
+                if not sib_sess.template_id or sib_sess.template_id == session_obj.template_id:
+                    return {}
+                code_map = {}
+                for p in sib_doc.get('parameter_summary') or []:
+                    orig_code = p.get('parameter_code')
+                    if not orig_code:
+                        continue
+                    sig = (
+                        str(p.get('parameter_name') or '').strip().lower(),
+                        str(p.get('lower_limit') if p.get('lower_limit') is not None else ''),
+                        str(p.get('upper_limit') if p.get('upper_limit') is not None else ''),
+                    )
+                    if sig in sig_to_code and sig[0]:
+                        code_map[orig_code] = sig_to_code[sig]
+                        continue
+                    mapped_code = f"{prefix}_{sib_sess.template_id}_{orig_code}"
+                    code_map[orig_code] = mapped_code
+                    if mapped_code not in seen_codes:
+                        p_copy = dict(p)
+                        p_copy['parameter_code'] = mapped_code
+                        p_copy['measured_value'] = None
+                        p_copy['status'] = 'pending'
+                        base_summary.append(p_copy)
+                        seen_codes.add(mapped_code)
+                        if sig[0]:
+                            sig_to_code[sig] = mapped_code
+                return code_map
+
             # Get all First Piece sessions for this report scope.  The owning
             # session determines the trial column; measurement metadata is only
             # a compatibility fallback for legacy payloads.
@@ -1559,11 +1613,15 @@ class InspectionService:
             ).order_by('trial_number', 'started_at')
             for fp_s in fp_sessions:
                 fp_doc = doc_utils.get_document(fp_s)
+                fp_code_map = _map_sibling_params(fp_s, fp_doc, 'F')
                 t_no = fp_s.trial_number or fp_doc.get('trial_number') or 1
                 if fp_s.finalized_by and 'inspector_name' not in doc:
                     doc['inspector_name'] = fp_s.finalized_by.get_full_name()
                 for m in fp_doc.get('measurements', []):
-                    add_meas(m, def_type='first_piece', def_trial=t_no, def_slot=1)
+                    m_mapped = dict(m)
+                    if m_mapped.get('parameter_code') in fp_code_map:
+                        m_mapped['parameter_code'] = fp_code_map[m_mapped['parameter_code']]
+                    add_meas(m_mapped, def_type='first_piece', def_trial=t_no, def_slot=1)
 
             # ── Authoritative override pass ───────────────────────────────────
             # Each first-piece session's own parameter_summary is the ground-truth
@@ -1573,15 +1631,17 @@ class InspectionService:
             # each trial's own parameter_summary on top of meas_dict.
             for fp_s in fp_sessions:
                 fp_doc = doc_utils.get_document(fp_s)
+                fp_code_map = _map_sibling_params(fp_s, fp_doc, 'F')
                 t_no = fp_s.trial_number or fp_doc.get('trial_number') or 1
                 for p in fp_doc.get('parameter_summary', []):
                     if p.get('measured_value') is None:
                         continue
                     if p.get('carried_forward'):
                         continue
-                    key = (p['parameter_code'], 'first_piece', t_no)
+                    p_code = fp_code_map.get(p['parameter_code'], p['parameter_code'])
+                    key = (p_code, 'first_piece', t_no)
                     meas_dict[key] = {
-                        'parameter_code':   p['parameter_code'],
+                        'parameter_code':   p_code,
                         'parameter_name':   p.get('parameter_name'),
                         'unit':             p.get('unit'),
                         'nominal':          p.get('nominal'),
@@ -1632,9 +1692,15 @@ class InspectionService:
             ).order_by('hourly_unlocked_slot', 'started_at')
             for h_sess in hourly_sessions:
                 h_doc = doc_utils.get_document(h_sess)
+                h_code_map = _map_sibling_params(h_sess, h_doc, 'H')
                 slot = h_sess.hourly_unlocked_slot or h_doc.get('hourly_slot') or 1
                 for m in h_doc.get('measurements', []):
-                    add_meas(m, def_type='hourly', def_trial=0, def_slot=slot)
+                    m_mapped = dict(m)
+                    if m_mapped.get('parameter_code') in h_code_map:
+                        m_mapped['parameter_code'] = h_code_map[m_mapped['parameter_code']]
+                    add_meas(m_mapped, def_type='hourly', def_trial=0, def_slot=slot)
+
+            doc['parameter_summary'] = base_summary
 
         doc['measurements'] = list(meas_dict.values())
         return doc
