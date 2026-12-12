@@ -16,40 +16,129 @@ function RunChartGraph({ report }) {
   const upper = Number(report.upper_limit);
   const lowerWarning = Number(report.lower_warning_boundary);
   const upperWarning = Number(report.upper_warning_boundary);
-  const width = 820;
-  const height = 300;
-  const pad = { left: 58, right: 20, top: 20, bottom: 42 };
-  const min = Math.min(lower, ...readings.map((r) => Number(r.measured_value)));
-  const max = Math.max(upper, ...readings.map((r) => Number(r.measured_value)));
-  const span = Math.max(max - min, 0.000001);
-  const y = (value) => pad.top + ((max - value) / span) * (height - pad.top - pad.bottom);
-  const x = (index) => pad.left + ((index + 0.5) / Math.max(readings.length, 1)) * (width - pad.left - pad.right);
-  const points = readings.map((r, i) => `${x(i)},${y(Number(r.measured_value))}`).join(' ');
+
+  const width = 1000;
+  const height = 400;
+  const left = 64;
+  const right = width - 74;
+  const top = 16;
+  const bottom = height - 34;
+  const plotW = right - left;
+  const plotH = bottom - top;
+  const cols = Math.max(33, readings.length);
+
+  const specSpan = Math.max(upper - lower, 0.001);
+  const graphMin = lower - specSpan * 0.15;
+  const graphMax = upper + specSpan * 0.15;
+  const clamp = (v) => Math.max(graphMin, Math.min(graphMax, Number(v)));
+  const y = (value) => top + ((graphMax - clamp(value)) / (graphMax - graphMin)) * plotH;
+  const x = (index) => left + ((index + 0.5) / cols) * plotW;
+
+  const points = readings.map((r, i) => `${x(i)},${y(r.measured_value)}`).join(' ');
   const band = (from, to, color) => (
-    <rect x={pad.left} y={y(to)} width={width - pad.left - pad.right} height={Math.max(0, y(from) - y(to))} fill={color} />
+    <rect x={left} y={y(to)} width={plotW} height={Math.max(0, y(from) - y(to))} fill={color} />
   );
+
+  const zoneBands = [
+    { low: upper, high: graphMax, label: 'Red Zone' },
+    { low: upperWarning, high: upper, label: 'Yellow Zone' },
+    { low: lowerWarning, high: upperWarning, label: 'Green Zone' },
+    { low: lower, high: lowerWarning, label: 'Yellow Zone' },
+    { low: graphMin, high: lower, label: 'Red Zone' },
+  ];
+
   return (
-    <div style={{ overflowX: 'auto', border: '1px solid #E2E8F0', borderRadius: 12, padding: 8, background: '#fff' }}>
-      <svg viewBox={`0 0 ${width} ${height}`} style={{ minWidth: 680, width: '100%', height: 300 }} role="img" aria-label="Saved run chart graph">
-        {band(min, lower, '#FECACA')}
+    <div style={{ overflowX: 'auto', border: '1px solid #CBD5E1', borderRadius: 10, padding: 10, background: '#fff' }}>
+      <svg viewBox={`0 0 ${width} ${height}`} style={{ minWidth: 820, width: '100%', height: 'auto', display: 'block' }} role="img" aria-label="Saved run chart graph">
+        {/* Stop-light zones */}
+        {band(graphMin, lower, '#EF4444')}
         {band(lower, lowerWarning, '#FEF08A')}
-        {band(lowerWarning, upperWarning, '#BBF7D0')}
+        {band(lowerWarning, upperWarning, '#A3D63F')}
         {band(upperWarning, upper, '#FEF08A')}
-        {band(upper, max, '#FECACA')}
-        {[lower, lowerWarning, nominal, upperWarning, upper].map((value) => (
-          <g key={value}>
-            <line x1={pad.left} x2={width - pad.right} y1={y(value)} y2={y(value)} stroke={value === nominal ? '#0F172A' : '#64748B'} strokeDasharray={value === nominal ? undefined : '4 4'} strokeWidth={value === nominal ? 2 : 1} />
-            <text x={pad.left - 8} y={y(value) + 4} textAnchor="end" fontSize="11" fill="#334155">{fmt(value)}</text>
+        {band(upper, graphMax, '#EF4444')}
+
+        {/* 30-row horizontal & 33+-col vertical grid */}
+        {Array.from({ length: 31 }, (_, row) => {
+          const gy = top + (row / 30) * plotH;
+          return <line key={`r-${row}`} x1={left} x2={right} y1={gy} y2={gy} stroke="#334155" strokeWidth="0.45" />;
+        })}
+        {Array.from({ length: cols + 1 }, (_, col) => {
+          const gx = left + (col / cols) * plotW;
+          return <line key={`c-${col}`} x1={gx} x2={gx} y1={top} y2={bottom} stroke="#334155" strokeWidth="0.45" />;
+        })}
+
+        {/* Limit & Nominal lines */}
+        <line x1={left} x2={right} y1={y(upper)} y2={y(upper)} stroke="#DC2626" strokeWidth="1.6" />
+        <line x1={left} x2={right} y1={y(nominal)} y2={y(nominal)} stroke="#111827" strokeWidth="1.8" />
+        <line x1={left} x2={right} y1={y(lower)} y2={y(lower)} stroke="#DC2626" strokeWidth="1.6" />
+
+        {/* Left axis box with IN MICRONS + 4 zone boundary values */}
+        <rect x={4} y={top} width={left - 4} height={plotH} fill="none" stroke="#111827" strokeWidth="1.1" />
+        <text x={(4 + left) / 2} y={top + plotH / 2 - 4} textAnchor="middle" fontSize="9" fontWeight="700" fill="#111827">IN</text>
+        <text x={(4 + left) / 2} y={top + plotH / 2 + 7} textAnchor="middle" fontSize="9" fontWeight="700" fill="#111827">MICRONS</text>
+        {[
+          { val: upper, color: '#B91C1C' },
+          { val: upperWarning, color: '#B45309' },
+          { val: lowerWarning, color: '#B45309' },
+          { val: lower, color: '#B91C1C' },
+        ].map((b, idx) => (
+          <g key={idx}>
+            <line x1={left - 5} x2={left} y1={y(b.val)} y2={y(b.val)} stroke={b.color} strokeWidth="1.2" />
+            <text x={left - 7} y={y(b.val) + 3.5} textAnchor="end" fontSize="10" fontWeight="700" fill={b.color}>{fmt(b.val)}</text>
           </g>
         ))}
-        <line x1={pad.left} x2={pad.left} y1={pad.top} y2={height - pad.bottom} stroke="#334155" />
-        <line x1={pad.left} x2={width - pad.right} y1={height - pad.bottom} y2={height - pad.bottom} stroke="#334155" />
-        {readings.length > 0 && <polyline points={points} fill="none" stroke="#0F172A" strokeWidth="2" />}
-        {readings.map((reading, index) => (
-          <circle key={reading.reading_id || index} cx={x(index)} cy={y(Number(reading.measured_value))} r="4" fill={reading.zone === 'red' ? '#DC2626' : reading.zone === 'yellow' ? '#D97706' : '#059669'} stroke="#fff" strokeWidth="1.5" />
+
+        {/* Bold black connecting line */}
+        {readings.length >= 2 && (
+          <polyline points={points} fill="none" stroke="#000000" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+        )}
+
+        {/* Dots + readable value pills */}
+        {readings.map((reading, index) => {
+          const cx = x(index);
+          const cy = y(reading.measured_value);
+          const valLabel = fmt(reading.measured_value);
+          const pillW = Math.max(24, valLabel.length * 6.5 + 6);
+          const labelY = cy - 18 < top ? cy + 16 : cy - 10;
+          const dotColor = reading.zone === 'red' ? '#B91C1C' : reading.zone === 'yellow' ? '#D97706' : '#15803D';
+          return (
+            <g key={reading.reading_id || index}>
+              <circle cx={cx} cy={cy} r="4.5" fill={dotColor} stroke="#000000" strokeWidth="1.3" />
+              <rect x={cx - pillW / 2} y={labelY - 9} width={pillW} height={12} rx="2" fill="#FFFFFF" opacity="0.92" />
+              <text x={cx} y={labelY} textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#0F172A">{valLabel}</text>
+            </g>
+          );
+        })}
+
+        {/* Job No. row with individual column boxes */}
+        <rect x={4} y={bottom} width={left - 4} height={24} fill="#F8FAFC" stroke="#111827" strokeWidth="1.1" />
+        <text x={(4 + left) / 2} y={bottom + 16} textAnchor="middle" fontSize="10" fontWeight="700" fill="#111827">Job No.</text>
+        <rect x={left} y={bottom} width={plotW} height={24} fill="none" stroke="#111827" strokeWidth="1.1" />
+        {Array.from({ length: cols }, (_, idx) => {
+          const gx = left + (idx / cols) * plotW;
+          const pieceNo = idx < readings.length ? readings[idx].piece_number : idx + 1;
+          return (
+            <g key={`job-${idx}`}>
+              {idx > 0 && <line x1={gx} x2={gx} y1={bottom} y2={bottom + 24} stroke="#111827" strokeWidth="0.6" />}
+              <text x={x(idx)} y={bottom + 16} textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#111827">{pieceNo}</text>
+            </g>
+          );
+        })}
+
+        {/* Right-side Zone label box */}
+        <rect x={right} y={top} width={width - right - 4} height={plotH} fill="none" stroke="#111827" strokeWidth="1.1" />
+        <rect x={right} y={bottom} width={width - right - 4} height={24} fill="#F8FAFC" stroke="#111827" strokeWidth="1.1" />
+        {[upper, upperWarning, lowerWarning, lower].map((val, idx) => (
+          <line key={`zb-${idx}`} x1={right} x2={width - 4} y1={y(val)} y2={y(val)} stroke="#111827" strokeWidth="0.7" />
         ))}
-        <text x={pad.left} y={height - 12} fontSize="11" fill="#64748B">Piece number</text>
-        <text x={width - pad.right} y={height - 12} textAnchor="end" fontSize="11" fill="#64748B">{readings.length ? `${readings.length} saved readings` : 'No readings'}</text>
+        {zoneBands.map((z, idx) => (
+          <text key={`zl-${idx}`} x={(right + width - 4) / 2} y={(y(z.low) + y(z.high)) / 2 + 3.5} textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#111827">
+            {z.label}
+          </text>
+        ))}
+
+        {/* Outer frame */}
+        <rect x={4} y={top} width={width - 8} height={plotH + 24} fill="none" stroke="#111827" strokeWidth="1.3" />
       </svg>
     </div>
   );
