@@ -1691,6 +1691,10 @@ class InspectionService:
                 inspection_type='hourly',
             ).order_by('hourly_unlocked_slot', 'started_at')
             for h_sess in hourly_sessions:
+                if getattr(h_sess, 'operator', None):
+                    op_full = h_sess.operator.get_full_name() or h_sess.operator.username
+                    if op_full:
+                        doc['operator_name'] = op_full
                 h_doc = doc_utils.get_document(h_sess)
                 h_code_map = _map_sibling_params(h_sess, h_doc, 'H')
                 slot = h_sess.hourly_unlocked_slot or h_doc.get('hourly_slot') or 1
