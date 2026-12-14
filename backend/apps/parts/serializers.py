@@ -200,13 +200,21 @@ class PartListSerializer(serializers.ModelSerializer):
 
 class GlobalInspectionParameterSerializer(InspectionParameterSerializer):
     template_name = serializers.CharField(source='template.name', read_only=True)
+    operation_name = serializers.CharField(source='template.name', read_only=True)
+    operation_number = serializers.IntegerField(source='template.operation_number', read_only=True, allow_null=True)
     part_number = serializers.CharField(source='template.part.part_number', read_only=True)
-    machine_code = serializers.CharField(source='template.part.machine.machine_code', read_only=True)
+    part_name = serializers.CharField(source='template.part.part_name', read_only=True)
+    machine_name = serializers.CharField(source='template.machine.name', read_only=True, allow_null=True)
+    machine_code = serializers.CharField(source='template.machine.machine_code', read_only=True, allow_null=True)
     created_by_name = serializers.CharField(source='template.created_by.get_full_name', read_only=True)
     created_at = serializers.DateTimeField(source='template.created_at', read_only=True, format='%d %b %Y, %I:%M %p')
 
     class Meta(InspectionParameterSerializer.Meta):
-        fields = InspectionParameterSerializer.Meta.fields + ['template_name', 'part_number', 'machine_code', 'created_by_name', 'created_at']
+        fields = InspectionParameterSerializer.Meta.fields + [
+            'template_name', 'operation_name', 'operation_number',
+            'part_number', 'part_name', 'machine_name', 'machine_code',
+            'created_by_name', 'created_at',
+        ]
 
 class GlobalProcessParameterSerializer(ProcessParameterSerializer):
     template_name = serializers.CharField(source='template.name', read_only=True)

@@ -724,7 +724,7 @@ class AllParameterListView(generics.ListAPIView):
     permission_classes = [HasAccess]
     access_key = 'development.parameters.view'
     pagination_class = None
-    queryset = InspectionParameter.objects.select_related('template__part__machine', 'template__created_by').all().order_by('-id')
+    queryset = InspectionParameter.objects.select_related('template__part__machine', 'template__machine', 'template__created_by').all().order_by('-id')
 
 
 class AllProcessParameterListView(generics.ListAPIView):
