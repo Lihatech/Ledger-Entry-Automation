@@ -162,6 +162,17 @@ export default function ControlPlansMasterPage() {
     });
   }, [pendingRows, selectedKeys]);
 
+  const visiblePendingRows = useMemo(() => {
+    if (operationGroups.length === 0) return pendingRows;
+    const activeOps = new Set(
+      operationGroups.filter((g) => g.selectedCount > 0).map((g) => g.opKey)
+    );
+    return pendingRows.filter((r) => {
+      const opKey = `${String(r.operation_number || '').trim()}::${String(r.operation_name || '').trim()}`;
+      return activeOps.has(opKey);
+    });
+  }, [pendingRows, operationGroups]);
+
   const applyBulkMachine = (machineIdVal) => {
     setBulkMachineId(machineIdVal);
     if (!machineIdVal) return;
@@ -566,8 +577,26 @@ export default function ControlPlansMasterPage() {
                   marginBottom: '14px',
                 }}
               >
-                <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>
-                  Operations ({operationGroups.length}) — Tick operations to include &amp; assign a Machine per Operation
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' }}>
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155' }}>
+                    Operations ({operationGroups.length}) — Tick operations to show &amp; assign a Machine per Operation
+                  </div>
+                  <button
+                    type="button"
+                    onClick={toggleSelectAll}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '6px',
+                      border: '1px solid #CBD5E1',
+                      background: '#FFFFFF',
+                      color: '#334155',
+                      fontSize: '11.5px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {selectedKeys.size === pendingRows.length ? 'Untick All' : 'Tick All'}
+                  </button>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                   {operationGroups.map((group) => (
@@ -631,7 +660,7 @@ export default function ControlPlansMasterPage() {
                     <th style={{ padding: '8px 6px', width: '28px' }}>
                       <input
                         type="checkbox"
-                        checked={pendingRows.length > 0 && selectedKeys.size === pendingRows.length}
+                        checked={visiblePendingRows.length > 0 && visiblePendingRows.every((r) => selectedKeys.has(r._key))}
                         onChange={toggleSelectAll}
                       />
                     </th>
@@ -651,7 +680,7 @@ export default function ControlPlansMasterPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {pendingRows.map((row) => (
+                  {visiblePendingRows.map((row) => (
                     <tr key={row._key} style={{ borderBottom: '1px solid #F1F5F9', background: '#FFFFFF' }}>
                       <td style={{ padding: '5px 6px' }}>
                         <input
@@ -791,6 +820,13 @@ export default function ControlPlansMasterPage() {
                       </td>
                     </tr>
                   ))}
+                  {visiblePendingRows.length === 0 && (
+                    <tr>
+                      <td colSpan={14} style={{ padding: '24px', textAlign: 'center', color: '#64748B', fontSize: '13px' }}>
+                        No operations ticked. Tick an operation above to view its parameters.
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
