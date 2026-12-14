@@ -23,6 +23,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
   int? _machineId;
   String? _reportId;
   int _sample = 1;
+  final Set<int> _completedSamples = {};
   bool _loading = true;
   bool _saving = false;
   String? _error;
@@ -109,6 +110,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
       _parameters = [];
       _reportId = null;
       _sample = 1;
+      _completedSamples.clear();
       _error = null;
     });
 
@@ -132,6 +134,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
       _parameters = [];
       _reportId = null;
       _sample = 1;
+      _completedSamples.clear();
       _loading = true;
       _error = null;
     });
@@ -149,9 +152,32 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
       final parameters = (report['parameter_snapshot'] as List<dynamic>?) ??
           ((tmpl['parameters'] as List<dynamic>?) ?? []);
       _restoreReadings(parameters, report['readings'] as List<dynamic>? ?? const []);
+
+      // Determine which X1..X5 samples already have all readings restored
+      final restoredDone = <int>{};
+      for (var s = 1; s <= 5; s++) {
+        if (_hasAllInputsForSample(parameters, s)) {
+          restoredDone.add(s);
+        } else {
+          break;
+        }
+      }
+      var nextSample = 1;
+      for (var s = 1; s <= 5; s++) {
+        if (!restoredDone.contains(s)) {
+          nextSample = s;
+          break;
+        }
+        nextSample = 5;
+      }
+
       setState(() {
         _parameters = parameters;
         _reportId = report['report_id']?.toString();
+        _completedSamples
+          ..clear()
+          ..addAll(restoredDone);
+        _sample = nextSample;
         _loading = false;
       });
     } catch (e) {
@@ -189,6 +215,40 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
     return mt == 'visual' || mt == 'pass_fail' || mt == 'attribute';
   }
 
+  bool _isParamFilled(Map<String, dynamic> parameter, int sampleNum) {
+    final id = parameter['id'] as int;
+    final key = '${id}_$sampleNum';
+    if (_isVisualParam(parameter)) {
+      return (_visualJudgements[key] ?? 'pass').isNotEmpty;
+    }
+    final text = _controllers[key]?.text.trim() ?? '';
+    return text.isNotEmpty && double.tryParse(text) != null;
+  }
+
+  bool _hasAllInputsForSample(List<dynamic> params, int sampleNum) {
+    if (params.isEmpty) return false;
+    for (final raw in params) {
+      final parameter = Map<String, dynamic>.from(raw as Map);
+      if (!_isParamFilled(parameter, sampleNum)) return false;
+    }
+    return true;
+  }
+
+  bool get _isCurrentSampleComplete => _hasAllInputsForSample(_parameters, _sample);
+
+  bool get _isAllFiveComplete {
+    if (_parameters.isEmpty) return false;
+    for (var s = 1; s <= 5; s++) {
+      if (!_hasAllInputsForSample(_parameters, s)) return false;
+    }
+    return true;
+  }
+
+  bool _isSampleUnlocked(int sampleNum) {
+    if (sampleNum <= 1) return true;
+    return _completedSamples.contains(sampleNum - 1);
+  }
+
   Future<bool> _saveCurrentJobReadings() async {
     if (_reportId == null) return false;
     final reportId = _reportId!;
@@ -211,10 +271,13 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
         ));
       } else {
         final value = _controllers[key]?.text.trim() ?? '';
-        if (value.isEmpty) {
+        if (value.isEmpty || double.tryParse(value) == null) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Enter value for ${parameter['parameter_code']} (X$sampleNumber)')),
+              SnackBar(
+                content: Text('Enter a valid value for ${parameter['parameter_code']} — ${parameter['parameter_name']} (X$sampleNumber)'),
+                backgroundColor: const Color(0xFFD97706),
+              ),
             );
           }
           return false;
@@ -243,7 +306,6 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
     }
     setState(() => _saving = true);
     try {
-      // Ensure latest company_name and invoice_number are saved on the draft report
       await ApiService.createPdiReport(
         machineId: _machineId,
         templateId: _templateId!,
@@ -254,8 +316,12 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
       final saved = await _saveCurrentJobReadings();
       if (!saved || !mounted) return;
 
+      _completedSamples.add(_sample);
+
       if (_sample < 5) {
-        setState(() => _sample += 1);
+        setState(() {
+          _sample += 1;
+        });
         if (_scrollController.hasClients) {
           _scrollController.animateTo(
             0,
@@ -264,10 +330,22 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
           );
         }
       } else {
+        if (!_isAllFiveComplete) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Fill all parameters for all 5 parts (X1–X5) before submitting.'),
+              backgroundColor: Color(0xFFD97706),
+            ),
+          );
+          return;
+        }
         await ApiService.submitPdiReport(_reportId!);
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Complete PDI report (X1–X5) submitted for review')),
+          const SnackBar(
+            content: Text('Complete PDI report (X1–X5) submitted for review'),
+            backgroundColor: Color(0xFF059669),
+          ),
         );
         Navigator.pop(context);
       }
@@ -280,128 +358,435 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
     }
   }
 
+  Widget _buildHeaderBanner() {
+    final selectedPart = _parts.firstWhere(
+      (p) => p['id'] == _partId,
+      orElse: () => <String, dynamic>{},
+    );
+    final partLabel = selectedPart.isNotEmpty
+        ? '${selectedPart['part_number']} — ${selectedPart['part_name']}'
+        : 'Select Company & Part';
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFBFDBFE)),
+            ),
+            child: const Icon(
+              Icons.fact_check_rounded,
+              color: Color(0xFF2563EB),
+              size: 26,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Pre-Dispatch Inspection',
+                  style: TextStyle(
+                    color: Color(0xFF0F172A),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  _parameters.isNotEmpty
+                      ? '$partLabel  •  ${_parameters.length} params'
+                      : partLabel,
+                  style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: const Color(0xFFECFDF5),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xFFA7F3D0)),
+            ),
+            child: Text(
+              '${_completedSamples.length}/5 done',
+              style: const TextStyle(
+                color: Color(0xFF059669),
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSampleSelectorRow() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'PDI PART SAMPLES (X1 - X5)',
+          style: TextStyle(
+            color: Color(0xFF475569),
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+            letterSpacing: 1.0,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: List.generate(5, (index) {
+            final sampleNum = index + 1;
+            final isCompleted = _completedSamples.contains(sampleNum);
+            final isActive = sampleNum == _sample;
+            final isUnlocked = _isSampleUnlocked(sampleNum);
+
+            final Color bgColor;
+            final Color borderColor;
+            final Color fgColor;
+            final IconData iconData;
+
+            if (isActive) {
+              bgColor = const Color(0xFFEFF6FF);
+              borderColor = const Color(0xFF2563EB);
+              fgColor = const Color(0xFF2563EB);
+              iconData = Icons.play_circle_fill_rounded;
+            } else if (isCompleted) {
+              bgColor = const Color(0xFFECFDF5);
+              borderColor = const Color(0xFFA7F3D0);
+              fgColor = const Color(0xFF059669);
+              iconData = Icons.check_circle_rounded;
+            } else if (isUnlocked) {
+              bgColor = Colors.white;
+              borderColor = const Color(0xFFE2E8F0);
+              fgColor = const Color(0xFF475569);
+              iconData = Icons.play_arrow_rounded;
+            } else {
+              bgColor = const Color(0xFFF1F5F9);
+              borderColor = const Color(0xFFE2E8F0);
+              fgColor = const Color(0xFF94A3B8);
+              iconData = Icons.lock_outline_rounded;
+            }
+
+            return Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(right: sampleNum < 5 ? 8 : 0),
+                child: Material(
+                  color: bgColor,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () {
+                      if (!isUnlocked) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Complete all parameters for X${sampleNum - 1} first to unlock X$sampleNum.'),
+                            backgroundColor: const Color(0xFF475569),
+                            duration: const Duration(seconds: 2),
+                          ),
+                        );
+                        return;
+                      }
+                      setState(() => _sample = sampleNum);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: borderColor,
+                          width: isActive ? 1.8 : 1.0,
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(iconData, size: 18, color: fgColor),
+                          const SizedBox(height: 4),
+                          Text(
+                            'X$sampleNum',
+                            style: TextStyle(
+                              color: fgColor,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final canProceedCurrent = _isCurrentSampleComplete;
+    final canSubmitAll = _sample == 5 && _isAllFiveComplete;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('PDI Report')),
+      backgroundColor: const Color(0xFFF8FAFC),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 1,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_rounded, color: Color(0xFF0F172A)),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const Text(
+          'PDI Report',
+          style: TextStyle(
+            color: Color(0xFF0F172A),
+            fontWeight: FontWeight.bold,
+            fontSize: 18,
+          ),
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh_rounded, color: Color(0xFF2563EB)),
+            onPressed: _loadFinalOptions,
+          ),
+        ],
+      ),
       body: _loading && _parts.isEmpty && _error == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: CircularProgressIndicator(color: Color(0xFF2563EB)))
           : RefreshIndicator(
               onRefresh: _loadFinalOptions,
+              color: const Color(0xFF2563EB),
               child: ListView(
                 controller: _scrollController,
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(20),
                 children: [
-                  const Text('Pre-Dispatch Inspection', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 6),
-                  const Text('Select Company Name and Part to load Final Inspection parameters (X1 to X5).'),
+                  _buildHeaderBanner(),
                   const SizedBox(height: 16),
                   if (_error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Text(_error!, style: const TextStyle(color: Colors.red)),
-                    ),
-                  DropdownButtonFormField<String>(
-                    value: _selectedCompany,
-                    decoration: const InputDecoration(labelText: 'Company Name *', border: OutlineInputBorder()),
-                    items: [
-                      ..._companies.map((company) => DropdownMenuItem<String>(
-                            value: company,
-                            child: Text(company),
-                          )),
-                      const DropdownMenuItem<String>(
-                        value: _customCompanyKey,
-                        child: Text('+ Enter other company...'),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF2F2),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFFECACA)),
                       ),
-                    ],
-                    onChanged: (value) => setState(() => _selectedCompany = value),
-                  ),
-                  if (_selectedCompany == _customCompanyKey) ...[
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: _customCompanyController,
-                      decoration: const InputDecoration(
-                        labelText: 'Enter Company Name *',
-                        border: OutlineInputBorder(),
-                      ),
+                      child: Text(_error!, style: const TextStyle(color: Color(0xFFB91C1C), fontSize: 13)),
                     ),
-                  ],
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<int>(
-                    value: _partId,
-                    decoration: const InputDecoration(labelText: 'Part *', border: OutlineInputBorder()),
-                    items: _parts.map((part) => DropdownMenuItem<int>(
-                      value: part['id'] as int,
-                      child: Text('${part['part_number']} — ${part['part_name']}'),
-                    )).toList(),
-                    onChanged: _selectPart,
-                  ),
-                  if (_templates.length > 1) ...[
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<int>(
-                      value: _templateId,
-                      decoration: const InputDecoration(labelText: 'Final Inspection Operation', border: OutlineInputBorder()),
-                      items: _templates.map((op) {
-                        final opNum = (op['operation_number'] ?? '').toString().trim();
-                        final label = opNum.isNotEmpty ? 'Op $opNum — ${op['name']}' : '${op['name']}';
-                        return DropdownMenuItem<int>(
-                          value: op['id'] as int,
-                          child: Text(label),
-                        );
-                      }).toList(),
-                      onChanged: _loadTemplateReport,
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
                     ),
-                  ],
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _invoiceController,
-                    decoration: const InputDecoration(
-                      labelText: 'Invoice No. (optional)',
-                      border: OutlineInputBorder(),
+                    child: Column(
+                      children: [
+                        DropdownButtonFormField<String>(
+                          value: _selectedCompany,
+                          decoration: InputDecoration(
+                            labelText: 'Company Name *',
+                            filled: true,
+                            fillColor: const Color(0xFFF8FAFC),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          items: [
+                            ..._companies.map((company) => DropdownMenuItem<String>(
+                                  value: company,
+                                  child: Text(company),
+                                )),
+                            const DropdownMenuItem<String>(
+                              value: _customCompanyKey,
+                              child: Text('+ Enter other company...'),
+                            ),
+                          ],
+                          onChanged: (value) => setState(() => _selectedCompany = value),
+                        ),
+                        if (_selectedCompany == _customCompanyKey) ...[
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _customCompanyController,
+                            decoration: InputDecoration(
+                              labelText: 'Enter Company Name *',
+                              filled: true,
+                              fillColor: const Color(0xFFF8FAFC),
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<int>(
+                          value: _partId,
+                          decoration: InputDecoration(
+                            labelText: 'Part *',
+                            filled: true,
+                            fillColor: const Color(0xFFF8FAFC),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          items: _parts.map((part) => DropdownMenuItem<int>(
+                            value: part['id'] as int,
+                            child: Text('${part['part_number']} — ${part['part_name']}'),
+                          )).toList(),
+                          onChanged: _selectPart,
+                        ),
+                        if (_templates.length > 1) ...[
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<int>(
+                            value: _templateId,
+                            decoration: InputDecoration(
+                              labelText: 'Final Inspection Operation',
+                              filled: true,
+                              fillColor: const Color(0xFFF8FAFC),
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            items: _templates.map((op) {
+                              final opNum = (op['operation_number'] ?? '').toString().trim();
+                              final label = opNum.isNotEmpty ? 'Op $opNum — ${op['name']}' : '${op['name']}';
+                              return DropdownMenuItem<int>(
+                                value: op['id'] as int,
+                                child: Text(label),
+                              );
+                            }).toList(),
+                            onChanged: _loadTemplateReport,
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _invoiceController,
+                          decoration: InputDecoration(
+                            labelText: 'Invoice / Challan No. (optional)',
+                            filled: true,
+                            fillColor: const Color(0xFFF8FAFC),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   if (_parts.isEmpty && !_loading) ...[
                     const SizedBox(height: 16),
-                    const Card(
-                      child: Padding(
-                        padding: EdgeInsets.all(14),
-                        child: Text(
-                          'No Final Inspection parameters found. Upload and approve a Control Plan with "No Machine (PDI / Final)" assigned to Final Inspection operations.',
-                        ),
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: const Text(
+                        'No Final Inspection parameters found. Upload and approve a Control Plan with "No Machine (PDI / Final)" assigned to Final Inspection operations.',
+                        style: TextStyle(color: Color(0xFF475569), fontSize: 13),
                       ),
                     ),
                   ],
                   if (_loading && _parts.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    const LinearProgressIndicator(),
+                    const SizedBox(height: 16),
+                    const LinearProgressIndicator(color: Color(0xFF2563EB)),
                   ],
                   if (_parameters.isNotEmpty) ...[
-                    const SizedBox(height: 16),
-                    SegmentedButton<int>(
-                      segments: List.generate(5, (index) => ButtonSegment(value: index + 1, label: Text('X${index + 1}'))),
-                      selected: {_sample},
-                      onSelectionChanged: (value) => setState(() => _sample = value.first),
-                    ),
+                    const SizedBox(height: 20),
+                    _buildSampleSelectorRow(),
                     const SizedBox(height: 16),
                     ..._parameters.map((raw) {
                       final parameter = Map<String, dynamic>.from(raw as Map);
                       final id = parameter['id'] as int;
                       final key = '${id}_$_sample';
                       final visual = _isVisualParam(parameter);
+                      final filled = _isParamFilled(parameter, _sample);
                       final controller = _controllers.putIfAbsent(key, () => TextEditingController());
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text('${parameter['parameter_code']} — ${parameter['parameter_name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                            Text('${parameter['specification'] ?? ''} ${parameter['inspection_method'] ?? ''}', style: const TextStyle(color: Colors.grey)),
-                            const SizedBox(height: 8),
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: filled ? const Color(0xFFA7F3D0) : const Color(0xFFE2E8F0),
+                            width: filled ? 1.5 : 1.0,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.03),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEFF6FF),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    '${parameter['parameter_code']}',
+                                    style: const TextStyle(
+                                      color: Color(0xFF2563EB),
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '${parameter['parameter_name']}',
+                                    style: const TextStyle(
+                                      color: Color(0xFF0F172A),
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ),
+                                Icon(
+                                  filled ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                                  size: 18,
+                                  color: filled ? const Color(0xFF059669) : const Color(0xFF94A3B8),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              '${parameter['specification'] ?? ''}  ${parameter['inspection_method'] ?? ''}'.trim(),
+                              style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                            ),
+                            const SizedBox(height: 10),
                             visual
                                 ? DropdownButtonFormField<String>(
                                     key: ValueKey('pdi_visual_${id}_$_sample'),
                                     value: _visualJudgements[key] ?? 'pass',
-                                    decoration: const InputDecoration(labelText: 'Judgement', border: OutlineInputBorder()),
+                                    decoration: InputDecoration(
+                                      labelText: 'X$_sample Judgement',
+                                      filled: true,
+                                      fillColor: const Color(0xFFF8FAFC),
+                                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                                    ),
                                     items: const [
                                       DropdownMenuItem(value: 'pass', child: Text('Pass')),
                                       DropdownMenuItem(value: 'fail', child: Text('Fail')),
@@ -412,22 +797,65 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
                                 : TextField(
                                     controller: controller,
                                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                    decoration: InputDecoration(labelText: 'X$_sample value (${parameter['unit'] ?? ''})', border: const OutlineInputBorder()),
+                                    onChanged: (_) => setState(() {}),
+                                    decoration: InputDecoration(
+                                      labelText: 'X$_sample value (${parameter['unit'] ?? ''})',
+                                      filled: true,
+                                      fillColor: const Color(0xFFF8FAFC),
+                                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                                    ),
                                   ),
-                          ]),
+                          ],
                         ),
                       );
                     }),
                     const SizedBox(height: 8),
-                    FilledButton.icon(
-                      onPressed: _saving ? null : _nextOrSubmit,
-                      icon: Icon(_sample < 5 ? Icons.arrow_forward : Icons.send),
-                      label: Text(
-                        _saving
-                            ? 'Saving...'
-                            : _sample < 5
-                                ? 'Go to Next Report (X${_sample + 1})'
-                                : 'Submit Complete Report',
+                    if (_sample < 5 && !canProceedCurrent)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          'Fill all ${_parameters.length} parameters for X$_sample to unlock X${_sample + 1}.',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                        ),
+                      ),
+                    if (_sample == 5 && !canSubmitAll)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          'Fill all parameters for all 5 parts (X1–X5) to unlock Submit Report.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                        ),
+                      ),
+                    SizedBox(
+                      height: 50,
+                      child: ElevatedButton.icon(
+                        onPressed: _saving
+                            ? null
+                            : (_sample < 5
+                                ? (canProceedCurrent ? _nextOrSubmit : null)
+                                : (canSubmitAll ? _nextOrSubmit : null)),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _sample < 5 ? const Color(0xFF2563EB) : const Color(0xFF059669),
+                          disabledBackgroundColor: const Color(0xFFE2E8F0),
+                          disabledForegroundColor: const Color(0xFF94A3B8),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        icon: Icon(
+                          _sample < 5
+                              ? (canProceedCurrent ? Icons.lock_open_rounded : Icons.lock_outline_rounded)
+                              : (canSubmitAll ? Icons.send_rounded : Icons.lock_outline_rounded),
+                        ),
+                        label: Text(
+                          _saving
+                              ? 'Saving...'
+                              : _sample < 5
+                                  ? 'Save X$_sample & Unlock X${_sample + 1}'
+                                  : 'Submit Complete Report',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                        ),
                       ),
                     ),
                   ],
