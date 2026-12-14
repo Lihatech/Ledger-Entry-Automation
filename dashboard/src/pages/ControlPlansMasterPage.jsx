@@ -862,7 +862,9 @@ export default function ControlPlansMasterPage() {
                       <td style={{ padding: '9px 10px', fontWeight: 600, color: '#0F172A' }}>
                         {p.part_number || '—'}
                       </td>
-                      <td style={{ padding: '9px 10px', color: '#334155' }}>{p.operation_name || '—'}</td>
+                      <td style={{ padding: '9px 10px', color: '#334155' }}>
+                        {p.operation_number ? `Op ${p.operation_number}${p.operation_name ? ` — ${p.operation_name}` : ''}` : (p.operation_name || '—')}
+                      </td>
                       <td style={{ padding: '9px 10px', color: '#334155' }}>{p.machine_name || '—'}</td>
                       <td style={{ padding: '9px 10px', color: '#0F172A', fontWeight: 500 }}>{p.parameter_name}</td>
                       <td style={{ padding: '9px 10px', textTransform: 'capitalize', color: '#475569' }}>
