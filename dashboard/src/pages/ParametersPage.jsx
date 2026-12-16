@@ -246,6 +246,7 @@ export default function ParametersPage() {
     measurement_technique: '',
     sample_size: '',
     control_method: '',
+    send_to_operator: false,
   });
 
   // Fetch Users for Reviewer / Approver assignments
@@ -1101,6 +1102,7 @@ export default function ParametersPage() {
       sample_size: '5NOS/SHIFT',
       control_method: '1st PIECE & INPROCESS INSP.',
       voice_prompt: '',
+      send_to_operator: selectedTemplate?.inspection_type === 'hourly',
     });
     setShowAddParamModal(true);
   };
@@ -1128,6 +1130,7 @@ export default function ParametersPage() {
       sample_size: param.sample_size || '',
       control_method: param.control_method || '',
       voice_prompt: param.voice_prompt || '',
+      send_to_operator: Boolean(param.send_to_operator),
     });
     setShowAddParamModal(true);
   };
@@ -3319,6 +3322,22 @@ export default function ParametersPage() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Send to Operator checkbox */}
+                  {selectedTemplate?.inspection_type !== 'final' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 8, padding: '10px 12px' }}>
+                      <input
+                        type="checkbox"
+                        id="sendToOperator"
+                        checked={Boolean(paramForm.send_to_operator)}
+                        disabled={selectedTemplate?.inspection_type === 'hourly'}
+                        onChange={(e) => setParamForm({ ...paramForm, send_to_operator: e.target.checked })}
+                      />
+                      <label htmlFor="sendToOperator" style={{ cursor: 'pointer', fontSize: 13, color: '#1D4ED8', fontWeight: 600 }}>
+                        Send to Operator (Push to Operator Hourly &amp; Inspector; unticked = Inspector only)
+                      </label>
+                    </div>
+                  )}
 
                   {/* Critical checkbox */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 8, padding: '10px 12px' }}>

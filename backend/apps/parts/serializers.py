@@ -22,6 +22,7 @@ class ProcessParameterSerializer(serializers.ModelSerializer):
 
 class InspectionParameterSerializer(serializers.ModelSerializer):
     tolerance_range = serializers.ReadOnlyField()
+    send_to_operator = serializers.SerializerMethodField()
 
     class Meta:
         model  = InspectionParameter
@@ -31,9 +32,33 @@ class InspectionParameterSerializer(serializers.ModelSerializer):
             'upper_limit', 'lower_limit',
             'measurement_type', 'is_critical', 'sequence_order',
             'measurement_technique', 'sample_size', 'control_method',
-            'voice_prompt', 'tolerance_range',
+            'voice_prompt', 'tolerance_range', 'send_to_operator',
         ]
         read_only_fields = ['upper_limit', 'lower_limit']
+
+    def get_send_to_operator(self, obj):
+        tmpl = getattr(obj, 'template', None)
+        if not tmpl:
+            return False
+        if tmpl.inspection_type == InspectionTemplate.InspectionType.HOURLY:
+            return True
+        if tmpl.inspection_type != InspectionTemplate.InspectionType.FIRST_PIECE:
+            return False
+        qs = InspectionTemplate.objects.filter(
+            part_id=tmpl.part_id,
+            inspection_type=InspectionTemplate.InspectionType.HOURLY,
+            is_active=True,
+        )
+        if tmpl.operation_key:
+            qs = qs.filter(operation_key=tmpl.operation_key)
+        elif tmpl.operation_number is not None:
+            qs = qs.filter(operation_number=tmpl.operation_number)
+        else:
+            qs = qs.filter(name__iexact=tmpl.name)
+        return InspectionParameter.objects.filter(
+            template__in=qs,
+            parameter_name__iexact=obj.parameter_name,
+        ).exists()
 
 
 def get_user_display(user):
