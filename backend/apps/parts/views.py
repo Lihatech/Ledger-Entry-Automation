@@ -647,6 +647,83 @@ class ActiveTemplateView(APIView):
 
 
 # ─── Parameters ───────────────────────────────────────────────────────────
+def _find_sibling_hourly_template(template):
+    qs = InspectionTemplate.objects.filter(
+        part=template.part,
+        inspection_type=InspectionTemplate.InspectionType.HOURLY,
+        is_active=True,
+    )
+    if template.operation_key:
+        qs = qs.filter(operation_key=template.operation_key)
+    elif template.operation_number is not None:
+        qs = qs.filter(operation_number=template.operation_number)
+    else:
+        qs = qs.filter(name__iexact=template.name)
+    return qs.order_by('-version', '-id').first()
+
+
+def _sync_operator_parameter(template, param, send_to_operator, user, previous_name=None):
+    """Mirror a First Piece parameter into the sibling Hourly template when allocated to operator."""
+    if not template or template.inspection_type != InspectionTemplate.InspectionType.FIRST_PIECE:
+        return
+    hourly_tmpl = _find_sibling_hourly_template(template)
+    lookup_name = previous_name or param.parameter_name
+
+    if not send_to_operator:
+        if hourly_tmpl:
+            InspectionParameter.objects.filter(
+                template=hourly_tmpl,
+                parameter_name__iexact=lookup_name,
+            ).delete()
+        return
+
+    if not hourly_tmpl:
+        create_kwargs = dict(
+            part=template.part,
+            machine=template.machine,
+            name=template.name,
+            operation_number=template.operation_number,
+            cycle_time_mins=template.cycle_time_mins,
+            inspection_type=InspectionTemplate.InspectionType.HOURLY,
+            version=1,
+            status=InspectionTemplate.Status.APPROVED,
+            is_published=True,
+            is_active=True,
+            created_by=user,
+            approved_by=user,
+            approved_at=timezone.now(),
+        )
+        if template.operation_key:
+            create_kwargs['operation_key'] = template.operation_key
+        hourly_tmpl = InspectionTemplate.objects.create(**create_kwargs)
+
+    defaults = {
+        'parameter_code': param.parameter_code,
+        'parameter_name': param.parameter_name,
+        'unit': param.unit,
+        'nominal_value': param.nominal_value,
+        'upper_tolerance': param.upper_tolerance,
+        'lower_tolerance': param.lower_tolerance,
+        'measurement_type': param.measurement_type,
+        'is_critical': param.is_critical,
+        'sequence_order': param.sequence_order,
+        'measurement_technique': param.measurement_technique,
+        'sample_size': param.sample_size,
+        'control_method': param.control_method,
+        'voice_prompt': param.voice_prompt,
+    }
+    existing = InspectionParameter.objects.filter(
+        template=hourly_tmpl,
+        parameter_name__iexact=lookup_name,
+    ).first()
+    if existing:
+        for field, val in defaults.items():
+            setattr(existing, field, val)
+        existing.save()
+    else:
+        InspectionParameter.objects.create(template=hourly_tmpl, **defaults)
+
+
 class ParameterListCreateView(generics.ListCreateAPIView):
     """
     GET  /api/parts/templates/<template_id>/parameters/
@@ -663,7 +740,14 @@ class ParameterListCreateView(generics.ListCreateAPIView):
 
     def perform_create(self, serializer):
         template = InspectionTemplate.objects.get(pk=self.kwargs['template_id'])
-        serializer.save(template=template)
+        param = serializer.save(template=template)
+        if 'send_to_operator' in self.request.data:
+            _sync_operator_parameter(
+                template,
+                param,
+                bool(self.request.data.get('send_to_operator')),
+                self.request.user,
+            )
 
     def get_permissions(self):
         if self.request.method == 'POST':
@@ -675,6 +759,18 @@ class ParameterDetailView(generics.RetrieveUpdateDestroyAPIView):
     """GET/PUT/DELETE /api/parts/parameters/<id>/"""
     serializer_class   = InspectionParameterSerializer
     queryset           = InspectionParameter.objects.all()
+
+    def perform_update(self, serializer):
+        previous_name = serializer.instance.parameter_name
+        param = serializer.save()
+        if 'send_to_operator' in self.request.data:
+            _sync_operator_parameter(
+                param.template,
+                param,
+                bool(self.request.data.get('send_to_operator')),
+                self.request.user,
+                previous_name=previous_name,
+            )
 
     def get_permissions(self):
         if self.request.method in ['PUT', 'PATCH', 'DELETE']:
