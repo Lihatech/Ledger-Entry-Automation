@@ -55,10 +55,10 @@ class InspectionParameterSerializer(serializers.ModelSerializer):
             qs = qs.filter(operation_number=tmpl.operation_number)
         else:
             qs = qs.filter(name__iexact=tmpl.name)
-        return InspectionParameter.objects.filter(
-            template__in=qs,
-            parameter_name__iexact=obj.parameter_name,
-        ).exists()
+        param_qs = InspectionParameter.objects.filter(template__in=qs)
+        if obj.parameter_code:
+            return param_qs.filter(parameter_code__iexact=obj.parameter_code).exists()
+        return param_qs.filter(parameter_name__iexact=obj.parameter_name).exists()
 
 
 def get_user_display(user):

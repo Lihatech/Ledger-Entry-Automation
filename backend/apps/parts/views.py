@@ -669,12 +669,15 @@ def _sync_operator_parameter(template, param, send_to_operator, user, previous_n
     hourly_tmpl = _find_sibling_hourly_template(template)
     lookup_name = previous_name or param.parameter_name
 
+    def _match_qs(tmpl):
+        qs = InspectionParameter.objects.filter(template=tmpl)
+        if param.parameter_code:
+            return qs.filter(parameter_code__iexact=param.parameter_code)
+        return qs.filter(parameter_name__iexact=lookup_name)
+
     if not send_to_operator:
         if hourly_tmpl:
-            InspectionParameter.objects.filter(
-                template=hourly_tmpl,
-                parameter_name__iexact=lookup_name,
-            ).delete()
+            _match_qs(hourly_tmpl).delete()
         return
 
     if not hourly_tmpl:
@@ -712,10 +715,7 @@ def _sync_operator_parameter(template, param, send_to_operator, user, previous_n
         'control_method': param.control_method,
         'voice_prompt': param.voice_prompt,
     }
-    existing = InspectionParameter.objects.filter(
-        template=hourly_tmpl,
-        parameter_name__iexact=lookup_name,
-    ).first()
+    existing = _match_qs(hourly_tmpl).first()
     if existing:
         for field, val in defaults.items():
             setattr(existing, field, val)
