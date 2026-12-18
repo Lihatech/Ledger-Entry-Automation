@@ -1,0 +1,154 @@
+from datetime import date, timedelta
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from .models import ClientParty, ProductionPhase, PurchaseOrderItem
+
+User = get_user_model()
+
+
+class POManagerTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username='po_admin',
+            password='Password123!',
+            role='admin',
+            is_superuser=True,
+            is_staff=True,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.admin)
+
+    def test_default_phases_seeded(self):
+        self.assertTrue(ProductionPhase.objects.filter(name='Painting', default_lead_days=8).exists())
+        self.assertTrue(ProductionPhase.objects.filter(name='Casting', default_lead_days=3).exists())
+        self.assertTrue(ProductionPhase.objects.filter(name='Delivered', is_terminal=True).exists())
+
+    def test_create_po_item_and_receive_stock(self):
+        party = ClientParty.objects.create(name='Test Client')
+        casting = ProductionPhase.objects.get(slug='casting')
+        deliv = (date.today() + timedelta(days=5)).isoformat()
+        res = self.client.post('/api/purchase/items/', {
+            'po_number': '3349135',
+            'line_number': '7',
+            'client': party.id,
+            'is_urgent': True,
+            'drawing_number': '43241',
+            'item_name': 'ANCHORING FOOT',
+            'ordered_qty': 20,
+            'received_qty': 0,
+            'delivery_date': deliv,
+            'current_phase': casting.id,
+            'responsible_person': 'satish',
+        }, format='json')
+        self.assertEqual(res.status_code, 201)
+        item_id = res.data['id']
+
+        stock_res = self.client.post(f'/api/purchase/items/{item_id}/receive_stock/', {
+            'qty_delta': 5,
+            'challan_ref': 'CH-101',
+        }, format='json')
+        self.assertEqual(stock_res.status_code, 200)
+        self.assertEqual(stock_res.data['received_qty'], 5)
+        self.assertEqual(stock_res.data['pending_qty'], 15)
+
+    def test_feasibility_check_30_vs_45_days(self):
+        cnc = ProductionPhase.objects.get(slug='cnc')
+        painting = ProductionPhase.objects.get(slug='painting')
+        req_40 = (date.today() + timedelta(days=40)).isoformat()
+
+        r1 = self.client.post('/api/purchase/items/check_feasibility/', {
+            'ordered_qty': 10,
+            'requested_delivery_date': req_40,
+            'phase_ids': [cnc.id],
+        }, format='json')
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r1.data['baseline_days'], 30)
+        self.assertEqual(r1.data['verdict'], 'FEASIBLE')
+        self.assertNotEqual(date.fromisoformat(r1.data['suggested_delivery_date']).weekday(), 0)
+
+        r2 = self.client.post('/api/purchase/items/check_feasibility/', {
+            'ordered_qty': 10,
+            'requested_delivery_date': req_40,
+            'phase_ids': [cnc.id, painting.id],
+        }, format='json')
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r2.data['baseline_days'], 45)
+        self.assertEqual(r2.data['verdict'], 'DELAYED')
+
+    def test_csv_import_matching_google_sheet_format(self):
+        csv_content = (
+            'p.o no,line no-,,drg no,item name,qty,delivery date4,STATUS,supp/vend,resp,stock,party\n'
+            '3345752,4,U,2523204-02,ELBOWS,43,10/19/2026,casting,sun cast,satish,5 STOCK,Client Alpha\n'
+        ).encode('utf-8')
+        upload = SimpleUploadedFile('orders.csv', csv_content, content_type='text/csv')
+        res = self.client.post('/api/purchase/items/import_excel/', {'file': upload})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['created_count'], 1)
+        item = PurchaseOrderItem.objects.get(po_number='3345752')
+        self.assertTrue(item.is_urgent)
+        self.assertEqual(item.received_qty, 5)
+        self.assertEqual(item.client.name, 'Client Alpha')
+
+    def test_phase_deadline_and_send_reminder(self):
+        party = ClientParty.objects.create(name='Alert Client')
+        casting = ProductionPhase.objects.get(slug='casting')
+        deliv = (date.today() + timedelta(days=20)).isoformat()
+        res = self.client.post('/api/purchase/items/', {
+            'po_number': '999001',
+            'client': party.id,
+            'drawing_number': 'DRG-99',
+            'item_name': 'TEST RING',
+            'ordered_qty': 10,
+            'delivery_date': deliv,
+            'current_phase': casting.id,
+            'responsible_person': 'po_admin',
+        }, format='json')
+        self.assertEqual(res.status_code, 201)
+        self.assertIsNotNone(res.data['phase_deadline'])
+        self.assertEqual(res.data['days_in_phase'], 0)
+
+        rem_res = self.client.post(f"/api/purchase/items/{res.data['id']}/send_reminder/", {}, format='json')
+        self.assertEqual(rem_res.status_code, 200)
+        self.assertEqual(rem_res.data['sent_to'], 'po_admin')
+
+        ai_res = self.client.get('/api/purchase/items/ai_insights/')
+        self.assertEqual(ai_res.status_code, 200)
+        self.assertIn('executive_summary', ai_res.data)
+        self.assertIsInstance(ai_res.data['insights'], list)
+
+    def test_mobile_my_orders_and_handover_phase(self):
+        party = ClientParty.objects.create(name='Mobile Client')
+        casting = ProductionPhase.objects.get(slug='casting')
+        cnc = ProductionPhase.objects.get(slug='cnc')
+        op = User.objects.create_user(username='satish', password='Password123!', role='operator')
+        item = PurchaseOrderItem.objects.create(
+            po_number='777001',
+            client=party,
+            drawing_number='DRG-77',
+            item_name='SLEEVE',
+            ordered_qty=10,
+            delivery_date=date.today() + timedelta(days=10),
+            current_phase=casting,
+            responsible_person='satish',
+        )
+        op_client = APIClient()
+        op_client.force_authenticate(user=op)
+
+        my_res = op_client.get('/api/purchase/items/my_orders/')
+        self.assertEqual(my_res.status_code, 200)
+        self.assertEqual(my_res.data['count'], 1)
+        self.assertEqual(my_res.data['items'][0]['po_number'], '777001')
+
+        ho_res = op_client.post(f'/api/purchase/items/{item.id}/handover_phase/', {
+            'next_phase_id': cnc.id,
+            'next_responsible_person': 'po_admin',
+            'qty_delta': 4,
+            'notes': 'Casting done',
+        }, format='json')
+        self.assertEqual(ho_res.status_code, 200)
+        self.assertEqual(ho_res.data['phase_name'], 'CNC')
+        self.assertEqual(ho_res.data['responsible_person'], 'po_admin')
+        self.assertEqual(ho_res.data['received_qty'], 4)

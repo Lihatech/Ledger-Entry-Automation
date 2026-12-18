@@ -42,6 +42,7 @@ DOCUMENT_MANAGE = {
 USER_MANAGE = {'users.view', 'users.create', 'users.manage', 'roles.manage'}
 ISSUE_MANAGE = {'support.create', 'support.manage'}
 INVENTORY_VIEW = {'inventory.view'}
+PURCHASE_VIEW = {'purchase.po.view'}
 MASTER_DATABASE_VIEW = {'development.parameters.view'}
 MASTER_DATABASE_MANAGE = MASTER_DATABASE_VIEW | {'development.parameters.manage'}
 MASTER_DATABASE_MANAGE_ACTIONS = {'development.parameters.manage'}
@@ -82,6 +83,10 @@ ACCESS_GROUPS = [
         _permission('inventory.view', 'View inventory management', *INVENTORY_VIEW),
         _permission('inventory.manage', 'Manage inventory receipts and reconciliation'),
     ]),
+    ('Purchase Order Management', [
+        _permission('purchase.po.view', 'View PO Manager orders, delivery dates, and load', *PURCHASE_VIEW),
+        _permission('purchase.po.manage', 'Create, update, import, and manage PO Manager orders'),
+    ]),
 ]
 
 ACCESS_KEYS = {
@@ -105,6 +110,7 @@ OPERATIONAL_READ = {
 # older custom roles valid after the UI moved to View/Manage bundles.
 MANAGE_IMPLIES_VIEW = {
     'inventory.manage': {'inventory.view'},
+    'purchase.po.manage': {'purchase.po.view'},
     'production.daily.manage': {'production.daily.view'},
     'production.downtime.manage': {'production.downtime.view'},
     'production.jh.manage': {'production.jh.view'},

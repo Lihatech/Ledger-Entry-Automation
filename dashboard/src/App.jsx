@@ -38,6 +38,7 @@ const OEEReportPage = lazy(() => import('./pages/OEEReportPage'));
 const HRModulePage = lazy(() => import('./pages/HRModulePage'));
 const PurchaseModulePage = lazy(() => import('./pages/PurchaseModulePage'));
 const StoreModulePage = lazy(() => import('./pages/StoreModulePage'));
+const POManagerPage = lazy(() => import('./pages/POManagerPage'));
 const InventoryManagementPage = lazy(() => import('./pages/InventoryManagementPage'));
 const MaintenanceModulePage = lazy(() => import('./pages/MaintenanceModulePage'));
 const DevelopmentModulePage = lazy(() => import('./pages/DevelopmentModulePage'));
@@ -281,6 +282,14 @@ export default function App() {
         element={
           <ProtectedLayout pendingCount={pendingCount}>
             <PurchaseModulePage />
+          </ProtectedLayout>
+        }
+      />
+      <Route
+        path="/store/po-manager"
+        element={
+          <ProtectedLayout pendingCount={pendingCount}>
+            <POManagerPage />
           </ProtectedLayout>
         }
       />

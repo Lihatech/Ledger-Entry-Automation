@@ -26,6 +26,7 @@ urlpatterns = [
     path('api/', include('apps.tasks.urls')),
     path('api/support/', include('apps.support.urls')),
     path('api/inventory/', include('apps.inventory.urls')),
+    path('api/purchase/', include('apps.purchase.urls')),
 ]
 
 # Serve media files in development
