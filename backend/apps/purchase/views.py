@@ -1,0 +1,1118 @@
+import csv
+import io
+import json
+import os
+import re
+from datetime import date, datetime, timedelta
+
+import openpyxl
+import requests
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.db import transaction
+from django.db.models import Max, ProtectedError, Q
+from django.http import HttpResponse
+from django.utils import timezone
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from apps.parts.models import InspectionTemplate, Part
+from apps.users.permissions import HasAccess
+
+from .models import ClientParty, POItemPhaseLog, ProductionPhase, PurchaseOrderItem, Vendor
+from .serializers import (
+    ClientPartySerializer,
+    ProductionPhaseSerializer,
+    PurchaseOrderItemSerializer,
+    VendorSerializer,
+)
+
+PO_VIEW = 'purchase.po.view'
+PO_MANAGE = 'purchase.po.manage'
+
+PHASE_ALIASES = {
+    'm/c': 'Machining',
+    'mc': 'Machining',
+    'machining': 'Machining',
+    'cnc': 'CNC',
+    'vmc': 'VMC',
+    'casting': 'Casting',
+    'roughing': 'Roughing',
+    'drilling': 'Drilling',
+    'grinding': 'Grinding',
+    'griding': 'Grinding',
+    'painting': 'Painting',
+    'ready': 'Ready for Delivery',
+    'delivered': 'Delivered',
+}
+
+
+class POAccessMixin:
+    def get_permissions(self):
+        if getattr(self, 'action', None) in ('my_orders', 'handover_phase'):
+            return [IsAuthenticated()]
+        if self.request.method in ('GET', 'HEAD', 'OPTIONS'):
+            return [HasAccess(PO_VIEW)]
+        return [HasAccess(PO_MANAGE)]
+
+
+class ClientPartyViewSet(POAccessMixin, viewsets.ModelViewSet):
+    queryset = ClientParty.objects.all().order_by('name')
+    serializer_class = ClientPartySerializer
+    pagination_class = None
+
+
+class VendorViewSet(POAccessMixin, viewsets.ModelViewSet):
+    queryset = Vendor.objects.all().order_by('name')
+    serializer_class = VendorSerializer
+    pagination_class = None
+
+
+class ProductionPhaseViewSet(POAccessMixin, viewsets.ModelViewSet):
+    queryset = ProductionPhase.objects.all().order_by('sort_order', 'name')
+    serializer_class = ProductionPhaseSerializer
+    pagination_class = None
+
+    def destroy(self, request, *args, **kwargs):
+        try:
+            return super().destroy(request, *args, **kwargs)
+        except ProtectedError:
+            return Response(
+                {'error': 'Cannot delete this phase while PO items are assigned to it. Move those items to another phase first.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+
+def _parse_excel_date(val):
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, date):
+        return val
+    raw = str(val or '').strip()
+    if not raw:
+        return None
+    for fmt in ('%m/%d/%Y', '%d/%m/%Y', '%Y-%m-%d', '%d-%m-%Y', '%m-%d-%Y'):
+        try:
+            return datetime.strptime(raw, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _parse_stock_qty(val):
+    if val is None or val == '':
+        return 0
+    if isinstance(val, (int, float)):
+        return max(0, int(val))
+    m = re.search(r'(\d+)', str(val))
+    return int(m.group(1)) if m else 0
+
+
+def _resolve_phase(raw_status):
+    cleaned = str(raw_status or '').strip()
+    if not cleaned:
+        return ProductionPhase.objects.order_by('sort_order').first()
+    alias = PHASE_ALIASES.get(cleaned.lower(), cleaned)
+    phase = ProductionPhase.objects.filter(name__iexact=alias).first()
+    if not phase:
+        phase = ProductionPhase.objects.filter(slug__iexact=alias.lower().replace(' ', '-')).first()
+    if not phase:
+        phase = ProductionPhase.objects.create(
+            name=alias[:80],
+            color='#64748B',
+            default_lead_days=3,
+            sort_order=50,
+        )
+    return phase
+
+
+class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
+    serializer_class = PurchaseOrderItemSerializer
+    pagination_class = None
+
+    def get_queryset(self):
+        qs = (
+            PurchaseOrderItem.objects.select_related('client', 'current_phase', 'vendor', 'part')
+            .prefetch_related('logs__from_phase', 'logs__to_phase', 'logs__changed_by')
+            .all()
+        )
+        p = self.request.query_params
+        q = (p.get('search') or '').strip()
+        if q:
+            qs = qs.filter(
+                Q(po_number__icontains=q)
+                | Q(drawing_number__icontains=q)
+                | Q(item_name__icontains=q)
+                | Q(client__name__icontains=q)
+                | Q(vendor__name__icontains=q)
+                | Q(responsible_person__icontains=q)
+            )
+        if p.get('client'):
+            qs = qs.filter(client_id=p['client'])
+        if p.get('phase'):
+            qs = qs.filter(current_phase_id=p['phase'])
+        if p.get('vendor'):
+            qs = qs.filter(vendor_id=p['vendor'])
+        if p.get('responsible'):
+            qs = qs.filter(responsible_person__iexact=p['responsible'].strip())
+        if p.get('urgent') == 'true':
+            qs = qs.filter(is_urgent=True)
+        if p.get('outsourced') == 'true':
+            qs = qs.filter(is_outsourced=True)
+        elif p.get('outsourced') == 'false':
+            qs = qs.filter(is_outsourced=False)
+
+        urgency = (p.get('urgency') or '').strip().lower()
+        today = timezone.localdate()
+        if urgency == 'delivered':
+            qs = qs.filter(current_phase__is_terminal=True)
+        elif urgency == 'overdue':
+            qs = qs.filter(current_phase__is_terminal=False, delivery_date__lt=today)
+        elif urgency == 'due_7':
+            qs = qs.filter(
+                current_phase__is_terminal=False,
+                delivery_date__gte=today,
+                delivery_date__lte=today + timedelta(days=7),
+            )
+        elif urgency == 'due_15':
+            qs = qs.filter(
+                current_phase__is_terminal=False,
+                delivery_date__gt=today + timedelta(days=7),
+                delivery_date__lte=today + timedelta(days=15),
+            )
+        elif urgency == 'on_track':
+            qs = qs.filter(
+                current_phase__is_terminal=False,
+                delivery_date__gt=today + timedelta(days=15),
+            )
+        return qs.order_by('delivery_date', '-is_urgent', 'po_number', 'id')
+
+    def _link_part(self, drawing_number):
+        if not drawing_number:
+            return None
+        return Part.objects.filter(part_number__iexact=drawing_number.strip()).first()
+
+    def _default_phase_deadline(self, phase):
+        if phase and not phase.is_terminal and (phase.default_lead_days or 0) > 0:
+            return timezone.localdate() + timedelta(days=phase.default_lead_days)
+        return None
+
+    def perform_create(self, serializer):
+        drg = serializer.validated_data.get('drawing_number', '')
+        part = serializer.validated_data.get('part') or self._link_part(drg)
+        phase = serializer.validated_data.get('current_phase')
+        deadline = serializer.validated_data.get('phase_deadline') or self._default_phase_deadline(phase)
+        item = serializer.save(
+            created_by=self.request.user,
+            part=part,
+            phase_entered_at=timezone.now(),
+            phase_deadline=deadline,
+        )
+        POItemPhaseLog.objects.create(
+            po_item=item,
+            from_phase=None,
+            to_phase=item.current_phase,
+            vendor_name=item.vendor.name if item.vendor else '',
+            responsible_person=item.responsible_person,
+            qty_received_delta=item.received_qty,
+            challan_ref=item.tally_voucher_no,
+            remarks='Order created',
+            changed_by=self.request.user,
+        )
+
+    def perform_update(self, serializer):
+        old_item = self.get_object()
+        old_phase = old_item.current_phase
+        old_vendor = old_item.vendor.name if old_item.vendor else ''
+        old_resp = old_item.responsible_person
+        old_recv = old_item.received_qty
+
+        drg = serializer.validated_data.get('drawing_number', old_item.drawing_number)
+        part = serializer.validated_data.get('part') or self._link_part(drg)
+        new_phase = serializer.validated_data.get('current_phase', old_phase)
+        phase_changed = (old_phase.id if old_phase else None) != (new_phase.id if new_phase else None)
+
+        extra_kwargs = {'part': part}
+        if phase_changed:
+            extra_kwargs['phase_entered_at'] = timezone.now()
+            if 'phase_deadline' not in serializer.validated_data:
+                extra_kwargs['phase_deadline'] = self._default_phase_deadline(new_phase)
+
+        item = serializer.save(**extra_kwargs)
+
+        new_vendor = item.vendor.name if item.vendor else ''
+        if phase_changed or old_vendor != new_vendor or old_resp != item.responsible_person or old_recv != item.received_qty:
+            POItemPhaseLog.objects.create(
+                po_item=item,
+                from_phase=old_phase,
+                to_phase=item.current_phase,
+                vendor_name=new_vendor,
+                responsible_person=item.responsible_person,
+                qty_received_delta=item.received_qty - old_recv,
+                remarks='Updated order status / assignment',
+                changed_by=self.request.user,
+            )
+
+    @action(detail=True, methods=['post'])
+    def receive_stock(self, request, pk=None):
+        item = self.get_object()
+        try:
+            delta = int(request.data.get('qty_delta', 0))
+        except (TypeError, ValueError):
+            return Response({'error': 'Invalid quantity.'}, status=status.HTTP_400_BAD_REQUEST)
+        if delta <= 0:
+            return Response({'error': 'Received quantity must be greater than 0.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        challan_ref = str(request.data.get('challan_ref') or '').strip()
+        remarks = str(request.data.get('remarks') or '').strip()
+        item.received_qty = min(item.ordered_qty, (item.received_qty or 0) + delta)
+        item.save(update_fields=['received_qty', 'updated_at'])
+
+        POItemPhaseLog.objects.create(
+            po_item=item,
+            from_phase=item.current_phase,
+            to_phase=item.current_phase,
+            vendor_name=item.vendor.name if item.vendor else '',
+            responsible_person=item.responsible_person,
+            qty_received_delta=delta,
+            challan_ref=challan_ref,
+            remarks=remarks or f'Received {delta} pcs in stock',
+            changed_by=request.user,
+        )
+        return Response(self.get_serializer(item).data)
+
+    @action(detail=True, methods=['post'])
+    def send_reminder(self, request, pk=None):
+        item = self.get_object()
+        User = get_user_model()
+        recipient_id = request.data.get('recipient_id')
+        recipient = None
+        if recipient_id:
+            recipient = User.objects.filter(id=recipient_id, is_active=True).first()
+        elif item.responsible_person:
+            name = item.responsible_person.strip()
+            recipient = (
+                User.objects.filter(is_active=True)
+                .filter(
+                    Q(username__iexact=name)
+                    | Q(first_name__iexact=name)
+                    | Q(last_name__iexact=name)
+                )
+                .first()
+            )
+            if not recipient:
+                for u in User.objects.filter(is_active=True):
+                    if u.get_full_name().strip().lower() == name.lower():
+                        recipient = u
+                        break
+
+        if not recipient:
+            return Response(
+                {
+                    'error': (
+                        f'No active user account found for "{item.responsible_person or "unassigned"}". '
+                        'Please select a recipient user from the dropdown.'
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        phase_label = item.current_phase.name if item.current_phase else 'Current Phase'
+        custom_msg = str(request.data.get('message') or '').strip()
+        title = f'PO Phase Alert: {item.po_number} ({item.drawing_number})'
+        message = custom_msg or (
+            f'PO {item.po_number} ({item.drawing_number} · {item.item_name}) has been in '
+            f'"{phase_label}" for {item.days_in_phase} day(s)'
+            + (f' (Phase deadline: {item.phase_deadline.strftime("%d/%m/%Y")})' if item.phase_deadline else '')
+            + (f' at vendor {item.vendor.name}' if item.vendor else '')
+            + f'. Delivery date: {item.delivery_date.strftime("%d/%m/%Y")}.'
+        )
+
+        from apps.document_control.models import DCRNotification
+
+        notification = DCRNotification.objects.create(
+            recipient=recipient,
+            title=title,
+            message=message,
+            action_type=DCRNotification.ActionType.GENERAL,
+            action_url='/store/po-manager',
+        )
+        try:
+            channel_layer = get_channel_layer()
+            if channel_layer is not None:
+                async_to_sync(channel_layer.group_send)(
+                    f'user_notifications_{recipient.id}',
+                    {
+                        'type': 'task_assigned_notification',
+                        'data': {
+                            'id': notification.id,
+                            'title': notification.title,
+                            'message': notification.message,
+                            'action_type': notification.action_type,
+                            'action_url': notification.action_url,
+                            'is_read': notification.is_read,
+                            'created_at': notification.created_at.isoformat(),
+                        },
+                    },
+                )
+        except Exception:
+            pass
+
+        item.last_reminder_sent_at = timezone.now()
+        item.save(update_fields=['last_reminder_sent_at', 'updated_at'])
+        POItemPhaseLog.objects.create(
+            po_item=item,
+            from_phase=item.current_phase,
+            to_phase=item.current_phase,
+            vendor_name=item.vendor.name if item.vendor else '',
+            responsible_person=item.responsible_person,
+            remarks=f'In-app reminder sent to {recipient.get_full_name() or recipient.username}: {message}',
+            changed_by=request.user,
+        )
+        return Response({
+            'sent_to': recipient.get_full_name() or recipient.username,
+            'item': self.get_serializer(item).data,
+        })
+
+    @action(detail=False, methods=['post'])
+    def bulk_update(self, request):
+        ids = request.data.get('ids') or []
+        if not ids:
+            return Response({'error': 'No items selected.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        phase_id = request.data.get('current_phase')
+        vendor_id = request.data.get('vendor')
+        responsible = request.data.get('responsible_person')
+        is_outsourced = request.data.get('is_outsourced')
+
+        items = list(PurchaseOrderItem.objects.select_related('current_phase', 'vendor').filter(id__in=ids))
+        new_phase = ProductionPhase.objects.filter(id=phase_id).first() if phase_id else None
+        new_vendor = Vendor.objects.filter(id=vendor_id).first() if vendor_id else None
+
+        with transaction.atomic():
+            for item in items:
+                old_phase = item.current_phase
+                phase_changed = bool(new_phase and (not old_phase or old_phase.id != new_phase.id))
+                if new_phase:
+                    item.current_phase = new_phase
+                if phase_changed:
+                    item.phase_entered_at = timezone.now()
+                    item.phase_deadline = self._default_phase_deadline(new_phase)
+                if vendor_id is not None:
+                    item.vendor = new_vendor
+                if responsible is not None:
+                    item.responsible_person = str(responsible).strip()
+                if is_outsourced is not None:
+                    item.is_outsourced = bool(is_outsourced)
+                item.save()
+                POItemPhaseLog.objects.create(
+                    po_item=item,
+                    from_phase=old_phase,
+                    to_phase=item.current_phase,
+                    vendor_name=item.vendor.name if item.vendor else '',
+                    responsible_person=item.responsible_person,
+                    remarks='Bulk update',
+                    changed_by=request.user,
+                )
+        return Response({'updated_count': len(items)})
+
+    @action(detail=False, methods=['get'])
+    def summary(self, request):
+        today = timezone.localdate()
+        all_items = list(
+            PurchaseOrderItem.objects.select_related('client', 'current_phase', 'vendor').all()
+        )
+        open_items = [i for i in all_items if not (i.current_phase and i.current_phase.is_terminal)]
+
+        overdue = sum(1 for i in open_items if i.delivery_date < today)
+        due_7 = sum(1 for i in open_items if today <= i.delivery_date <= today + timedelta(days=7))
+        due_15 = sum(1 for i in open_items if today + timedelta(days=7) < i.delivery_date <= today + timedelta(days=15))
+        urgent = sum(1 for i in open_items if i.is_urgent)
+        outsourced = sum(1 for i in open_items if i.is_outsourced)
+        ready = sum(1 for i in open_items if i.current_phase and i.current_phase.slug == 'ready-for-delivery')
+
+        phase_map = {}
+        for ph in ProductionPhase.objects.filter(is_active=True).order_by('sort_order'):
+            phase_map[ph.id] = {
+                'id': ph.id,
+                'name': ph.name,
+                'color': ph.color,
+                'default_lead_days': ph.default_lead_days,
+                'is_terminal': ph.is_terminal,
+                'item_count': 0,
+                'pending_qty': 0,
+            }
+        for i in open_items:
+            if i.current_phase_id in phase_map:
+                phase_map[i.current_phase_id]['item_count'] += 1
+                phase_map[i.current_phase_id]['pending_qty'] += i.pending_qty
+
+        client_map = {}
+        vendor_map = {}
+        responsibles = set()
+        for i in open_items:
+            if i.responsible_person:
+                responsibles.add(i.responsible_person)
+            cm = client_map.setdefault(i.client_id, {
+                'id': i.client_id,
+                'name': i.client.name,
+                'open_items': 0,
+                'pending_qty': 0,
+                'overdue': 0,
+                'due_7': 0,
+            })
+            cm['open_items'] += 1
+            cm['pending_qty'] += i.pending_qty
+            if i.delivery_date < today:
+                cm['overdue'] += 1
+            elif i.delivery_date <= today + timedelta(days=7):
+                cm['due_7'] += 1
+
+            if i.vendor_id:
+                vm = vendor_map.setdefault(i.vendor_id, {
+                    'id': i.vendor_id,
+                    'name': i.vendor.name,
+                    'open_items': 0,
+                    'pending_qty': 0,
+                    'overdue': 0,
+                })
+                vm['open_items'] += 1
+                vm['pending_qty'] += i.pending_qty
+                if i.delivery_date < today:
+                    vm['overdue'] += 1
+
+        return Response({
+            'kpis': {
+                'total_open': len(open_items),
+                'total_pending_qty': sum(i.pending_qty for i in open_items),
+                'overdue': overdue,
+                'due_7': due_7,
+                'due_15': due_15,
+                'urgent': urgent,
+                'outsourced': outsourced,
+                'ready': ready,
+            },
+            'phase_load': list(phase_map.values()),
+            'client_summary': sorted(client_map.values(), key=lambda x: (-x['overdue'], -x['open_items'])),
+            'vendor_summary': sorted(vendor_map.values(), key=lambda x: (-x['open_items'], x['name'])),
+            'responsible_list': sorted(responsibles),
+        })
+
+    @action(detail=False, methods=['post'])
+    def check_feasibility(self, request):
+        """
+        Estimate whether a new client order can be delivered by requested_delivery_date.
+        Baseline rules:
+        - Painting required: 45 days baseline (Painting takes 7-8 days)
+        - No Painting: 30 days baseline (standard phases take 2-3 days each)
+        - Adjusted by existing open load in the selected phases.
+        """
+        today = timezone.localdate()
+        drawing_number = str(request.data.get('drawing_number') or '').strip()
+        try:
+            ordered_qty = max(1, int(request.data.get('ordered_qty') or 1))
+        except (TypeError, ValueError):
+            ordered_qty = 1
+
+        req_date = _parse_excel_date(request.data.get('requested_delivery_date'))
+        if not req_date:
+            return Response({'error': 'Please provide a valid requested delivery date.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        phase_ids = request.data.get('phase_ids') or []
+        requires_painting = bool(request.data.get('requires_painting'))
+
+        selected_phases = list(
+            ProductionPhase.objects.filter(id__in=phase_ids, is_terminal=False).order_by('sort_order')
+        ) if phase_ids else list(
+            ProductionPhase.objects.filter(is_active=True, is_terminal=False).order_by('sort_order')
+        )
+
+        if not requires_painting:
+            requires_painting = any('paint' in p.name.lower() for p in selected_phases)
+
+        baseline_days = 45 if requires_painting else 30
+        phase_days_sum = sum((p.default_lead_days or 3) for p in selected_phases)
+
+        open_in_phases = PurchaseOrderItem.objects.filter(
+            current_phase__in=selected_phases,
+            current_phase__is_terminal=False,
+            delivery_date__lte=req_date,
+        )
+        competing_count = open_in_phases.count()
+        competing_qty = sum(i.pending_qty for i in open_in_phases)
+
+        priority_count = open_in_phases.filter(Q(is_urgent=True) | Q(delivery_date__lt=today)).count()
+        normal_count = max(0, competing_count - priority_count)
+        load_buffer_days = (priority_count // 5) + (normal_count // 10)
+        estimated_days = max(baseline_days, phase_days_sum) + load_buffer_days
+
+        # Count forward estimated working days, skipping Mondays (weekday() == 0)
+        suggested_date = today
+        added_work_days = 0
+        while added_work_days < estimated_days:
+            suggested_date += timedelta(days=1)
+            if suggested_date.weekday() != 0:
+                added_work_days += 1
+
+        days_available = (req_date - today).days
+
+        linked_part = self._link_part(drawing_number)
+        cycle_mins = 0.0
+        if linked_part:
+            cycle_mins = sum(
+                float(t.cycle_time_mins or 0)
+                for t in InspectionTemplate.objects.filter(part=linked_part, is_active=True)
+            )
+        estimated_machining_hours = round((cycle_mins * ordered_qty) / 60.0, 1) if cycle_mins > 0 else None
+
+        if req_date >= suggested_date + timedelta(days=3):
+            verdict = 'FEASIBLE'
+        elif req_date >= suggested_date - timedelta(days=3):
+            verdict = 'TIGHT'
+        else:
+            verdict = 'DELAYED'
+
+        phase_breakdown = [
+            {
+                'id': p.id,
+                'name': p.name,
+                'lead_days': p.default_lead_days,
+                'open_items': open_in_phases.filter(current_phase=p).count(),
+            }
+            for p in selected_phases
+        ]
+
+        return Response({
+            'verdict': verdict,
+            'requires_painting': requires_painting,
+            'baseline_days': baseline_days,
+            'phase_days_sum': phase_days_sum,
+            'load_buffer_days': load_buffer_days,
+            'priority_items_count': priority_count,
+            'normal_items_count': normal_count,
+            'estimated_days': estimated_days,
+            'days_available': days_available,
+            'suggested_delivery_date': suggested_date.isoformat(),
+            'competing_items_count': competing_count,
+            'competing_pending_qty': competing_qty,
+            'linked_part_number': linked_part.part_number if linked_part else None,
+            'estimated_machining_hours': estimated_machining_hours,
+            'phase_breakdown': phase_breakdown,
+        })
+
+    @action(detail=False, methods=['post'])
+    def import_excel(self, request):
+        upload = request.FILES.get('file')
+        if not upload:
+            return Response({'error': 'Please upload an .xlsx or .csv file.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        filename = (upload.name or '').lower()
+        rows_to_import = []
+
+        if filename.endswith('.csv'):
+            decoded = upload.read().decode('utf-8-sig', errors='ignore')
+            reader = list(csv.reader(io.StringIO(decoded)))
+            rows_to_import.append(('Sheet1', reader))
+        else:
+            wb = openpyxl.load_workbook(upload, data_only=True)
+            for sname in wb.sheetnames:
+                ws = wb[sname]
+                sheet_rows = [[cell.value for cell in row] for row in ws.iter_rows()]
+                rows_to_import.append((sname, sheet_rows))
+
+        created_count = 0
+        skipped_count = 0
+
+        with transaction.atomic():
+            for sheet_name, sheet_rows in rows_to_import:
+                header_idx = None
+                col_map = {}
+                for idx, row in enumerate(sheet_rows):
+                    norm = [str(c or '').strip().lower() for c in row]
+                    if any('p.o' in c or c in ('po no', 'po_no', 'po number') for c in norm) and any('drg' in c or 'item' in c for c in norm):
+                        header_idx = idx
+                        for c_idx, cell_text in enumerate(norm):
+                            if 'p.o' in cell_text or cell_text in ('po no', 'po_no', 'po number'):
+                                col_map['po'] = c_idx
+                            elif 'line' in cell_text:
+                                col_map['line'] = c_idx
+                            elif 'drg' in cell_text or 'drawing' in cell_text:
+                                col_map['drg'] = c_idx
+                            elif 'item' in cell_text:
+                                col_map['item'] = c_idx
+                            elif 'qty' in cell_text:
+                                col_map['qty'] = c_idx
+                            elif 'delivery' in cell_text or 'date' in cell_text:
+                                col_map['date'] = c_idx
+                            elif 'status' in cell_text or 'phase' in cell_text:
+                                col_map['status'] = c_idx
+                            elif 'supp' in cell_text or 'vend' in cell_text:
+                                col_map['vendor'] = c_idx
+                            elif 'resp' in cell_text:
+                                col_map['resp'] = c_idx
+                            elif 'stock' in cell_text:
+                                col_map['stock'] = c_idx
+                            elif 'party' in cell_text or 'client' in cell_text:
+                                col_map['party'] = c_idx
+                        # Check for urgent flag column (usually between line and drg)
+                        if 'line' in col_map and 'drg' in col_map and col_map['drg'] - col_map['line'] == 2:
+                            col_map['urgent'] = col_map['line'] + 1
+                        break
+
+                if header_idx is None:
+                    continue
+
+                for row in sheet_rows[header_idx + 1:]:
+                    def _cell(key):
+                        ci = col_map.get(key)
+                        return row[ci] if ci is not None and ci < len(row) else None
+
+                    po_no = str(_cell('po') or '').strip()
+                    drg_no = str(_cell('drg') or '').strip()
+                    item_name = str(_cell('item') or '').strip()
+                    if not po_no or not (drg_no or item_name):
+                        skipped_count += 1
+                        continue
+
+                    deliv_date = _parse_excel_date(_cell('date')) or (timezone.localdate() + timedelta(days=30))
+                    try:
+                        qty = max(1, int(float(_cell('qty') or 1)))
+                    except (TypeError, ValueError):
+                        qty = 1
+
+                    stock_qty = min(qty, _parse_stock_qty(_cell('stock')))
+                    line_no = str(_cell('line') or '').strip()
+                    is_urgent = str(_cell('urgent') or '').strip().upper() == 'U'
+
+                    party_name = str(_cell('party') or '').strip()
+                    if not party_name:
+                        party_name = sheet_name if sheet_name.lower() not in ('sheet1', 'sheet 1', 'po') else 'General Client'
+                    client, _ = ClientParty.objects.get_or_create(name=party_name[:150])
+
+                    phase = _resolve_phase(_cell('status'))
+                    vendor_raw = str(_cell('vendor') or '').strip()
+                    vendor = None
+                    if vendor_raw:
+                        vendor, _ = Vendor.objects.get_or_create(name=vendor_raw[:150])
+
+                    resp = str(_cell('resp') or '').strip()
+                    requires_painting = 'paint' in phase.name.lower()
+                    linked_part = self._link_part(drg_no)
+
+                    item = PurchaseOrderItem.objects.create(
+                        po_number=po_no[:60],
+                        line_number=line_no[:20],
+                        client=client,
+                        is_urgent=is_urgent,
+                        drawing_number=drg_no[:100] or item_name[:100],
+                        part=linked_part,
+                        item_name=item_name[:255] or drg_no[:255],
+                        ordered_qty=qty,
+                        received_qty=stock_qty,
+                        delivery_date=deliv_date,
+                        requires_painting=requires_painting,
+                        current_phase=phase,
+                        phase_entered_at=timezone.now(),
+                        phase_deadline=self._default_phase_deadline(phase),
+                        is_outsourced=bool(vendor) or phase.default_is_outsourced,
+                        vendor=vendor,
+                        responsible_person=resp[:120],
+                        created_by=request.user,
+                    )
+                    POItemPhaseLog.objects.create(
+                        po_item=item,
+                        to_phase=phase,
+                        vendor_name=vendor.name if vendor else '',
+                        responsible_person=item.responsible_person,
+                        qty_received_delta=stock_qty,
+                        remarks=f'Imported from {upload.name} ({sheet_name})',
+                        changed_by=request.user,
+                    )
+                    created_count += 1
+
+        return Response({
+            'created_count': created_count,
+            'skipped_count': skipped_count,
+        })
+
+    @action(detail=False, methods=['get'])
+    def ai_insights(self, request):
+        """
+        Fact-verified AI Insights using Groq API (with deterministic fallback).
+        Cache key is tied to (item_count, max_updated_at) so any PO change invalidates stale insights.
+        """
+        today = timezone.localdate()
+        force_refresh = request.query_params.get('refresh') == 'true'
+        agg = PurchaseOrderItem.objects.aggregate(max_upd=Max('updated_at'))
+        total_count = PurchaseOrderItem.objects.count()
+        cache_key = f"po_ai_insights_{total_count}_{agg['max_upd'].isoformat() if agg['max_upd'] else 'empty'}_{today.isoformat()}"
+
+        if not force_refresh:
+            cached = cache.get(cache_key)
+            if cached:
+                return Response(cached)
+
+        open_items = list(
+            PurchaseOrderItem.objects.select_related('client', 'current_phase', 'vendor')
+            .filter(current_phase__is_terminal=False)
+            .order_by('delivery_date', '-is_urgent', 'id')
+        )
+
+        if not open_items:
+            payload = {
+                'source': 'Fact Engine',
+                'generated_at': timezone.now().isoformat(),
+                'executive_summary': 'No open purchase orders require attention right now.',
+                'insights': [],
+            }
+            cache.set(cache_key, payload, timeout=1800)
+            return Response(payload)
+
+        # 1. Build 100% verified fact records from live DB
+        overdue_items = [i for i in open_items if i.delivery_date < today]
+        urgent_items = [i for i in open_items if i.is_urgent]
+        due_soon_items = [i for i in open_items if today <= i.delivery_date <= today + timedelta(days=7)]
+        phase_overdue_items = [i for i in open_items if i.is_phase_overdue]
+
+        vendor_groups = {}
+        resp_groups = {}
+        item_lookup = {}
+        for i in open_items:
+            item_lookup[i.id] = {
+                'id': i.id,
+                'po_number': i.po_number,
+                'drawing_number': i.drawing_number,
+                'item_name': i.item_name,
+                'client_name': i.client.name if i.client else '',
+                'pending_qty': i.pending_qty,
+                'delivery_date': i.delivery_date.strftime('%d/%m/%Y'),
+                'days_remaining': i.days_remaining,
+                'phase_name': i.current_phase.name if i.current_phase else '',
+                'days_in_phase': i.days_in_phase,
+                'vendor_name': i.vendor.name if i.vendor else 'In-House',
+                'responsible_person': i.responsible_person or '',
+                'is_urgent': i.is_urgent,
+            }
+            if i.vendor_id:
+                vg = vendor_groups.setdefault(i.vendor.name, {'vendor': i.vendor.name, 'open_count': 0, 'overdue_count': 0, 'pending_qty': 0, 'top_item_ids': []})
+                vg['open_count'] += 1
+                vg['pending_qty'] += i.pending_qty
+                if i.delivery_date < today:
+                    vg['overdue_count'] += 1
+                if len(vg['top_item_ids']) < 3:
+                    vg['top_item_ids'].append(i.id)
+            if i.responsible_person:
+                rg = resp_groups.setdefault(i.responsible_person, {'person': i.responsible_person, 'open_count': 0, 'overdue_count': 0, 'urgent_count': 0, 'top_item_id': i.id})
+                rg['open_count'] += 1
+                if i.delivery_date < today:
+                    rg['overdue_count'] += 1
+                if i.is_urgent:
+                    rg['urgent_count'] += 1
+
+        facts_snapshot = {
+            'today': today.strftime('%d/%m/%Y'),
+            'totals': {
+                'open_items': len(open_items),
+                'overdue_items': len(overdue_items),
+                'due_within_7_days': len(due_soon_items),
+                'urgent_items': len(urgent_items),
+                'phase_overdue_items': len(phase_overdue_items),
+            },
+            'top_overdue_and_urgent': [item_lookup[i.id] for i in (overdue_items + [u for u in urgent_items if u not in overdue_items])[:10]],
+            'top_vendor_bottlenecks': sorted(vendor_groups.values(), key=lambda x: (-x['overdue_count'], -x['open_count']))[:5],
+            'by_responsible_person': sorted(resp_groups.values(), key=lambda x: (-x['overdue_count'], -x['open_count']))[:6],
+        }
+
+        # 2. Deterministic rule-based insights (always 100% factual, also serves as fallback)
+        deterministic_insights = []
+        for u in urgent_items[:3]:
+            d = item_lookup[u.id]
+            deterministic_insights.append({
+                'priority': 'HIGH',
+                'title': f"Urgent PO {d['po_number']} ({d['drawing_number']}) in {d['phase_name']}",
+                'instruction': (
+                    f"{d['item_name']} ({d['pending_qty']} pcs) is marked Urgent (U) and "
+                    + (f"is {abs(d['days_remaining'])}d overdue " if d['days_remaining'] < 0 else f"due in {d['days_remaining']}d ")
+                    + f"({d['delivery_date']}) at {d['vendor_name']}. Follow up immediately."
+                ),
+                'responsible_person': d['responsible_person'],
+                'primary_item_id': u.id,
+                'facts': [f"PO {d['po_number']}", f"{d['pending_qty']} pcs", d['phase_name'], d['vendor_name'], f"Due {d['delivery_date']}"],
+            })
+
+        for vg in facts_snapshot['top_vendor_bottlenecks'][:2]:
+            if vg['overdue_count'] > 0 or vg['open_count'] >= 5:
+                first_id = vg['top_item_ids'][0] if vg['top_item_ids'] else None
+                first_item = item_lookup.get(first_id, {})
+                deterministic_insights.append({
+                    'priority': 'HIGH' if vg['overdue_count'] > 0 else 'MEDIUM',
+                    'title': f"Vendor Bottleneck: {vg['vendor']} ({vg['open_count']} open / {vg['overdue_count']} overdue)",
+                    'instruction': (
+                        f"{vg['vendor']} currently holds {vg['open_count']} open PO items ({vg['pending_qty']} pcs), "
+                        f"with {vg['overdue_count']} past delivery date. Confirm dispatch schedule or split urgent batches."
+                    ),
+                    'responsible_person': first_item.get('responsible_person', ''),
+                    'primary_item_id': first_id,
+                    'facts': [vg['vendor'], f"{vg['open_count']} items", f"{vg['pending_qty']} pcs", f"{vg['overdue_count']} overdue"],
+                })
+
+        for ds in due_soon_items[:2]:
+            d = item_lookup[ds.id]
+            if not any(ins.get('primary_item_id') == ds.id for ins in deterministic_insights):
+                deterministic_insights.append({
+                    'priority': 'MEDIUM',
+                    'title': f"Due Soon: PO {d['po_number']} ({d['drawing_number']}) in {d['days_remaining']}d",
+                    'instruction': (
+                        f"{d['item_name']} ({d['pending_qty']} pcs) is due on {d['delivery_date']} and is still in "
+                        f"{d['phase_name']} ({d['vendor_name']}). Prioritize completion."
+                    ),
+                    'responsible_person': d['responsible_person'],
+                    'primary_item_id': ds.id,
+                    'facts': [f"PO {d['po_number']}", f"{d['days_remaining']}d left", d['phase_name'], d['vendor_name']],
+                })
+
+        exec_summary = (
+            f"{len(open_items)} open PO items ({sum(i.pending_qty for i in open_items)} pcs): "
+            f"{len(overdue_items)} overdue, {len(due_soon_items)} due within 7 days, and {len(urgent_items)} marked Urgent."
+        )
+        source_label = 'Fact Engine (Deterministic)'
+        final_insights = deterministic_insights[:6]
+
+        # 3. Call Groq AI if GROQ_API_KEY is configured, strictly grounded in facts_snapshot
+        groq_key = (os.environ.get('GROQ_API_KEY') or '').strip()
+        groq_model = (os.environ.get('GROQ_MODEL') or 'llama-3.3-70b-versatile').strip()
+        if groq_key:
+            try:
+                system_prompt = (
+                    "You are a manufacturing production & PO analyst. "
+                    "Given ONLY the verified JSON data below, write a concise executive_summary (1-2 sentences) "
+                    "and 4 to 6 prioritized action cards in strict JSON format: "
+                    '{"executive_summary": "...", "insights": [{"priority": "HIGH|MEDIUM", "title": "...", "instruction": "...", "responsible_person": "...", "primary_item_id": <int from input>}]}. '
+                    "CRITICAL RULES: "
+                    "1. Use ONLY exact PO numbers, quantities, dates, vendor names, phase names, responsible persons, and primary_item_id values present in the JSON. "
+                    "2. NEVER invent, estimate, or alter any number, date, or ID. "
+                    "3. Keep instructions clear, direct, and actionable for the admin and responsible person."
+                )
+                resp = requests.post(
+                    'https://api.groq.com/openai/v1/chat/completions',
+                    headers={
+                        'Authorization': f'Bearer {groq_key}',
+                        'Content-Type': 'application/json',
+                    },
+                    json={
+                        'model': groq_model,
+                        'temperature': 0.1,
+                        'response_format': {'type': 'json_object'},
+                        'messages': [
+                            {'role': 'system', 'content': system_prompt},
+                            {'role': 'user', 'content': json.dumps(facts_snapshot)},
+                        ],
+                    },
+                    timeout=15,
+                )
+                if resp.status_code == 200:
+                    raw_content = resp.json()['choices'][0]['message']['content']
+                    parsed = json.loads(raw_content)
+                    ai_cards = []
+                    for card in (parsed.get('insights') or [])[:6]:
+                        pid = card.get('primary_item_id')
+                        if pid in item_lookup:
+                            real = item_lookup[pid]
+                            ai_cards.append({
+                                'priority': 'HIGH' if str(card.get('priority')).upper() == 'HIGH' else 'MEDIUM',
+                                'title': str(card.get('title') or '').strip() or f"PO {real['po_number']} ({real['drawing_number']})",
+                                'instruction': str(card.get('instruction') or '').strip(),
+                                'responsible_person': real['responsible_person'] or str(card.get('responsible_person') or ''),
+                                'primary_item_id': pid,
+                                'facts': [
+                                    f"PO {real['po_number']}",
+                                    f"{real['pending_qty']} pcs",
+                                    real['phase_name'],
+                                    real['vendor_name'],
+                                    f"Due {real['delivery_date']}",
+                                ],
+                            })
+                    if ai_cards:
+                        final_insights = ai_cards
+                        if parsed.get('executive_summary'):
+                            exec_summary = str(parsed['executive_summary']).strip()
+                        source_label = f'Groq AI ({groq_model}) · Fact-Verified'
+            except Exception:
+                pass
+
+        payload = {
+            'source': source_label,
+            'generated_at': timezone.now().isoformat(),
+            'totals': facts_snapshot['totals'],
+            'executive_summary': exec_summary,
+            'insights': final_insights,
+        }
+        cache.set(cache_key, payload, timeout=1800)
+        return Response(payload)
+
+    @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
+    def my_orders(self, request):
+        """Return open PO items allocated to the logged-in user + phases & users for handover."""
+        user = request.user
+        candidates = {
+            (user.username or '').strip(),
+            (user.first_name or '').strip(),
+            (user.last_name or '').strip(),
+            (user.get_full_name() or '').strip(),
+        }
+        candidates = {c for c in candidates if c}
+
+        qs = (
+            PurchaseOrderItem.objects.select_related('client', 'current_phase', 'vendor', 'part')
+            .prefetch_related('logs__from_phase', 'logs__to_phase', 'logs__changed_by')
+            .filter(current_phase__is_terminal=False)
+            .order_by('delivery_date', '-is_urgent', 'id')
+        )
+        if candidates:
+            q_filter = Q()
+            for name in candidates:
+                q_filter |= Q(responsible_person__iexact=name)
+            my_items = list(qs.filter(q_filter))
+        else:
+            my_items = []
+
+        User = get_user_model()
+        users_data = [
+            {
+                'id': u.id,
+                'username': u.username,
+                'full_name': (u.get_full_name() or u.username).strip(),
+                'role': u.role,
+            }
+            for u in User.objects.filter(is_active=True).order_by('first_name', 'username')
+        ]
+        phases_data = ProductionPhaseSerializer(
+            ProductionPhase.objects.filter(is_active=True).order_by('sort_order', 'name'),
+            many=True,
+        ).data
+
+        return Response({
+            'count': len(my_items),
+            'items': self.get_serializer(my_items, many=True).data,
+            'phases': phases_data,
+            'users': users_data,
+        })
+
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    def handover_phase(self, request, pk=None):
+        """Allow the responsible user to move a PO item to the next phase & assign next responsible person."""
+        item = self.get_object()
+        next_phase_id = request.data.get('next_phase_id')
+        next_resp = str(request.data.get('next_responsible_person') or '').strip()
+        notes = str(request.data.get('notes') or '').strip()
+
+        next_phase = ProductionPhase.objects.filter(id=next_phase_id, is_active=True).first()
+        if not next_phase:
+            return Response({'error': 'Please select a valid next phase.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not next_phase.is_terminal and not next_resp:
+            return Response({'error': 'Please select or enter the next responsible person.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        qty_delta = 0
+        if request.data.get('qty_delta'):
+            try:
+                qty_delta = max(0, int(request.data.get('qty_delta')))
+            except (TypeError, ValueError):
+                qty_delta = 0
+
+        old_phase = item.current_phase
+        phase_changed = not old_phase or old_phase.id != next_phase.id
+        item.current_phase = next_phase
+        if phase_changed:
+            item.phase_entered_at = timezone.now()
+            item.phase_deadline = self._default_phase_deadline(next_phase)
+        if next_resp:
+            item.responsible_person = next_resp[:120]
+        if qty_delta > 0:
+            item.received_qty = min(item.ordered_qty, (item.received_qty or 0) + qty_delta)
+        item.save()
+
+        POItemPhaseLog.objects.create(
+            po_item=item,
+            from_phase=old_phase,
+            to_phase=next_phase,
+            vendor_name=item.vendor.name if item.vendor else '',
+            responsible_person=item.responsible_person,
+            qty_received_delta=qty_delta,
+            remarks=notes or f'Handed over via mobile app to {item.responsible_person}',
+            changed_by=request.user,
+        )
+
+        # Notify next responsible user in-app if matched
+        if next_resp:
+            User = get_user_model()
+            recipient = (
+                User.objects.filter(is_active=True)
+                .filter(Q(username__iexact=next_resp) | Q(first_name__iexact=next_resp))
+                .first()
+            )
+            if not recipient:
+                for u in User.objects.filter(is_active=True):
+                    if u.get_full_name().strip().lower() == next_resp.lower():
+                        recipient = u
+                        break
+            if recipient and recipient.id != request.user.id:
+                try:
+                    from apps.document_control.models import DCRNotification
+                    DCRNotification.objects.create(
+                        recipient=recipient,
+                        title=f'PO Assigned: {item.po_number} ({item.drawing_number})',
+                        message=(
+                            f'{request.user.get_full_name() or request.user.username} moved PO {item.po_number} '
+                            f'to "{next_phase.name}" and assigned it to you.'
+                        ),
+                        action_type=DCRNotification.ActionType.GENERAL,
+                        action_url='/store/po-manager',
+                    )
+                except Exception:
+                    pass
+
+        return Response(self.get_serializer(item).data)
+
+    @action(detail=False, methods=['get'])
+    def export_excel(self, request):
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = 'PO Manager'
+        headers = [
+            'PO No.', 'Line No.', 'Urgent', 'Client / Party', 'Drawing No.',
+            'Item Name', 'Ordered Qty', 'Received Stock', 'Pending Qty',
+            'Delivery Date', 'Phase / Status', 'Outsourced', 'Vendor',
+            'Responsible', 'Painting (45d)',
+        ]
+        ws.append(headers)
+        for item in self.get_queryset():
+            ws.append([
+                item.po_number,
+                item.line_number,
+                'U' if item.is_urgent else '',
+                item.client.name if item.client else '',
+                item.drawing_number,
+                item.item_name,
+                item.ordered_qty,
+                item.received_qty,
+                item.pending_qty,
+                item.delivery_date.strftime('%d/%m/%Y') if item.delivery_date else '',
+                item.current_phase.name if item.current_phase else '',
+                'Yes' if item.is_outsourced else 'No',
+                item.vendor.name if item.vendor else '',
+                item.responsible_person,
+                'Yes' if item.requires_painting else 'No',
+            ])
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        resp = HttpResponse(
+            buf.getvalue(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        resp['Content-Disposition'] = 'attachment; filename="po_manager_export.xlsx"'
+        return resp

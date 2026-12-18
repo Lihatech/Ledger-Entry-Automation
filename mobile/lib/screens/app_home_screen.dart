@@ -22,6 +22,7 @@ import 'document_control_screen.dart';
 import 'bug_report_screen.dart';
 import 'run_chart_screen.dart';
 import 'pdi_report_screen.dart';
+import 'my_po_orders_screen.dart';
 
 class AppHomeScreen extends StatefulWidget {
   const AppHomeScreen({super.key});
@@ -1418,6 +1419,25 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                         },
                       ),
 
+                      // Operator Card 6b: My PO Orders
+                      _buildSoftPastelCard(
+                        title: 'My PO Orders',
+                        description:
+                            'View PO phases assigned to you and hand over to the next phase',
+                        icon: Icons.assignment_ind_rounded,
+                        bgColor: const Color(0xFFF5F3FF),
+                        borderColor: const Color(0xFFDDD6FE),
+                        iconColor: const Color(0xFF7C3AED),
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const MyPOOrdersScreen(),
+                            ),
+                          );
+                        },
+                      ),
+
                       // Operator Card 7: 100% critical-parameter run chart
                       _buildSoftPastelCard(
                         title: 'Run Chart',
@@ -1548,6 +1568,25 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                             context,
                             MaterialPageRoute(
                               builder: (_) => const TasksScreen(),
+                            ),
+                          );
+                        },
+                      ),
+
+                      // Inspector / Supervisor Card 7: My PO Orders
+                      _buildSoftPastelCard(
+                        title: 'My PO Orders',
+                        description:
+                            'View PO phases assigned to you and hand over to the next phase',
+                        icon: Icons.assignment_ind_rounded,
+                        bgColor: const Color(0xFFF5F3FF),
+                        borderColor: const Color(0xFFDDD6FE),
+                        iconColor: const Color(0xFF7C3AED),
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const MyPOOrdersScreen(),
                             ),
                           );
                         },

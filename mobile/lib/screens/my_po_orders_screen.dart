@@ -1,0 +1,486 @@
+import 'package:flutter/material.dart';
+import '../services/api_service.dart';
+
+class MyPOOrdersScreen extends StatefulWidget {
+  const MyPOOrdersScreen({super.key});
+
+  @override
+  State<MyPOOrdersScreen> createState() => _MyPOOrdersScreenState();
+}
+
+class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
+  bool _loading = true;
+  String? _error;
+  List<Map<String, dynamic>> _items = [];
+  List<Map<String, dynamic>> _phases = [];
+  List<Map<String, dynamic>> _users = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadData();
+  }
+
+  Future<void> _loadData() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await ApiService.getMyPOOrders();
+      if (!mounted) return;
+      setState(() {
+        _items = List<Map<String, dynamic>>.from(data['items'] ?? []);
+        _phases = List<Map<String, dynamic>>.from(data['phases'] ?? []);
+        _users = List<Map<String, dynamic>>.from(data['users'] ?? []);
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString().replaceFirst('Exception: ', '');
+        _loading = false;
+      });
+    }
+  }
+
+  String _formatDate(String? raw) {
+    if (raw == null || raw.isEmpty) return '—';
+    final parts = raw.split('T').first.split('-');
+    if (parts.length == 3) return '${parts[2]}/${parts[1]}/${parts[0]}';
+    return raw;
+  }
+
+  Color _parseHexColor(String? hex, {Color fallback = const Color(0xFF2563EB)}) {
+    if (hex == null || hex.isEmpty) return fallback;
+    final clean = hex.replaceAll('#', '');
+    if (clean.length == 6) {
+      return Color(int.parse('FF$clean', radix: 16));
+    }
+    return fallback;
+  }
+
+  void _openHandoverSheet(Map<String, dynamic> item) {
+    final currentPhaseId = item['current_phase'] as int?;
+    int? selectedPhaseId;
+    if (_phases.isNotEmpty) {
+      final curIdx = _phases.indexWhere((p) => p['id'] == currentPhaseId);
+      if (curIdx >= 0 && curIdx + 1 < _phases.length) {
+        selectedPhaseId = _phases[curIdx + 1]['id'] as int?;
+      } else {
+        selectedPhaseId = _phases.first['id'] as int?;
+      }
+    }
+
+    String selectedUser = '';
+    final customRespCtrl = TextEditingController();
+    final qtyCtrl = TextEditingController();
+    final notesCtrl = TextEditingController();
+    bool submitting = false;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final selPhase = _phases.firstWhere(
+            (p) => p['id'] == selectedPhaseId,
+            orElse: () => <String, dynamic>{},
+          );
+          final isTerminal = selPhase['is_terminal'] == true;
+
+          return Padding(
+            padding: EdgeInsets.only(
+              left: 20,
+              right: 20,
+              top: 20,
+              bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Complete & Move PO ${item['po_number']}',
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF0F172A),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    '${item['drawing_number']} · ${item['item_name']}',
+                    style: const TextStyle(fontSize: 13, color: Color(0xFF475569)),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Next Phase *',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
+                  ),
+                  const SizedBox(height: 6),
+                  DropdownButtonFormField<int>(
+                    value: selectedPhaseId,
+                    decoration: InputDecoration(
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                    items: _phases
+                        .map(
+                          (p) => DropdownMenuItem<int>(
+                            value: p['id'] as int,
+                            child: Text(p['name']?.toString() ?? ''),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) => setSheetState(() => selectedPhaseId = v),
+                  ),
+                  if (!isTerminal) ...[
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Next Responsible Person *',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
+                    ),
+                    const SizedBox(height: 6),
+                    DropdownButtonFormField<String>(
+                      value: selectedUser.isEmpty ? null : selectedUser,
+                      hint: const Text('Select user (or type name below)'),
+                      decoration: InputDecoration(
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      ),
+                      items: _users
+                          .map((u) {
+                            final label = (u['full_name'] ?? u['username'] ?? '').toString();
+                            final val = (u['username'] ?? label).toString();
+                            return DropdownMenuItem<String>(
+                              value: val,
+                              child: Text('$label (${u['role']})'),
+                            );
+                          })
+                          .toList(),
+                      onChanged: (v) {
+                        setSheetState(() {
+                          selectedUser = v ?? '';
+                          if (selectedUser.isNotEmpty) customRespCtrl.clear();
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: customRespCtrl,
+                      decoration: InputDecoration(
+                        hintText: 'Or type responsible name',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      ),
+                      onChanged: (_) => setSheetState(() {}),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: qtyCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: 'Stock Received Now (Optional)',
+                      hintText: 'Pending: ${item['pending_qty']} pcs',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: notesCtrl,
+                    maxLines: 2,
+                    decoration: InputDecoration(
+                      labelText: 'Notes (Optional)',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF2563EB),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      onPressed: submitting || selectedPhaseId == null
+                          ? null
+                          : () async {
+                              final nextResp = customRespCtrl.text.trim().isNotEmpty
+                                  ? customRespCtrl.text.trim()
+                                  : selectedUser.trim();
+                              if (!isTerminal && nextResp.isEmpty) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Please select or enter the next responsible person.')),
+                                );
+                                return;
+                              }
+                              setSheetState(() => submitting = true);
+                              try {
+                                await ApiService.handoverPOPhase(
+                                  item['id'] as int,
+                                  nextPhaseId: selectedPhaseId!,
+                                  nextResponsiblePerson: nextResp,
+                                  notes: notesCtrl.text,
+                                  qtyDelta: int.tryParse(qtyCtrl.text.trim()),
+                                );
+                                if (!mounted) return;
+                                Navigator.pop(ctx);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('PO phase updated & synced to dashboard.'),
+                                    backgroundColor: Color(0xFF059669),
+                                  ),
+                                );
+                                _loadData();
+                              } catch (e) {
+                                setSheetState(() => submitting = false);
+                                if (!mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(e.toString().replaceFirst('Exception: ', '')),
+                                    backgroundColor: const Color(0xFFDC2626),
+                                  ),
+                                );
+                              }
+                            },
+                      child: submitting
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Text(
+                              'Submit & Update PO',
+                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                            ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final overdueCount = _items.where((i) => (i['days_remaining'] ?? 0) < 0).length;
+    final urgentCount = _items.where((i) => i['is_urgent'] == true).length;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_rounded, color: Color(0xFF0F172A), size: 20),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const Text(
+          'My PO Orders',
+          style: TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w700, fontSize: 18),
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh_rounded, color: Color(0xFF2563EB)),
+            onPressed: _loadData,
+          ),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFDC2626))),
+                        const SizedBox(height: 12),
+                        ElevatedButton(onPressed: _loadData, child: const Text('Retry')),
+                      ],
+                    ),
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: _loadData,
+                  child: ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEFF6FF),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFBFDBFE)),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${_items.length} PO(s) Allocated to You',
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF1E3A8A),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '$overdueCount overdue · $urgentCount urgent',
+                                  style: const TextStyle(fontSize: 12.5, color: Color(0xFF1D4ED8), fontWeight: FontWeight.w600),
+                                ),
+                              ],
+                            ),
+                            const Icon(Icons.assignment_ind_rounded, size: 32, color: Color(0xFF2563EB)),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      if (_items.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.all(32),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: const Column(
+                            children: [
+                              Icon(Icons.check_circle_outline_rounded, size: 44, color: Color(0xFF059669)),
+                              SizedBox(height: 10),
+                              Text(
+                                'No pending PO items assigned to you right now.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        ..._items.map((item) {
+                          final phaseColor = _parseHexColor(item['phase_color']?.toString());
+                          final daysRem = (item['days_remaining'] as num?)?.toInt() ?? 0;
+                          final isOverdue = daysRem < 0;
+                          final isUrgent = item['is_urgent'] == true;
+
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            padding: const EdgeInsets.all(15),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: isOverdue ? const Color(0xFFFCA5A5) : const Color(0xFFE2E8F0)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    if (isUrgent)
+                                      Container(
+                                        margin: const EdgeInsets.only(right: 6),
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFFEE2E2),
+                                          borderRadius: BorderRadius.circular(6),
+                                        ),
+                                        child: const Text(
+                                          'URGENT',
+                                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFFB91C1C)),
+                                        ),
+                                      ),
+                                    Expanded(
+                                      child: Text(
+                                        'PO ${item['po_number']} · ${item['client_name'] ?? ''}',
+                                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: phaseColor.withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        item['phase_name']?.toString() ?? '',
+                                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: phaseColor),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  '${item['drawing_number']} — ${item['item_name']}',
+                                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'Qty: ${item['received_qty']}/${item['ordered_qty']} (${item['pending_qty']} pending)',
+                                      style: const TextStyle(fontSize: 12, color: Color(0xFF475569), fontWeight: FontWeight.w600),
+                                    ),
+                                    Text(
+                                      'Due: ${_formatDate(item['delivery_date']?.toString())} (${isOverdue ? '${daysRem.abs()}d late' : '${daysRem}d left'})',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: isOverdue ? const Color(0xFFB91C1C) : const Color(0xFF047857),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: ElevatedButton.icon(
+                                    icon: const Icon(Icons.arrow_forward_rounded, size: 17),
+                                    label: const Text('Complete Phase & Hand Over'),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFF0F172A),
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(vertical: 10),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                                    ),
+                                    onPressed: () => _openHandoverSheet(item),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
+                    ],
+                  ),
+                ),
+    );
+  }
+}

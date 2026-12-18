@@ -1,0 +1,1490 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Bell,
+  Calendar,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  Download,
+  Factory,
+  History,
+  Layers,
+  Loader2,
+  PackagePlus,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Sliders,
+  Sparkles,
+  Trash2,
+  Truck,
+  Upload,
+  Users,
+  X,
+} from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import Header from '../components/layout/Header';
+import Breadcrumbs from '../components/layout/Breadcrumbs';
+import {
+  bulkUpdatePOItems,
+  checkPOFeasibility,
+  createPOClient,
+  createPOItem,
+  createPOVendor,
+  createPOPhase,
+  deletePOItem,
+  deletePOPhase,
+  exportPOExcel,
+  getPOClients,
+  getPOItems,
+  getPOAIInsights,
+  getPOPhases,
+  getPOSummary,
+  getPOVendors,
+  importPOExcel,
+  receivePOStock,
+  sendPOReminder,
+  updatePOItem,
+  updatePOPhase,
+} from '../api/purchase';
+import api from '../api/axios';
+
+const URGENCY_BADGES = {
+  overdue: { label: 'Overdue', bg: '#FEE2E2', color: '#B91C1C', border: '#FCA5A5' },
+  due_7: { label: 'Due ≤ 7d', bg: '#FFEDD5', color: '#C2410C', border: '#FDBA74' },
+  due_15: { label: 'Due ≤ 15d', bg: '#FEF3C7', color: '#B45309', border: '#FCD34D' },
+  on_track: { label: 'On Track', bg: '#ECFDF5', color: '#047857', border: '#A7F3D0' },
+  delivered: { label: 'Delivered', bg: '#F1F5F9', color: '#475569', border: '#CBD5E1' },
+};
+
+const formatDDMMYYYY = (val) => {
+  if (!val) return '—';
+  const s = String(val).slice(0, 10);
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : s;
+};
+
+const cardStyle = {
+  background: '#FFFFFF',
+  border: '1px solid #E2E8F0',
+  borderRadius: '14px',
+  boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
+};
+
+const inputStyle = {
+  width: '100%',
+  boxSizing: 'border-box',
+  padding: '8px 10px',
+  borderRadius: '8px',
+  border: '1px solid #CBD5E1',
+  fontSize: '13px',
+  background: '#FFFFFF',
+  color: '#0F172A',
+};
+
+export default function POManagerPage() {
+  const navigate = useNavigate();
+  const fileInputRef = useRef(null);
+
+  const [activeTab, setActiveTab] = useState('orders'); // orders | planner | clients | phases
+  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState([]);
+  const [summary, setSummary] = useState(null);
+  const [clients, setClients] = useState([]);
+  const [vendors, setVendors] = useState([]);
+  const [phases, setPhases] = useState([]);
+  const [feedback, setFeedback] = useState(null);
+
+  // Filters
+  const [search, setSearch] = useState('');
+  const [clientFilter, setClientFilter] = useState('');
+  const [phaseFilter, setPhaseFilter] = useState('');
+  const [vendorFilter, setVendorFilter] = useState('');
+  const [respFilter, setRespFilter] = useState('');
+  const [urgencyFilter, setUrgencyFilter] = useState('');
+  const [urgentOnly, setUrgentOnly] = useState(false);
+  const [outsourcedOnly, setOutsourcedOnly] = useState('');
+
+  // Selection for bulk update
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [bulkPhaseId, setBulkPhaseId] = useState('');
+  const [bulkVendorId, setBulkVendorId] = useState('');
+  const [bulkResp, setBulkResp] = useState('');
+
+  // Modals
+  const [showOrderModal, setShowOrderModal] = useState(false);
+  const [editingItem, setEditingItem] = useState(null);
+  const [orderForm, setOrderForm] = useState({
+    po_number: '',
+    line_number: '',
+    client: '',
+    new_client_name: '',
+    is_urgent: false,
+    drawing_number: '',
+    item_name: '',
+    ordered_qty: 1,
+    received_qty: 0,
+    delivery_date: '',
+    requires_painting: false,
+    current_phase: '',
+    is_outsourced: false,
+    vendor: '',
+    new_vendor_name: '',
+    responsible_person: '',
+    tally_voucher_no: '',
+    notes: '',
+  });
+
+  const [stockModalItem, setStockModalItem] = useState(null);
+  const [stockDelta, setStockDelta] = useState('');
+  const [stockChallan, setStockChallan] = useState('');
+  const [historyItem, setHistoryItem] = useState(null);
+  const [reminderItem, setReminderItem] = useState(null);
+  const [reminderRecipientId, setReminderRecipientId] = useState('');
+  const [reminderMessage, setReminderMessage] = useState('');
+  const [usersList, setUsersList] = useState([]);
+
+  // Feasibility planner state
+  const [plannerForm, setPlannerForm] = useState({
+    drawing_number: '',
+    ordered_qty: 20,
+    requested_delivery_date: '',
+    requires_painting: false,
+    phase_ids: [],
+  });
+  const [plannerResult, setPlannerResult] = useState(null);
+  const [checkingPlan, setCheckingPlan] = useState(false);
+  const [aiInsights, setAiInsights] = useState(null);
+  const [loadingInsights, setLoadingInsights] = useState(false);
+
+  // Add / Edit Phase state
+  const [newPhase, setNewPhase] = useState({
+    name: '',
+    color: '#2563EB',
+    default_lead_days: 3,
+    default_is_outsourced: false,
+  });
+  const [editingPhaseId, setEditingPhaseId] = useState(null);
+  const [editPhaseForm, setEditPhaseForm] = useState({
+    name: '',
+    color: '#2563EB',
+    default_lead_days: 3,
+    default_is_outsourced: false,
+    sort_order: 10,
+  });
+
+  const loadAll = async (overrideParams = null) => {
+    setLoading(true);
+    try {
+      const params = overrideParams || {
+        ...(search.trim() ? { search: search.trim() } : {}),
+        ...(clientFilter ? { client: clientFilter } : {}),
+        ...(phaseFilter ? { phase: phaseFilter } : {}),
+        ...(vendorFilter ? { vendor: vendorFilter } : {}),
+        ...(respFilter ? { responsible: respFilter } : {}),
+        ...(urgencyFilter ? { urgency: urgencyFilter } : {}),
+        ...(urgentOnly ? { urgent: 'true' } : {}),
+        ...(outsourcedOnly ? { outsourced: outsourcedOnly } : {}),
+      };
+      const [itemsRes, sumRes, cliRes, venRes, phRes, usrRes] = await Promise.all([
+        getPOItems(params),
+        getPOSummary(),
+        getPOClients(),
+        getPOVendors(),
+        getPOPhases(),
+        api.get('/api/users/').catch(() => ({ data: [] })),
+      ]);
+      setItems(Array.isArray(itemsRes.data) ? itemsRes.data : []);
+      setSummary(sumRes.data || null);
+      setClients(Array.isArray(cliRes.data) ? cliRes.data : []);
+      setVendors(Array.isArray(venRes.data) ? venRes.data : []);
+      const uList = Array.isArray(usrRes.data) ? usrRes.data : usrRes.data?.results || [];
+      setUsersList(uList.filter((u) => u.is_active !== false));
+      const phList = Array.isArray(phRes.data) ? phRes.data : [];
+      setPhases(phList);
+      setPlannerForm((prev) =>
+        prev.phase_ids.length === 0 && phList.length > 0
+          ? {
+              ...prev,
+              phase_ids: phList.filter((p) => !p.is_terminal && p.slug !== 'ready-for-delivery' && p.slug !== 'painting').map((p) => p.id),
+            }
+          : prev
+      );
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.response?.data?.error || 'Failed to load PO Manager data.' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, [clientFilter, phaseFilter, vendorFilter, respFilter, urgencyFilter, urgentOnly, outsourcedOnly]);
+
+  const loadAIInsights = async (refresh = false) => {
+    setLoadingInsights(true);
+    try {
+      const res = await getPOAIInsights(refresh);
+      setAiInsights(res.data || null);
+    } catch {
+      setFeedback({ type: 'error', text: 'Could not load AI Insights.' });
+    } finally {
+      setLoadingInsights(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'planner' && !aiInsights && !loadingInsights) {
+      loadAIInsights(false);
+    }
+  }, [activeTab]);
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    loadAll();
+  };
+
+  const clearFilters = () => {
+    setSearch('');
+    setClientFilter('');
+    setPhaseFilter('');
+    setVendorFilter('');
+    setRespFilter('');
+    setUrgencyFilter('');
+    setUrgentOnly(false);
+    setOutsourcedOnly('');
+    loadAll({});
+  };
+
+  const openNewOrder = () => {
+    setEditingItem(null);
+    const defaultDate = new Date();
+    defaultDate.setDate(defaultDate.getDate() + 30);
+    setOrderForm({
+      po_number: '',
+      line_number: '',
+      client: clients[0]?.id ? String(clients[0].id) : '__new__',
+      new_client_name: '',
+      is_urgent: false,
+      drawing_number: '',
+      item_name: '',
+      ordered_qty: 10,
+      received_qty: 0,
+      delivery_date: defaultDate.toISOString().slice(0, 10),
+      requires_painting: false,
+      current_phase: phases[0]?.id ? String(phases[0].id) : '',
+      phase_deadline: '',
+      is_outsourced: phases[0]?.default_is_outsourced || false,
+      vendor: '',
+      new_vendor_name: '',
+      responsible_person: '',
+      tally_voucher_no: '',
+      notes: '',
+    });
+    setShowOrderModal(true);
+  };
+
+  const openEditOrder = (item) => {
+    setEditingItem(item);
+    setOrderForm({
+      po_number: item.po_number || '',
+      line_number: item.line_number || '',
+      client: item.client ? String(item.client) : '',
+      new_client_name: '',
+      is_urgent: Boolean(item.is_urgent),
+      drawing_number: item.drawing_number || '',
+      item_name: item.item_name || '',
+      ordered_qty: item.ordered_qty || 1,
+      received_qty: item.received_qty || 0,
+      delivery_date: item.delivery_date || '',
+      requires_painting: Boolean(item.requires_painting),
+      current_phase: item.current_phase ? String(item.current_phase) : '',
+      phase_deadline: item.phase_deadline || '',
+      is_outsourced: Boolean(item.is_outsourced),
+      vendor: item.vendor ? String(item.vendor) : '',
+      new_vendor_name: '',
+      responsible_person: item.responsible_person || '',
+      tally_voucher_no: item.tally_voucher_no || '',
+      notes: item.notes || '',
+    });
+    setShowOrderModal(true);
+  };
+
+  const handleSaveOrder = async (e) => {
+    e.preventDefault();
+    try {
+      let clientId = orderForm.client;
+      if (clientId === '__new__' || (!clientId && orderForm.new_client_name.trim())) {
+        const res = await createPOClient({ name: orderForm.new_client_name.trim() });
+        clientId = res.data.id;
+      }
+      let vendorId = orderForm.vendor || null;
+      if (vendorId === '__new__' && orderForm.new_vendor_name.trim()) {
+        const res = await createPOVendor({ name: orderForm.new_vendor_name.trim() });
+        vendorId = res.data.id;
+      } else if (vendorId === '__new__') {
+        vendorId = null;
+      }
+
+      const payload = {
+        po_number: orderForm.po_number.trim(),
+        line_number: orderForm.line_number.trim(),
+        client: Number(clientId),
+        is_urgent: Boolean(orderForm.is_urgent),
+        drawing_number: orderForm.drawing_number.trim(),
+        item_name: orderForm.item_name.trim(),
+        ordered_qty: Number(orderForm.ordered_qty) || 1,
+        received_qty: Number(orderForm.received_qty) || 0,
+        delivery_date: orderForm.delivery_date,
+        requires_painting: Boolean(orderForm.requires_painting),
+        current_phase: Number(orderForm.current_phase),
+        ...(orderForm.phase_deadline ? { phase_deadline: orderForm.phase_deadline } : {}),
+        is_outsourced: Boolean(orderForm.is_outsourced),
+        vendor: vendorId ? Number(vendorId) : null,
+        responsible_person: orderForm.responsible_person.trim(),
+        tally_voucher_no: orderForm.tally_voucher_no.trim(),
+        notes: orderForm.notes.trim(),
+      };
+
+      if (editingItem) {
+        await updatePOItem(editingItem.id, payload);
+        setFeedback({ type: 'success', text: `Updated PO ${payload.po_number}.` });
+      } else {
+        await createPOItem(payload);
+        setFeedback({ type: 'success', text: `Added PO ${payload.po_number} to PO Manager.` });
+      }
+      setShowOrderModal(false);
+      await loadAll();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.response?.data?.error || 'Could not save PO item.' });
+    }
+  };
+
+  const handleInlinePhaseChange = async (item, newPhaseId) => {
+    try {
+      await updatePOItem(item.id, { current_phase: Number(newPhaseId) });
+      await loadAll();
+    } catch {
+      setFeedback({ type: 'error', text: 'Failed to update phase.' });
+    }
+  };
+
+  const handleReceiveStock = async (e) => {
+    e.preventDefault();
+    if (!stockModalItem) return;
+    try {
+      await receivePOStock(stockModalItem.id, {
+        qty_delta: Number(stockDelta),
+        challan_ref: stockChallan.trim(),
+      });
+      setFeedback({ type: 'success', text: `Added +${stockDelta} stock for PO ${stockModalItem.po_number}.` });
+      setStockModalItem(null);
+      setStockDelta('');
+      setStockChallan('');
+      await loadAll();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.response?.data?.error || 'Failed to record stock receipt.' });
+    }
+  };
+
+  const openReminderModal = (item) => {
+    setReminderItem(item);
+    const respName = (item.responsible_person || '').trim().toLowerCase();
+    const matched = usersList.find(
+      (u) =>
+        (u.username || '').toLowerCase() === respName ||
+        (u.first_name || '').toLowerCase() === respName ||
+        `${u.first_name || ''} ${u.last_name || ''}`.trim().toLowerCase() === respName
+    );
+    setReminderRecipientId(matched ? String(matched.id) : '');
+    setReminderMessage(
+      `PO ${item.po_number} (${item.drawing_number} · ${item.item_name}) has been in "${item.phase_name}" for ${item.days_in_phase ?? 0} day(s)` +
+      (item.phase_deadline ? ` (Phase deadline: ${formatDDMMYYYY(item.phase_deadline)})` : '') +
+      (item.vendor_name ? ` at vendor ${item.vendor_name}` : '') +
+      `. Final delivery date: ${formatDDMMYYYY(item.delivery_date)}. Please update status.`
+    );
+  };
+
+  const forwardInsightAlert = (card) => {
+    const matchedItem = items.find((i) => i.id === card.primary_item_id) || {
+      id: card.primary_item_id,
+      po_number: card.title,
+      phase_name: '',
+      days_in_phase: 0,
+      responsible_person: card.responsible_person || '',
+    };
+    setReminderItem(matchedItem);
+    const respName = (card.responsible_person || matchedItem.responsible_person || '').trim().toLowerCase();
+    const matchedUser = usersList.find(
+      (u) =>
+        (u.username || '').toLowerCase() === respName ||
+        (u.first_name || '').toLowerCase() === respName ||
+        `${u.first_name || ''} ${u.last_name || ''}`.trim().toLowerCase() === respName
+    );
+    setReminderRecipientId(matchedUser ? String(matchedUser.id) : '');
+    setReminderMessage(card.instruction || card.title);
+  };
+
+  const handleSendReminder = async (e) => {
+    e.preventDefault();
+    if (!reminderItem) return;
+    try {
+      const res = await sendPOReminder(reminderItem.id, {
+        ...(reminderRecipientId ? { recipient_id: Number(reminderRecipientId) } : {}),
+        message: reminderMessage.trim(),
+      });
+      setFeedback({ type: 'success', text: `In-app reminder sent to ${res.data?.sent_to || 'responsible user'}.` });
+      setReminderItem(null);
+      await loadAll();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.response?.data?.error || 'Could not send reminder.' });
+    }
+  };
+
+  const handleBulkApply = async () => {
+    if (selectedIds.size === 0) return;
+    try {
+      await bulkUpdatePOItems({
+        ids: Array.from(selectedIds),
+        ...(bulkPhaseId ? { current_phase: Number(bulkPhaseId) } : {}),
+        ...(bulkVendorId ? { vendor: bulkVendorId === 'NONE' ? null : Number(bulkVendorId) } : {}),
+        ...(bulkResp.trim() ? { responsible_person: bulkResp.trim() } : {}),
+      });
+      setSelectedIds(new Set());
+      setBulkPhaseId('');
+      setBulkVendorId('');
+      setBulkResp('');
+      setFeedback({ type: 'success', text: 'Bulk update applied.' });
+      await loadAll();
+    } catch {
+      setFeedback({ type: 'error', text: 'Bulk update failed.' });
+    }
+  };
+
+  const handleImportFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('file', file);
+    try {
+      const res = await importPOExcel(fd);
+      setFeedback({
+        type: 'success',
+        text: `Imported ${res.data?.created_count || 0} PO item(s) from "${file.name}".`,
+      });
+      await loadAll();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.response?.data?.error || 'Excel import failed.' });
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleExport = async () => {
+    try {
+      const res = await exportPOExcel();
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'po_manager_export.xlsx';
+      a.click();
+      window.URL.revokeObjectURL(url);
+    } catch {
+      setFeedback({ type: 'error', text: 'Export failed.' });
+    }
+  };
+
+  const handleCheckFeasibility = async (e) => {
+    e.preventDefault();
+    setCheckingPlan(true);
+    try {
+      const res = await checkPOFeasibility(plannerForm);
+      setPlannerResult(res.data);
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.response?.data?.error || 'Could not calculate delivery feasibility.' });
+    } finally {
+      setCheckingPlan(false);
+    }
+  };
+
+  const handleCreatePhase = async (e) => {
+    e.preventDefault();
+    if (!newPhase.name.trim()) return;
+    try {
+      await createPOPhase({
+        name: newPhase.name.trim(),
+        color: newPhase.color,
+        default_lead_days: Number(newPhase.default_lead_days) || 3,
+        default_is_outsourced: Boolean(newPhase.default_is_outsourced),
+        sort_order: (phases.length + 1) * 10,
+      });
+      setNewPhase({ name: '', color: '#2563EB', default_lead_days: 3, default_is_outsourced: false });
+      setFeedback({ type: 'success', text: 'New phase added.' });
+      await loadAll();
+    } catch {
+      setFeedback({ type: 'error', text: 'Could not create phase.' });
+    }
+  };
+
+  const handleStartEditPhase = (p) => {
+    setEditingPhaseId(p.id);
+    setEditPhaseForm({
+      name: p.name,
+      color: p.color || '#2563EB',
+      default_lead_days: p.default_lead_days ?? 3,
+      default_is_outsourced: Boolean(p.default_is_outsourced),
+      sort_order: p.sort_order ?? 10,
+    });
+  };
+
+  const handleSaveEditPhase = async (phaseId) => {
+    try {
+      await updatePOPhase(phaseId, {
+        name: editPhaseForm.name.trim(),
+        color: editPhaseForm.color,
+        default_lead_days: Number(editPhaseForm.default_lead_days) || 0,
+        default_is_outsourced: Boolean(editPhaseForm.default_is_outsourced),
+        sort_order: Number(editPhaseForm.sort_order) || 10,
+      });
+      setEditingPhaseId(null);
+      setFeedback({ type: 'success', text: 'Phase updated.' });
+      await loadAll();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.response?.data?.error || 'Could not update phase.' });
+    }
+  };
+
+  const handleDeletePhase = async (p) => {
+    if (!window.confirm(`Delete phase "${p.name}"?`)) return;
+    try {
+      await deletePOPhase(p.id);
+      setFeedback({ type: 'success', text: `Deleted phase "${p.name}".` });
+      await loadAll();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.response?.data?.error || 'Could not delete phase.' });
+    }
+  };
+
+  const handleDeleteOrder = async (item) => {
+    if (!item) return;
+    if (!window.confirm(`Delete PO ${item.po_number} (${item.drawing_number})? This cannot be undone.`)) return;
+    try {
+      await deletePOItem(item.id);
+      setShowOrderModal(false);
+      setEditingItem(null);
+      setFeedback({ type: 'success', text: `Deleted PO ${item.po_number} (${item.drawing_number}).` });
+      await loadAll();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.response?.data?.error || 'Could not delete PO item.' });
+    }
+  };
+
+  const kpis = summary?.kpis || {};
+  const responsibleList = summary?.responsible_list || [];
+
+  const toggleSelect = (id) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === items.length && items.length > 0) setSelectedIds(new Set());
+    else setSelectedIds(new Set(items.map((i) => i.id)));
+  };
+
+  return (
+    <>
+      <Header
+        title="PO Manager"
+        subtitle="Track client Purchase Orders, in-house & outsourced phases, stock receipts, and delivery capacity"
+      />
+
+      <div className="page-content bg-gradient-animated" style={{ padding: '24px' }}>
+        <div style={{ maxWidth: '1440px', margin: '0 auto' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
+            <Breadcrumbs items={[{ label: 'Store', path: '/store' }, { label: 'PO Manager' }]} />
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => navigate('/store')}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 12px', borderRadius: 8, border: '1px solid #CBD5E1', background: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+              >
+                <ArrowLeft size={15} /> Back to Store
+              </button>
+              <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={handleImportFile} />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 12px', borderRadius: 8, border: '1px solid #CBD5E1', background: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+              >
+                <Upload size={15} /> Import Sheet / Excel
+              </button>
+              <button
+                type="button"
+                onClick={handleExport}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 12px', borderRadius: 8, border: '1px solid #CBD5E1', background: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+              >
+                <Download size={15} /> Export Excel
+              </button>
+              <button
+                type="button"
+                onClick={openNewOrder}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, border: 'none', background: '#2563EB', color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+              >
+                <Plus size={15} /> New PO Order
+              </button>
+            </div>
+          </div>
+
+          {feedback && (
+            <div
+              style={{
+                padding: '10px 14px',
+                borderRadius: 10,
+                marginBottom: 14,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                background: feedback.type === 'error' ? '#FEF2F2' : '#ECFDF5',
+                border: `1px solid ${feedback.type === 'error' ? '#FECACA' : '#A7F3D0'}`,
+                color: feedback.type === 'error' ? '#B91C1C' : '#047857',
+                fontSize: 13,
+                fontWeight: 600,
+              }}
+            >
+              <span>{feedback.text}</span>
+              <button type="button" onClick={() => setFeedback(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit' }}>
+                <X size={15} />
+              </button>
+            </div>
+          )}
+
+          {/* KPI Urgency Strip */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: '12px', marginBottom: '16px' }}>
+            {[
+              {
+                label: 'Open PO Items',
+                value: kpis.total_open ?? 0,
+                sub: `${kpis.total_pending_qty ?? 0} pcs pending`,
+                color: '#1E293B',
+                bg: '#FFFFFF',
+                onClick: () => { setUrgencyFilter(''); setUrgentOnly(false); setOutsourcedOnly(''); },
+                active: !urgencyFilter && !urgentOnly && !outsourcedOnly,
+              },
+              {
+                label: 'Overdue',
+                value: kpis.overdue ?? 0,
+                sub: 'Past delivery date',
+                color: '#B91C1C',
+                bg: '#FEF2F2',
+                onClick: () => { setUrgentOnly(false); setOutsourcedOnly(''); setUrgencyFilter(urgencyFilter === 'overdue' ? '' : 'overdue'); },
+                active: urgencyFilter === 'overdue',
+              },
+              {
+                label: 'Due ≤ 7 Days',
+                value: kpis.due_7 ?? 0,
+                sub: 'Immediate priority',
+                color: '#C2410C',
+                bg: '#FFF7ED',
+                onClick: () => { setUrgentOnly(false); setOutsourcedOnly(''); setUrgencyFilter(urgencyFilter === 'due_7' ? '' : 'due_7'); },
+                active: urgencyFilter === 'due_7',
+              },
+              {
+                label: 'Due 8–15 Days',
+                value: kpis.due_15 ?? 0,
+                sub: 'Upcoming queue',
+                color: '#B45309',
+                bg: '#FFFBEB',
+                onClick: () => { setUrgentOnly(false); setOutsourcedOnly(''); setUrgencyFilter(urgencyFilter === 'due_15' ? '' : 'due_15'); },
+                active: urgencyFilter === 'due_15',
+              },
+              {
+                label: 'Urgent (U)',
+                value: kpis.urgent ?? 0,
+                sub: 'Marked urgent',
+                color: '#7C3AED',
+                bg: '#F5F3FF',
+                onClick: () => { setUrgencyFilter(''); setOutsourcedOnly(''); setUrgentOnly(!urgentOnly); },
+                active: urgentOnly,
+              },
+              {
+                label: 'Outsourced',
+                value: kpis.outsourced ?? 0,
+                sub: 'At 3rd-party vendors',
+                color: '#0369A1',
+                bg: '#F0F9FF',
+                onClick: () => { setUrgencyFilter(''); setUrgentOnly(false); setOutsourcedOnly(outsourcedOnly === 'true' ? '' : 'true'); },
+                active: outsourcedOnly === 'true',
+              },
+            ].map((k) => (
+              <button
+                key={k.label}
+                type="button"
+                onClick={k.onClick}
+                style={{
+                  textAlign: 'left',
+                  padding: '14px 16px',
+                  borderRadius: 12,
+                  background: k.bg,
+                  border: k.active ? `2px solid ${k.color}` : '1px solid #E2E8F0',
+                  cursor: 'pointer',
+                }}
+              >
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>{k.label}</div>
+                <div style={{ fontSize: 24, fontWeight: 800, color: k.color, margin: '4px 0 2px' }}>{k.value}</div>
+                <div style={{ fontSize: 11.5, color: '#64748B' }}>{k.sub}</div>
+              </button>
+            ))}
+          </div>
+
+          {/* Navigation Tabs */}
+          <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
+            {[
+              { id: 'orders', label: 'Order Tracker', icon: ClipboardList },
+              { id: 'planner', label: 'Delivery & Load Planner', icon: Calendar },
+              { id: 'clients', label: 'Clients & Vendors', icon: Users },
+              { id: 'phases', label: 'Manage Phases & Feasibility', icon: Sliders },
+            ].map((t) => {
+              const Icon = t.icon;
+              const active = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setActiveTab(t.id)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 7,
+                    padding: '9px 16px',
+                    borderRadius: 10,
+                    border: active ? '1px solid #2563EB' : '1px solid #CBD5E1',
+                    background: active ? '#EFF6FF' : '#FFFFFF',
+                    color: active ? '#1D4ED8' : '#334155',
+                    fontWeight: 700,
+                    fontSize: 13,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <Icon size={15} /> {t.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* TAB 1: ORDER TRACKER */}
+          {activeTab === 'orders' && (
+            <div style={{ ...cardStyle, padding: '18px 20px' }}>
+              <form onSubmit={handleSearchSubmit} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14, alignItems: 'center' }}>
+                <div style={{ position: 'relative', flex: '1 1 220px' }}>
+                  <Search size={15} color="#94A3B8" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }} />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search PO, Drawing No., Item, Client, Vendor..."
+                    style={{ ...inputStyle, paddingLeft: 32 }}
+                  />
+                </div>
+                <select value={clientFilter} onChange={(e) => setClientFilter(e.target.value)} style={{ ...inputStyle, width: 170 }}>
+                  <option value="">All Clients ({clients.length})</option>
+                  {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+                <select value={phaseFilter} onChange={(e) => setPhaseFilter(e.target.value)} style={{ ...inputStyle, width: 160 }}>
+                  <option value="">All Phases</option>
+                  {phases.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+                <select value={vendorFilter} onChange={(e) => setVendorFilter(e.target.value)} style={{ ...inputStyle, width: 160 }}>
+                  <option value="">All Vendors</option>
+                  {vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                </select>
+                <select value={respFilter} onChange={(e) => setRespFilter(e.target.value)} style={{ ...inputStyle, width: 150 }}>
+                  <option value="">All Responsible</option>
+                  {responsibleList.map((r) => <option key={r} value={r}>{r}</option>)}
+                </select>
+                <button type="submit" style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#0F172A', color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
+                  Search
+                </button>
+                <button type="button" onClick={clearFilters} style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #CBD5E1', background: '#fff', fontSize: 13, cursor: 'pointer' }}>
+                  Reset
+                </button>
+              </form>
+
+              {selectedIds.size > 0 && (
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', padding: '10px 14px', borderRadius: 10, background: '#EFF6FF', border: '1px solid #BFDBFE', marginBottom: 12 }}>
+                  <strong style={{ fontSize: 12.5, color: '#1D4ED8' }}>{selectedIds.size} selected</strong>
+                  <select value={bulkPhaseId} onChange={(e) => setBulkPhaseId(e.target.value)} style={{ ...inputStyle, width: 160 }}>
+                    <option value="">-- Set Phase --</option>
+                    {phases.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                  <select value={bulkVendorId} onChange={(e) => setBulkVendorId(e.target.value)} style={{ ...inputStyle, width: 160 }}>
+                    <option value="">-- Set Vendor --</option>
+                    <option value="NONE">In-House (Clear Vendor)</option>
+                    {vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                  </select>
+                  <input type="text" value={bulkResp} onChange={(e) => setBulkResp(e.target.value)} placeholder="Responsible person" style={{ ...inputStyle, width: 150 }} />
+                  <button type="button" onClick={handleBulkApply} style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: '#2563EB', color: '#fff', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>
+                    Apply Bulk Update
+                  </button>
+                </div>
+              )}
+
+              {loading ? (
+                <div style={{ padding: 40, textAlign: 'center', color: '#64748B' }}>
+                  <Loader2 size={22} className="animate-spin" /> Loading PO items...
+                </div>
+              ) : (
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+                    <thead>
+                      <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', textAlign: 'left', color: '#475569' }}>
+                        <th style={{ padding: '10px 8px' }}><input type="checkbox" checked={items.length > 0 && selectedIds.size === items.length} onChange={toggleSelectAll} /></th>
+                        <th style={{ padding: '10px 8px' }}>U</th>
+                        <th style={{ padding: '10px 8px' }}>PO / Line</th>
+                        <th style={{ padding: '10px 8px' }}>Client</th>
+                        <th style={{ padding: '10px 8px' }}>Drawing &amp; Item</th>
+                        <th style={{ padding: '10px 8px' }}>Qty / Stock</th>
+                        <th style={{ padding: '10px 8px' }}>Delivery Date</th>
+                        <th style={{ padding: '10px 8px' }}>Phase / Status</th>
+                        <th style={{ padding: '10px 8px' }}>Vendor</th>
+                        <th style={{ padding: '10px 8px' }}>Resp.</th>
+                        <th style={{ padding: '10px 8px' }}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {items.map((item) => {
+                        const badge = URGENCY_BADGES[item.urgency_bucket] || URGENCY_BADGES.on_track;
+                        const pct = item.ordered_qty > 0 ? Math.min(100, Math.round((item.received_qty / item.ordered_qty) * 100)) : 0;
+                        return (
+                          <tr key={item.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
+                            <td style={{ padding: '8px' }}>
+                              <input type="checkbox" checked={selectedIds.has(item.id)} onChange={() => toggleSelect(item.id)} />
+                            </td>
+                            <td style={{ padding: '8px' }}>
+                              {item.is_urgent ? (
+                                <span style={{ display: 'inline-block', padding: '2px 7px', borderRadius: 6, background: '#FEE2E2', color: '#B91C1C', fontWeight: 800, fontSize: 11 }}>U</span>
+                              ) : '—'}
+                            </td>
+                            <td style={{ padding: '8px', fontWeight: 700, color: '#0F172A' }}>
+                              {item.po_number}
+                              {item.line_number ? <span style={{ color: '#64748B', fontWeight: 500 }}> #{item.line_number}</span> : null}
+                            </td>
+                            <td style={{ padding: '8px', color: '#334155', fontWeight: 600 }}>{item.client_name}</td>
+                            <td style={{ padding: '8px' }}>
+                              <div style={{ fontWeight: 700, color: '#0F172A' }}>
+                                {item.drawing_number}
+                                {item.part_number_linked && (
+                                  <span style={{ marginLeft: 6, fontSize: 10.5, padding: '1px 6px', borderRadius: 99, background: '#DCFCE7', color: '#15803D' }}>Linked</span>
+                                )}
+                              </div>
+                              <div style={{ color: '#475569', fontSize: 12 }}>{item.item_name}</div>
+                            </td>
+                            <td style={{ padding: '8px', minWidth: 115 }}>
+                              <div style={{ fontWeight: 700 }}>{item.received_qty} / {item.ordered_qty}</div>
+                              <div style={{ height: 5, borderRadius: 4, background: '#E2E8F0', marginTop: 4, overflow: 'hidden' }}>
+                                <div style={{ width: `${pct}%`, height: '100%', background: pct === 100 ? '#16A34A' : '#2563EB' }} />
+                              </div>
+                            </td>
+                            <td style={{ padding: '8px', whiteSpace: 'nowrap' }}>
+                              <div style={{ fontWeight: 600 }}>{formatDDMMYYYY(item.delivery_date)}</div>
+                              <span style={{ display: 'inline-block', marginTop: 2, padding: '2px 7px', borderRadius: 99, fontSize: 11, fontWeight: 700, background: badge.bg, color: badge.color, border: `1px solid ${badge.border}` }}>
+                                {item.phase_is_terminal ? 'Delivered' : item.days_remaining < 0 ? `${Math.abs(item.days_remaining)}d overdue` : `${item.days_remaining}d left`}
+                              </span>
+                            </td>
+                            <td
+                              style={{ padding: '8px', whiteSpace: 'nowrap' }}
+                              title={item.phase_deadline ? `Phase deadline: ${formatDDMMYYYY(item.phase_deadline)}` : ''}
+                            >
+                              {(() => {
+                                const daysIn = item.days_in_phase ?? 0;
+                                const rem = item.phase_days_remaining;
+                                let subText = daysIn === 0 ? 'Started today' : `Day ${daysIn}`;
+                                if (rem !== null && rem !== undefined) {
+                                  if (rem < 0) subText += ` · ${Math.abs(rem)}d late`;
+                                  else if (rem === 0) subText += ' · Due today';
+                                  else subText += ` · ${rem}d left`;
+                                }
+                                return (
+                                  <div>
+                                    <span
+                                      style={{
+                                        display: 'inline-block',
+                                        padding: '3px 10px',
+                                        borderRadius: 6,
+                                        background: `${item.phase_color || '#64748B'}18`,
+                                        color: item.phase_color || '#334155',
+                                        fontWeight: 700,
+                                        fontSize: 12,
+                                      }}
+                                    >
+                                      {item.phase_name}
+                                    </span>
+                                    {!item.phase_is_terminal && (
+                                      <div
+                                        style={{
+                                          marginTop: 4,
+                                          fontSize: 11,
+                                          fontWeight: item.is_phase_overdue ? 700 : 500,
+                                          color: item.is_phase_overdue ? '#B91C1C' : '#64748B',
+                                        }}
+                                      >
+                                        {subText}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })()}
+                            </td>
+                            <td style={{ padding: '8px', color: '#334155' }}>
+                              {item.vendor_name ? (
+                                <span style={{ padding: '2px 8px', borderRadius: 6, background: '#F0F9FF', color: '#0369A1', fontWeight: 600 }}>{item.vendor_name}</span>
+                              ) : (
+                                <span style={{ color: '#64748B' }}>In-House</span>
+                              )}
+                            </td>
+                            <td style={{ padding: '8px', color: '#334155', fontWeight: 500 }}>{item.responsible_person || '—'}</td>
+                            <td style={{ padding: '8px', whiteSpace: 'nowrap' }}>
+                              <div style={{ display: 'flex', gap: 6 }}>
+                                <button type="button" onClick={() => setStockModalItem(item)} title="Receive Stock" style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #BBF7D0', background: '#F0FDF4', color: '#15803D', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}>
+                                  +Stock
+                                </button>
+                                <button type="button" onClick={() => openReminderModal(item)} title="Send In-App Reminder" style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #FDE68A', background: '#FFFBEB', color: '#B45309', cursor: 'pointer' }}>
+                                  <Bell size={13} />
+                                </button>
+                                <button type="button" onClick={() => setHistoryItem(item)} title="Phase History" style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', cursor: 'pointer' }}>
+                                  <History size={13} />
+                                </button>
+                                <button type="button" onClick={() => openEditOrder(item)} style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}>
+                                  Edit
+                                </button>
+                                <button type="button" onClick={() => handleDeleteOrder(item)} title="Delete PO Item" style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #FECACA', background: '#FEF2F2', color: '#B91C1C', cursor: 'pointer' }}>
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {items.length === 0 && (
+                        <tr>
+                          <td colSpan={11} style={{ padding: 36, textAlign: 'center', color: '#64748B' }}>
+                            No PO items found. Click <strong>New PO Order</strong> or <strong>Import Sheet / Excel</strong> to get started.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 2: DELIVERY & LOAD PLANNER (AI INSIGHTS + LOAD) */}
+          {activeTab === 'planner' && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 18 }}>
+              <div style={{ ...cardStyle, padding: '20px 22px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginBottom: 10 }}>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: 7 }}>
+                      <Sparkles size={17} color="#7C3AED" /> AI Insights &amp; Action Plan
+                    </h3>
+                    <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 2 }}>
+                      {aiInsights?.source || 'Fact-verified analysis of live POs'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => loadAIInsights(true)}
+                    disabled={loadingInsights}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 11px', borderRadius: 8, border: '1px solid #CBD5E1', background: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                  >
+                    <RefreshCw size={13} className={loadingInsights ? 'animate-spin' : ''} /> Refresh
+                  </button>
+                </div>
+
+                {loadingInsights && !aiInsights ? (
+                  <div style={{ padding: 28, textAlign: 'center', color: '#64748B', fontSize: 13 }}>
+                    <Loader2 size={20} className="animate-spin" /> Analyzing live PO data...
+                  </div>
+                ) : aiInsights ? (
+                  <>
+                    <div style={{ padding: '10px 12px', borderRadius: 10, background: '#F5F3FF', border: '1px solid #DDD6FE', color: '#4C1D95', fontSize: 12.5, fontWeight: 600, marginBottom: 12 }}>
+                      {aiInsights.executive_summary}
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {(aiInsights.insights || []).map((card, idx) => {
+                        const isHigh = card.priority === 'HIGH';
+                        return (
+                          <div
+                            key={`${card.primary_item_id || idx}-${idx}`}
+                            style={{
+                              padding: '12px 14px',
+                              borderRadius: 10,
+                              background: isHigh ? '#FEF2F2' : '#FFFBEB',
+                              border: `1px solid ${isHigh ? '#FECACA' : '#FDE68A'}`,
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                              <span style={{ fontWeight: 700, fontSize: 13, color: '#0F172A' }}>{card.title}</span>
+                              <span style={{ padding: '2px 7px', borderRadius: 99, fontSize: 10.5, fontWeight: 800, background: isHigh ? '#DC2626' : '#D97706', color: '#fff' }}>
+                                {card.priority}
+                              </span>
+                            </div>
+                            <p style={{ margin: '0 0 10px', fontSize: 12.5, color: '#334155', lineHeight: 1.45 }}>
+                              {card.instruction}
+                            </p>
+                            {card.primary_item_id && (
+                              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => forwardInsightAlert(card)}
+                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 7, border: 'none', background: '#0F172A', color: '#fff', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}
+                                >
+                                  <Send size={12} /> Forward to {card.responsible_person || 'User'}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                      {(aiInsights.insights || []).length === 0 && (
+                        <div style={{ padding: 20, textAlign: 'center', color: '#64748B', fontSize: 13 }}>
+                          All open orders are on track.
+                        </div>
+                      )}
+                    </div>
+                  </>
+                ) : null}
+              </div>
+
+              <div style={{ ...cardStyle, padding: '20px 22px' }}>
+                <h3 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 700, color: '#0F172A' }}>
+                  Current Plant &amp; Vendor Load by Phase
+                </h3>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {(summary?.phase_load || []).filter((p) => !p.is_terminal).map((p) => (
+                    <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderRadius: 10, background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ width: 10, height: 10, borderRadius: '50%', background: p.color }} />
+                        <span style={{ fontWeight: 700, color: '#0F172A', fontSize: 13 }}>{p.name}</span>
+                        <span style={{ fontSize: 11.5, color: '#64748B' }}>({p.default_lead_days}d std)</span>
+                      </div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: '#1E293B' }}>
+                        {p.item_count} items · <span style={{ color: '#2563EB' }}>{p.pending_qty} pcs</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: CLIENTS & VENDORS */}
+          {activeTab === 'clients' && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 18 }}>
+              <div style={{ ...cardStyle, padding: '20px 22px' }}>
+                <h3 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 700 }}>Clients / Parties ({summary?.client_summary?.length || 0})</h3>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid #E2E8F0', textAlign: 'left', color: '#64748B' }}>
+                      <th style={{ padding: '8px' }}>Client</th>
+                      <th style={{ padding: '8px' }}>Open Items</th>
+                      <th style={{ padding: '8px' }}>Pending Qty</th>
+                      <th style={{ padding: '8px' }}>Overdue</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(summary?.client_summary || []).map((c) => (
+                      <tr key={c.id} onClick={() => { setClientFilter(String(c.id)); setActiveTab('orders'); }} style={{ borderBottom: '1px solid #F1F5F9', cursor: 'pointer' }}>
+                        <td style={{ padding: '8px', fontWeight: 700, color: '#2563EB' }}>{c.name}</td>
+                        <td style={{ padding: '8px' }}>{c.open_items}</td>
+                        <td style={{ padding: '8px' }}>{c.pending_qty}</td>
+                        <td style={{ padding: '8px', color: c.overdue > 0 ? '#B91C1C' : '#64748B', fontWeight: 700 }}>{c.overdue}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div style={{ ...cardStyle, padding: '20px 22px' }}>
+                <h3 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 700 }}>3rd-Party Vendors ({summary?.vendor_summary?.length || 0})</h3>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid #E2E8F0', textAlign: 'left', color: '#64748B' }}>
+                      <th style={{ padding: '8px' }}>Vendor</th>
+                      <th style={{ padding: '8px' }}>Open Items</th>
+                      <th style={{ padding: '8px' }}>Pending Qty</th>
+                      <th style={{ padding: '8px' }}>Overdue</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(summary?.vendor_summary || []).map((v) => (
+                      <tr key={v.id} onClick={() => { setVendorFilter(String(v.id)); setActiveTab('orders'); }} style={{ borderBottom: '1px solid #F1F5F9', cursor: 'pointer' }}>
+                        <td style={{ padding: '8px', fontWeight: 700, color: '#0369A1' }}>{v.name}</td>
+                        <td style={{ padding: '8px' }}>{v.open_items}</td>
+                        <td style={{ padding: '8px' }}>{v.pending_qty}</td>
+                        <td style={{ padding: '8px', color: v.overdue > 0 ? '#B91C1C' : '#64748B', fontWeight: 700 }}>{v.overdue}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: MANAGE PHASES & DELIVERY FEASIBILITY */}
+          {activeTab === 'phases' && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 18 }}>
+              <div style={{ ...cardStyle, padding: '20px 22px' }}>
+                <h3 style={{ margin: '0 0 6px', fontSize: 16, fontWeight: 700, color: '#0F172A' }}>
+                  Can We Accept This New Order?
+                </h3>
+                <p style={{ margin: '0 0 14px', fontSize: 12.5, color: '#64748B' }}>
+                  Baseline: <strong>30 working days</strong> without Painting · <strong>45 working days</strong> with Painting (skips Mondays, +1d per 5 overdue/urgent &amp; +1d per 10 normal open items).
+                </p>
+                <form onSubmit={handleCheckFeasibility} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: 10 }}>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 600, color: '#334155' }}>Drawing No. (Optional)</label>
+                      <input type="text" value={plannerForm.drawing_number} onChange={(e) => setPlannerForm({ ...plannerForm, drawing_number: e.target.value })} placeholder="e.g. 560811-01" style={inputStyle} />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 600, color: '#334155' }}>Quantity</label>
+                      <input type="number" min="1" value={plannerForm.ordered_qty} onChange={(e) => setPlannerForm({ ...plannerForm, ordered_qty: e.target.value })} style={inputStyle} />
+                    </div>
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 600, color: '#334155' }}>Client Requested Delivery Date *</label>
+                    <input type="date" required value={plannerForm.requested_delivery_date} onChange={(e) => setPlannerForm({ ...plannerForm, requested_delivery_date: e.target.value })} style={inputStyle} />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 600, color: '#334155', display: 'block', marginBottom: 6 }}>Phases Required</label>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                      {phases.filter((p) => !p.is_terminal && p.slug !== 'ready-for-delivery').map((p) => {
+                        const checked = plannerForm.phase_ids.includes(p.id);
+                        return (
+                          <label key={p.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 9px', borderRadius: 8, border: `1px solid ${checked ? '#2563EB' : '#CBD5E1'}`, background: checked ? '#EFF6FF' : '#fff', fontSize: 12, cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                setPlannerForm((prev) => ({
+                                  ...prev,
+                                  phase_ids: checked ? prev.phase_ids.filter((id) => id !== p.id) : [...prev.phase_ids, p.id],
+                                }));
+                              }}
+                            />
+                            <span>{p.name} ({p.default_lead_days}d)</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <button type="submit" disabled={checkingPlan} style={{ padding: '10px 16px', borderRadius: 8, border: 'none', background: '#2563EB', color: '#fff', fontWeight: 700, fontSize: 13.5, cursor: 'pointer' }}>
+                    {checkingPlan ? 'Checking...' : 'Check Delivery Feasibility'}
+                  </button>
+                </form>
+
+                {plannerResult && (
+                  <div style={{ marginTop: 16, padding: 14, borderRadius: 10, background: plannerResult.verdict === 'FEASIBLE' ? '#ECFDF5' : plannerResult.verdict === 'TIGHT' ? '#FFFBEB' : '#FEF2F2', border: `1px solid ${plannerResult.verdict === 'FEASIBLE' ? '#A7F3D0' : plannerResult.verdict === 'TIGHT' ? '#FCD34D' : '#FCA5A5'}` }}>
+                    <div style={{ fontWeight: 800, fontSize: 15, color: '#0F172A', marginBottom: 6 }}>
+                      Verdict: {plannerResult.verdict} ({plannerResult.baseline_days}d baseline)
+                    </div>
+                    <div style={{ fontSize: 13, color: '#334155', lineHeight: 1.6 }}>
+                      <div><strong>Estimated Lead Time:</strong> {plannerResult.estimated_days} working days (Available: {plannerResult.days_available}d)</div>
+                      <div><strong>Suggested Earliest Delivery:</strong> {formatDDMMYYYY(plannerResult.suggested_delivery_date)}</div>
+                      <div><strong>Competing Open Load:</strong> {plannerResult.competing_items_count} items ({plannerResult.priority_items_count ?? 0} overdue/urgent, {plannerResult.normal_items_count ?? 0} normal · {plannerResult.competing_pending_qty} pcs)</div>
+                      {plannerResult.estimated_machining_hours !== null && (
+                        <div><strong>Linked Part ({plannerResult.linked_part_number}) Machining Load:</strong> ~{plannerResult.estimated_machining_hours} hrs</div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div style={{ ...cardStyle, padding: '20px 22px' }}>
+                <h3 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 700 }}>Production &amp; Outsourced Phases</h3>
+              <form onSubmit={handleCreatePhase} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16, alignItems: 'center' }}>
+                <input type="text" required placeholder="New phase name (e.g. Heat Treatment)" value={newPhase.name} onChange={(e) => setNewPhase({ ...newPhase, name: e.target.value })} style={{ ...inputStyle, width: 240 }} />
+                <input type="color" value={newPhase.color} onChange={(e) => setNewPhase({ ...newPhase, color: e.target.value })} style={{ width: 42, height: 36, borderRadius: 6, border: '1px solid #CBD5E1' }} />
+                <input type="number" min="0" value={newPhase.default_lead_days} onChange={(e) => setNewPhase({ ...newPhase, default_lead_days: e.target.value })} placeholder="Lead days" style={{ ...inputStyle, width: 110 }} />
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+                  <input type="checkbox" checked={newPhase.default_is_outsourced} onChange={(e) => setNewPhase({ ...newPhase, default_is_outsourced: e.target.checked })} />
+                  Outsourced by default
+                </label>
+                <button type="submit" style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#2563EB', color: '#fff', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
+                  + Add Phase
+                </button>
+              </form>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid #E2E8F0', textAlign: 'left', color: '#64748B' }}>
+                    <th style={{ padding: '8px' }}>Order</th>
+                    <th style={{ padding: '8px' }}>Phase</th>
+                    <th style={{ padding: '8px' }}>Lead Days</th>
+                    <th style={{ padding: '8px' }}>Default Mode</th>
+                    <th style={{ padding: '8px' }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {phases.map((p) => {
+                    const isEditing = editingPhaseId === p.id;
+                    return (
+                      <tr key={p.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
+                        <td style={{ padding: '8px', width: 80 }}>
+                          {isEditing ? (
+                            <input type="number" value={editPhaseForm.sort_order} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, sort_order: e.target.value })} style={{ ...inputStyle, width: 65 }} />
+                          ) : p.sort_order}
+                        </td>
+                        <td style={{ padding: '8px' }}>
+                          {isEditing ? (
+                            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                              <input type="color" value={editPhaseForm.color} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, color: e.target.value })} style={{ width: 32, height: 30, borderRadius: 6, border: '1px solid #CBD5E1' }} />
+                              <input type="text" value={editPhaseForm.name} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, name: e.target.value })} style={{ ...inputStyle, width: 180 }} />
+                            </div>
+                          ) : (
+                            <span style={{ padding: '3px 10px', borderRadius: 8, background: `${p.color}20`, color: p.color, fontWeight: 700 }}>{p.name}</span>
+                          )}
+                        </td>
+                        <td style={{ padding: '8px', width: 110 }}>
+                          {isEditing ? (
+                            <input type="number" min="0" value={editPhaseForm.default_lead_days} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, default_lead_days: e.target.value })} style={{ ...inputStyle, width: 75 }} />
+                          ) : `${p.default_lead_days} days`}
+                        </td>
+                        <td style={{ padding: '8px' }}>
+                          {isEditing ? (
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5 }}>
+                              <input type="checkbox" checked={editPhaseForm.default_is_outsourced} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, default_is_outsourced: e.target.checked })} />
+                              Outsourced
+                            </label>
+                          ) : (p.default_is_outsourced ? 'Outsourced' : 'In-House')}
+                        </td>
+                        <td style={{ padding: '8px', whiteSpace: 'nowrap' }}>
+                          {isEditing ? (
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <button type="button" onClick={() => handleSaveEditPhase(p.id)} style={{ padding: '4px 10px', borderRadius: 6, border: 'none', background: '#2563EB', color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Save</button>
+                              <button type="button" onClick={() => setEditingPhaseId(null)} style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', fontSize: 12, cursor: 'pointer' }}>Cancel</button>
+                            </div>
+                          ) : (
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <button type="button" onClick={() => handleStartEditPhase(p)} style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Edit</button>
+                              {!p.is_terminal && (
+                                <button type="button" onClick={() => handleDeletePhase(p)} style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #FECACA', background: '#FEF2F2', color: '#B91C1C', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Delete</button>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* New / Edit PO Order Modal */}
+      {showOrderModal && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, padding: 16 }}>
+          <div style={{ background: '#fff', borderRadius: 14, maxWidth: 640, width: '100%', maxHeight: '90vh', overflowY: 'auto', padding: '20px 24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>{editingItem ? `Edit PO ${editingItem.po_number}` : 'New Purchase Order Item'}</h3>
+              <button type="button" onClick={() => setShowOrderModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}><X size={18} /></button>
+            </div>
+            <form onSubmit={handleSaveOrder} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>P.O. No. *</label>
+                <input type="text" required value={orderForm.po_number} onChange={(e) => setOrderForm({ ...orderForm, po_number: e.target.value })} style={inputStyle} />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Line No.</label>
+                <input type="text" value={orderForm.line_number} onChange={(e) => setOrderForm({ ...orderForm, line_number: e.target.value })} style={inputStyle} />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Client / Party *</label>
+                <select value={orderForm.client} onChange={(e) => setOrderForm({ ...orderForm, client: e.target.value })} style={inputStyle}>
+                  {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  <option value="__new__">+ Add New Client</option>
+                </select>
+                {orderForm.client === '__new__' && (
+                  <input type="text" required placeholder="Enter new client name" value={orderForm.new_client_name} onChange={(e) => setOrderForm({ ...orderForm, new_client_name: e.target.value })} style={{ ...inputStyle, marginTop: 6 }} />
+                )}
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Delivery Date *</label>
+                <input type="date" required value={orderForm.delivery_date} onChange={(e) => setOrderForm({ ...orderForm, delivery_date: e.target.value })} style={inputStyle} />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Diagram / Drawing No. *</label>
+                <input type="text" required value={orderForm.drawing_number} onChange={(e) => setOrderForm({ ...orderForm, drawing_number: e.target.value })} style={inputStyle} />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Item Name *</label>
+                <input type="text" required value={orderForm.item_name} onChange={(e) => setOrderForm({ ...orderForm, item_name: e.target.value })} style={inputStyle} />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Ordered Qty *</label>
+                <input type="number" min="1" required value={orderForm.ordered_qty} onChange={(e) => setOrderForm({ ...orderForm, ordered_qty: e.target.value })} style={inputStyle} />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Stock Received</label>
+                <input type="number" min="0" value={orderForm.received_qty} onChange={(e) => setOrderForm({ ...orderForm, received_qty: e.target.value })} style={inputStyle} />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Current Phase *</label>
+                <select value={orderForm.current_phase} onChange={(e) => setOrderForm({ ...orderForm, current_phase: e.target.value })} style={inputStyle}>
+                  {phases.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Phase Deadline (Auto if blank)</label>
+                <input type="date" value={orderForm.phase_deadline} onChange={(e) => setOrderForm({ ...orderForm, phase_deadline: e.target.value })} style={inputStyle} />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Responsible Person</label>
+                <input type="text" value={orderForm.responsible_person} onChange={(e) => setOrderForm({ ...orderForm, responsible_person: e.target.value })} placeholder="e.g. Satish, Vaibhav" style={inputStyle} />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>3rd-Party Vendor (if Outsourced)</label>
+                <select value={orderForm.vendor} onChange={(e) => setOrderForm({ ...orderForm, vendor: e.target.value, is_outsourced: Boolean(e.target.value) })} style={inputStyle}>
+                  <option value="">In-House (No Vendor)</option>
+                  {vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                  <option value="__new__">+ Add New Vendor</option>
+                </select>
+                {orderForm.vendor === '__new__' && (
+                  <input type="text" placeholder="Enter vendor name" value={orderForm.new_vendor_name} onChange={(e) => setOrderForm({ ...orderForm, new_vendor_name: e.target.value })} style={{ ...inputStyle, marginTop: 6 }} />
+                )}
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Tally / Challan Ref</label>
+                <input type="text" value={orderForm.tally_voucher_no} onChange={(e) => setOrderForm({ ...orderForm, tally_voucher_no: e.target.value })} style={inputStyle} />
+              </div>
+              <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 18 }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: '#B91C1C' }}>
+                  <input type="checkbox" checked={orderForm.is_urgent} onChange={(e) => setOrderForm({ ...orderForm, is_urgent: e.target.checked })} />
+                  Mark Urgent (U)
+                </label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
+                  <input type="checkbox" checked={orderForm.requires_painting} onChange={(e) => setOrderForm({ ...orderForm, requires_painting: e.target.checked })} />
+                  Requires Painting (45-day cycle)
+                </label>
+              </div>
+              <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: editingItem ? 'space-between' : 'flex-end', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                {editingItem && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteOrder(editingItem)}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, border: '1px solid #FECACA', background: '#FEF2F2', color: '#B91C1C', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    <Trash2 size={14} /> Delete PO Item
+                  </button>
+                )}
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type="button" onClick={() => setShowOrderModal(false)} style={{ padding: '8px 14px', borderRadius: 8, border: '1px solid #CBD5E1', background: '#fff', cursor: 'pointer' }}>Cancel</button>
+                  <button type="submit" style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: '#2563EB', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>Save PO Item</button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Send Reminder Modal */}
+      {reminderItem && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, padding: 16 }}>
+          <div style={{ background: '#fff', borderRadius: 14, maxWidth: 460, width: '100%', padding: '20px 24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Send Phase Alert — PO {reminderItem.po_number}</h3>
+              <button type="button" onClick={() => setReminderItem(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}><X size={18} /></button>
+            </div>
+            <p style={{ margin: '0 0 12px', fontSize: 12.5, color: '#64748B' }}>
+              Phase: <strong>{reminderItem.phase_name}</strong> ({reminderItem.days_in_phase ?? 0}d in phase) · Resp: <strong>{reminderItem.responsible_person || 'Unassigned'}</strong>
+            </p>
+            <form onSubmit={handleSendReminder} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {usersList.length > 0 && (
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>Recipient User</label>
+                  <select value={reminderRecipientId} onChange={(e) => setReminderRecipientId(e.target.value)} style={inputStyle}>
+                    <option value="">Auto-match "{reminderItem.responsible_person || 'Responsible'}"</option>
+                    {usersList.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.first_name || u.last_name ? `${u.first_name} ${u.last_name}`.trim() : u.username} ({u.role})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Alert Message</label>
+                <textarea rows={3} required value={reminderMessage} onChange={(e) => setReminderMessage(e.target.value)} style={inputStyle} />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" onClick={() => setReminderItem(null)} style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid #CBD5E1', background: '#fff', cursor: 'pointer' }}>Cancel</button>
+                <button type="submit" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 14px', borderRadius: 8, border: 'none', background: '#D97706', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
+                  <Bell size={14} /> Send Alert
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Receive Stock Modal */}
+      {stockModalItem && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, padding: 16 }}>
+          <div style={{ background: '#fff', borderRadius: 14, maxWidth: 400, width: '100%', padding: '20px 24px' }}>
+            <h3 style={{ margin: '0 0 10px', fontSize: 16, fontWeight: 700 }}>Receive Stock — PO {stockModalItem.po_number}</h3>
+            <p style={{ margin: '0 0 12px', fontSize: 12.5, color: '#64748B' }}>
+              {stockModalItem.drawing_number} · Currently {stockModalItem.received_qty} / {stockModalItem.ordered_qty} received
+            </p>
+            <form onSubmit={handleReceiveStock} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <input type="number" min="1" required placeholder="Qty received now" value={stockDelta} onChange={(e) => setStockDelta(e.target.value)} style={inputStyle} />
+              <input type="text" placeholder="Tally / Challan Ref (optional)" value={stockChallan} onChange={(e) => setStockChallan(e.target.value)} style={inputStyle} />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" onClick={() => setStockModalItem(null)} style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid #CBD5E1', background: '#fff' }}>Cancel</button>
+                <button type="submit" style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: '#16A34A', color: '#fff', fontWeight: 700 }}>Add Stock</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* History Modal */}
+      {historyItem && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, padding: 16 }}>
+          <div style={{ background: '#fff', borderRadius: 14, maxWidth: 520, width: '100%', maxHeight: '80vh', overflowY: 'auto', padding: '20px 24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Phase History — PO {historyItem.po_number}</h3>
+              <button type="button" onClick={() => setHistoryItem(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}><X size={18} /></button>
+            </div>
+            {(historyItem.logs || []).map((log) => (
+              <div key={log.id} style={{ padding: '10px 12px', borderRadius: 8, background: '#F8FAFC', border: '1px solid #E2E8F0', marginBottom: 8, fontSize: 12.5 }}>
+                <div style={{ fontWeight: 700, color: '#0F172A' }}>
+                  {log.from_phase_name ? `${log.from_phase_name} → ` : ''}{log.to_phase_name || 'Updated'}
+                  {log.qty_received_delta > 0 ? ` (+${log.qty_received_delta} stock)` : ''}
+                </div>
+                <div style={{ color: '#475569', marginTop: 2 }}>
+                  {log.vendor_name ? `Vendor: ${log.vendor_name} · ` : ''}
+                  {log.responsible_person ? `Resp: ${log.responsible_person} · ` : ''}
+                  {log.challan_ref ? `Ref: ${log.challan_ref}` : ''}
+                </div>
+                <div style={{ color: '#94A3B8', fontSize: 11, marginTop: 2 }}>
+                  {log.changed_by_name || 'System'} · {new Date(log.changed_at).toLocaleString('en-GB')}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

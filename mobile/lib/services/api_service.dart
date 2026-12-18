@@ -1612,6 +1612,43 @@ class ApiService {
     return response.statusCode == 200;
   }
 
+  // ── PO Manager (My Allocated POs) ───────────────────────────────────────────
+  static Future<Map<String, dynamic>> getMyPOOrders() async {
+    final response = await authenticatedRequest(
+      (headers) => http.get(Uri.parse('$baseUrl/purchase/items/my_orders/'), headers: headers),
+    );
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(jsonDecode(response.body));
+    }
+    throw Exception('Failed to load allocated POs (status ${response.statusCode})');
+  }
+
+  static Future<Map<String, dynamic>> handoverPOPhase(
+    int itemId, {
+    required int nextPhaseId,
+    required String nextResponsiblePerson,
+    String? notes,
+    int? qtyDelta,
+  }) async {
+    final response = await authenticatedRequest(
+      (headers) => http.post(
+        Uri.parse('$baseUrl/purchase/items/$itemId/handover_phase/'),
+        headers: headers,
+        body: jsonEncode({
+          'next_phase_id': nextPhaseId,
+          'next_responsible_person': nextResponsiblePerson,
+          if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+          if (qtyDelta != null && qtyDelta > 0) 'qty_delta': qtyDelta,
+        }),
+      ),
+    );
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(jsonDecode(response.body));
+    }
+    final err = jsonDecode(response.body);
+    throw Exception(err['error'] ?? 'Failed to update PO phase');
+  }
+
   // ── JH (Autonomous Maintenance) Inspections ─────────────────────────────────
   static Future<List<dynamic>> getJhChecklistItems({dynamic machineId}) async {
     try {

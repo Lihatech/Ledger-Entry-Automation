@@ -51,6 +51,7 @@ INSTALLED_APPS = [
     'apps.document_control',
     'apps.support',
     'apps.inventory',
+    'apps.purchase',
 ]
 
 # ─── Middleware ────────────────────────────────────────────────
