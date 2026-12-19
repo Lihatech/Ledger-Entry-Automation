@@ -1649,6 +1649,31 @@ class ApiService {
     throw Exception(err['error'] ?? 'Failed to update PO phase');
   }
 
+  // ── FCM Device Token Registration ──────────────────────────────────────────
+  static Future<void> registerDeviceToken(String token) async {
+    try {
+      await authenticatedRequest(
+        (headers) => http.post(
+          Uri.parse('$baseUrl/users/device-token/'),
+          headers: headers,
+          body: jsonEncode({'token': token, 'platform': 'android'}),
+        ),
+      );
+    } catch (_) {}
+  }
+
+  static Future<void> unregisterDeviceToken(String token) async {
+    try {
+      await authenticatedRequest(
+        (headers) => http.delete(
+          Uri.parse('$baseUrl/users/device-token/'),
+          headers: headers,
+          body: jsonEncode({'token': token}),
+        ),
+      );
+    } catch (_) {}
+  }
+
   // ── JH (Autonomous Maintenance) Inspections ─────────────────────────────────
   static Future<List<dynamic>> getJhChecklistItems({dynamic machineId}) async {
     try {

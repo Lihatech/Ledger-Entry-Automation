@@ -9,11 +9,13 @@ import 'providers/task_provider.dart';
 import 'providers/company_provider.dart';
 import 'providers/messaging_provider.dart';
 import 'providers/notification_provider.dart';
+import 'services/push_notification_service.dart';
 import 'screens/splash_screen.dart';
 import 'screens/messaging/messages_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await PushNotificationService.instance.initialize();
   final sentryDsn = const String.fromEnvironment('SENTRY_DSN');
 
   if (sentryDsn.isNotEmpty) {

@@ -17,6 +17,7 @@ from .views import (
     AccessCatalogView, AccessRoleListView, AccessRoleDetailView,
     UserAccessView, AccessEventListView,
     EmployeeImportTemplateView, EmployeeImportParseView, EmployeeImportApproveView,
+    RegisterDeviceTokenView,
 )
 
 urlpatterns = [
@@ -32,6 +33,7 @@ urlpatterns = [
     path('me/',              ProfileView.as_view(),             name='user-profile'),
     path('me/shift/',        UpdateMyShiftView.as_view(),        name='user-shift-update'),
     path('me/photo/',        UpdateProfilePhotoView.as_view(),  name='user-profile-photo'),
+    path('device-token/',    RegisterDeviceTokenView.as_view(), name='user-device-token'),
     path('change-password/', ChangePasswordView.as_view(),      name='change-password'),
 
     # Email Verification

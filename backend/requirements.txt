@@ -59,6 +59,9 @@ django-storages[s3]>=1.14.4,<2
 # ─── Email Service (API-based, not SMTP) ───────────────────────
 mailjet-rest==1.3.4
 
+# ─── Push Notifications (Firebase Cloud Messaging) ─────────────
+firebase-admin>=6.5.0
+
 # ─── Messaging Module ──────────────────────────────────────────
 # Retained only because an already-applied historical migration imports the
 # field class. Runtime uploads use private S3 storage.

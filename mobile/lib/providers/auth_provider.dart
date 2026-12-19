@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/api_service.dart';
+import '../services/push_notification_service.dart';
 
 /// AuthProvider — manages user authentication state, silent token refresh,
 /// persistent login, and server-side token blacklisting on logout.
@@ -355,6 +356,7 @@ class AuthProvider with ChangeNotifier {
     _isLoading = true;
     notifyListeners();
 
+    await PushNotificationService.instance.unregisterFromBackend();
     await ApiService.logout();
 
     _isAuthenticated = false;

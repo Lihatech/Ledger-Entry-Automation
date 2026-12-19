@@ -142,3 +142,24 @@ class User(AbstractUser):
     @property
     def is_admin_user(self):
         return self.role == self.Role.ADMIN
+
+
+class DeviceToken(models.Model):
+    """Stores FCM device registration tokens for mobile push notifications."""
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='device_tokens',
+    )
+    token = models.CharField(max_length=512, unique=True)
+    platform = models.CharField(max_length=20, default='android')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'user_device_tokens'
+        ordering = ['-updated_at']
+
+    def __str__(self):
+        return f'{self.user.username} ({self.platform})'
