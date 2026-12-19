@@ -243,6 +243,8 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 extra_kwargs['phase_deadline'] = self._default_phase_deadline(new_phase)
             if 'phase_completed_qty' not in serializer.validated_data:
                 extra_kwargs['phase_completed_qty'] = 0
+            if new_phase and new_phase.is_terminal and 'received_qty' not in serializer.validated_data:
+                extra_kwargs['received_qty'] = serializer.validated_data.get('ordered_qty', old_item.ordered_qty)
 
         item = serializer.save(**extra_kwargs)
 
@@ -289,7 +291,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def update_phase_qty(self, request, pk=None):
-        """Update how many parts have completed the current phase."""
+        """Update how many parts completed the current phase, and optionally hand over to the next phase."""
         item = self.get_object()
         ordered = item.ordered_qty or 0
         if 'phase_completed_qty' in request.data and request.data.get('phase_completed_qty') not in (None, ''):
@@ -310,14 +312,60 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             new_qty = min(ordered, (item.phase_completed_qty or 0) + delta)
 
         remarks = str(request.data.get('remarks') or '').strip()
-        item.phase_completed_qty = new_qty
-        item.save(update_fields=['phase_completed_qty', 'updated_at'])
+        old_phase = item.current_phase
+        phase_label = old_phase.name if old_phase else 'Current phase'
 
-        phase_label = item.current_phase.name if item.current_phase else 'Current phase'
+        next_phase_id = request.data.get('next_phase_id')
+        if next_phase_id:
+            next_phase = ProductionPhase.objects.filter(id=next_phase_id, is_active=True).first()
+            if not next_phase:
+                return Response({'error': 'Please select a valid next phase.'}, status=status.HTTP_400_BAD_REQUEST)
+            next_resp = str(request.data.get('next_responsible_person') or '').strip()
+            if not next_phase.is_terminal and not next_resp:
+                return Response({'error': 'Please enter the next responsible person.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            phase_changed = not old_phase or old_phase.id != next_phase.id
+            item.current_phase = next_phase
+            if phase_changed:
+                item.phase_entered_at = timezone.now()
+                item.phase_deadline = self._default_phase_deadline(next_phase)
+                item.phase_completed_qty = 0
+            else:
+                item.phase_completed_qty = new_qty
+
+            if next_phase.is_terminal:
+                item.received_qty = ordered
+            if next_resp:
+                item.responsible_person = next_resp[:120]
+            if 'vendor' in request.data:
+                v_id = request.data.get('vendor')
+                item.vendor = Vendor.objects.filter(id=v_id).first() if v_id else None
+                item.is_outsourced = bool(item.vendor)
+            item.save()
+
+            POItemPhaseLog.objects.create(
+                po_item=item,
+                from_phase=old_phase,
+                to_phase=next_phase,
+                vendor_name=item.vendor.name if item.vendor else '',
+                responsible_person=item.responsible_person,
+                qty_received_delta=ordered if next_phase.is_terminal else 0,
+                remarks=remarks or f'{phase_label} completed ({new_qty}/{ordered} pcs) → handed over to {next_phase.name}',
+                changed_by=request.user,
+            )
+            return Response(self.get_serializer(item).data)
+
+        item.phase_completed_qty = new_qty
+        update_fields = ['phase_completed_qty', 'updated_at']
+        if old_phase and old_phase.is_terminal:
+            item.received_qty = new_qty
+            update_fields.append('received_qty')
+        item.save(update_fields=update_fields)
+
         POItemPhaseLog.objects.create(
             po_item=item,
-            from_phase=item.current_phase,
-            to_phase=item.current_phase,
+            from_phase=old_phase,
+            to_phase=old_phase,
             vendor_name=item.vendor.name if item.vendor else '',
             responsible_person=item.responsible_person,
             remarks=remarks or f'{phase_label} completed: {new_qty}/{ordered} pcs',
@@ -442,6 +490,9 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 if phase_changed:
                     item.phase_entered_at = timezone.now()
                     item.phase_deadline = self._default_phase_deadline(new_phase)
+                    item.phase_completed_qty = 0
+                    if new_phase.is_terminal:
+                        item.received_qty = item.ordered_qty
                 if vendor_id is not None:
                     item.vendor = new_vendor
                 if responsible is not None:
@@ -1074,6 +1125,8 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             item.responsible_person = next_resp[:120]
         if qty_delta > 0:
             item.received_qty = min(item.ordered_qty, (item.received_qty or 0) + qty_delta)
+        elif phase_changed and next_phase.is_terminal:
+            item.received_qty = item.ordered_qty
         item.save()
 
         POItemPhaseLog.objects.create(
