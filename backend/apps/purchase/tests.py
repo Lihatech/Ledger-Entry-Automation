@@ -169,10 +169,15 @@ class POManagerTests(TestCase):
         )
 
         res = self.client.post(f'/api/purchase/items/{item.id}/update_phase_qty/', {
-            'phase_completed_qty': 14,
+            'qty_delta': 14,
         }, format='json')
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data['phase_completed_qty'], 14)
+
+        over_res = self.client.post(f'/api/purchase/items/{item.id}/update_phase_qty/', {
+            'qty_delta': 7,
+        }, format='json')
+        self.assertEqual(over_res.status_code, 400)
 
         patch_res = self.client.patch(f'/api/purchase/items/{item.id}/', {
             'current_phase': cnc.id,

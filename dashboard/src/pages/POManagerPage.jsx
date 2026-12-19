@@ -383,12 +383,13 @@ export default function POManagerPage() {
   const openPhaseQtyModal = (item) => {
     setPhaseQtyModalItem(item);
     const currentCompleted = item.phase_completed_qty ?? 0;
-    setPhaseQtyValue(String(currentCompleted));
+    const remaining = Math.max(0, (item.ordered_qty || 0) - currentCompleted);
+    setPhaseQtyValue(remaining === 0 ? '0' : '');
     setPhaseQtyRemarks('');
     const currentIdx = phases.findIndex((p) => p.id === item.current_phase);
     const suggestedNext =
       currentIdx >= 0 && currentIdx + 1 < phases.length ? phases[currentIdx + 1] : null;
-    setHandoverEnabled(!item.phase_is_terminal && currentCompleted >= item.ordered_qty && Boolean(suggestedNext));
+    setHandoverEnabled(!item.phase_is_terminal && remaining === 0 && Boolean(suggestedNext));
     setHandoverNextPhase(suggestedNext ? String(suggestedNext.id) : '');
     setHandoverNextResp(item.responsible_person || '');
     setHandoverVendor(item.vendor ? String(item.vendor) : '');
@@ -397,10 +398,11 @@ export default function POManagerPage() {
   const handlePhaseQtyChange = (val) => {
     setPhaseQtyValue(val);
     if (!phaseQtyModalItem || phaseQtyModalItem.phase_is_terminal) return;
-    const num = Number(val);
-    if (num >= phaseQtyModalItem.ordered_qty && handoverNextPhase) {
+    const existing = phaseQtyModalItem.phase_completed_qty ?? 0;
+    const added = Number(val) || 0;
+    if (existing + added >= phaseQtyModalItem.ordered_qty && handoverNextPhase) {
       setHandoverEnabled(true);
-    } else if (num < phaseQtyModalItem.ordered_qty) {
+    } else if (existing + added < phaseQtyModalItem.ordered_qty) {
       setHandoverEnabled(false);
     }
   };
@@ -408,9 +410,20 @@ export default function POManagerPage() {
   const handleUpdatePhaseQty = async (e) => {
     e.preventDefault();
     if (!phaseQtyModalItem) return;
+    const existing = phaseQtyModalItem.phase_completed_qty ?? 0;
+    const ordered = phaseQtyModalItem.ordered_qty || 0;
+    const remaining = Math.max(0, ordered - existing);
+    const delta = Number(phaseQtyValue) || 0;
+    if (delta > remaining) {
+      setFeedback({
+        type: 'error',
+        text: `Cannot add ${delta} pcs: only ${remaining} pcs remaining (${existing}/${ordered} already completed).`,
+      });
+      return;
+    }
     try {
       const payload = {
-        phase_completed_qty: Number(phaseQtyValue),
+        qty_delta: delta,
         remarks: phaseQtyRemarks.trim(),
       };
       if (handoverEnabled && handoverNextPhase) {
@@ -420,11 +433,12 @@ export default function POManagerPage() {
       }
       await updatePOPhaseQty(phaseQtyModalItem.id, payload);
       const nextPhaseObj = phases.find((p) => String(p.id) === String(handoverNextPhase));
+      const newTotal = Math.min(ordered, existing + delta);
       setFeedback({
         type: 'success',
         text: handoverEnabled && nextPhaseObj
           ? `PO ${phaseQtyModalItem.po_number} handed over to ${nextPhaseObj.name}${handoverNextResp.trim() ? ` (${handoverNextResp.trim()})` : ''}.`
-          : `Updated ${phaseQtyModalItem.phase_name} progress to ${phaseQtyValue}/${phaseQtyModalItem.ordered_qty} for PO ${phaseQtyModalItem.po_number}.`,
+          : `Added +${delta} pcs in ${phaseQtyModalItem.phase_name} (${newTotal}/${ordered}) for PO ${phaseQtyModalItem.po_number}.`,
       });
       setPhaseQtyModalItem(null);
       setPhaseQtyValue('');
@@ -1507,33 +1521,47 @@ export default function POManagerPage() {
               {phaseQtyModalItem.phase_name} Progress — PO {phaseQtyModalItem.po_number}
             </h3>
             <p style={{ margin: '0 0 12px', fontSize: 12.5, color: '#64748B' }}>
-              {phaseQtyModalItem.drawing_number} · Ordered: {phaseQtyModalItem.ordered_qty} pcs
+              {phaseQtyModalItem.drawing_number} · Completed: <strong>{phaseQtyModalItem.phase_completed_qty ?? 0} / {phaseQtyModalItem.ordered_qty}</strong> · Remaining: <strong>{Math.max(0, (phaseQtyModalItem.ordered_qty || 0) - (phaseQtyModalItem.phase_completed_qty ?? 0))}</strong>
               {phaseQtyModalItem.vendor_name ? ` · Vendor: ${phaseQtyModalItem.vendor_name}` : ''}
             </p>
             <form onSubmit={handleUpdatePhaseQty} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <label style={{ fontSize: 12, fontWeight: 600 }}>
-                    Parts Completed in {phaseQtyModalItem.phase_name} (0 – {phaseQtyModalItem.ordered_qty})
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => handlePhaseQtyChange(String(phaseQtyModalItem.ordered_qty))}
-                    style={{ fontSize: 11, fontWeight: 600, color: '#6D28D9', background: '#F5F3FF', border: '1px solid #DDD6FE', borderRadius: 6, padding: '2px 8px', cursor: 'pointer' }}
-                  >
-                    Mark All ({phaseQtyModalItem.ordered_qty})
-                  </button>
-                </div>
-                <input
-                  type="number"
-                  min="0"
-                  max={phaseQtyModalItem.ordered_qty}
-                  required
-                  value={phaseQtyValue}
-                  onChange={(e) => handlePhaseQtyChange(e.target.value)}
-                  style={inputStyle}
-                />
-              </div>
+              {(() => {
+                const existing = phaseQtyModalItem.phase_completed_qty ?? 0;
+                const ordered = phaseQtyModalItem.ordered_qty || 0;
+                const remaining = Math.max(0, ordered - existing);
+                const newTotal = existing + (Number(phaseQtyValue) || 0);
+                return (
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                      <label style={{ fontSize: 12, fontWeight: 600 }}>
+                        Add Completed Parts ({remaining > 0 ? `1 – ${remaining}` : '0 remaining'})
+                      </label>
+                      {remaining > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handlePhaseQtyChange(String(remaining))}
+                          style={{ fontSize: 11, fontWeight: 600, color: '#0F172A', background: '#F8FAFC', border: '1px solid #CBD5E1', borderRadius: 6, padding: '2px 8px', cursor: 'pointer' }}
+                        >
+                          Complete Remaining ({remaining})
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="number"
+                      min={remaining > 0 ? 1 : 0}
+                      max={remaining}
+                      required
+                      placeholder={remaining > 0 ? `Enter parts to add (max ${remaining})` : 'All parts completed'}
+                      value={phaseQtyValue}
+                      onChange={(e) => handlePhaseQtyChange(e.target.value)}
+                      style={inputStyle}
+                    />
+                    <div style={{ marginTop: 4, fontSize: 11.5, color: newTotal > ordered ? '#B91C1C' : '#475569', fontWeight: 600 }}>
+                      New total: {newTotal} / {ordered}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {!phaseQtyModalItem.phase_is_terminal && (
                 <div style={{ padding: '10px 12px', borderRadius: 10, background: handoverEnabled ? '#F5F3FF' : '#F8FAFC', border: `1px solid ${handoverEnabled ? '#DDD6FE' : '#E2E8F0'}` }}>

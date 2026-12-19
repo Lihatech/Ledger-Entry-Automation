@@ -294,6 +294,10 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
         """Update how many parts completed the current phase, and optionally hand over to the next phase."""
         item = self.get_object()
         ordered = item.ordered_qty or 0
+        current = item.phase_completed_qty or 0
+        remaining = max(0, ordered - current)
+        next_phase_id = request.data.get('next_phase_id')
+
         if 'phase_completed_qty' in request.data and request.data.get('phase_completed_qty') not in (None, ''):
             try:
                 new_qty = int(request.data.get('phase_completed_qty'))
@@ -301,21 +305,31 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 return Response({'error': 'Invalid quantity.'}, status=status.HTTP_400_BAD_REQUEST)
             if new_qty < 0:
                 return Response({'error': 'Completed quantity cannot be negative.'}, status=status.HTTP_400_BAD_REQUEST)
-            new_qty = min(ordered, new_qty)
+            if new_qty > ordered:
+                return Response(
+                    {'error': f'Completed quantity cannot exceed ordered quantity ({ordered}).'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
         else:
             try:
                 delta = int(request.data.get('qty_delta', 0))
             except (TypeError, ValueError):
                 return Response({'error': 'Invalid quantity.'}, status=status.HTTP_400_BAD_REQUEST)
-            if delta <= 0:
-                return Response({'error': 'Completed quantity must be greater than 0.'}, status=status.HTTP_400_BAD_REQUEST)
-            new_qty = min(ordered, (item.phase_completed_qty or 0) + delta)
+            if delta == 0 and next_phase_id and remaining == 0:
+                new_qty = current
+            else:
+                if delta <= 0:
+                    return Response({'error': 'Quantity to add must be greater than 0.'}, status=status.HTTP_400_BAD_REQUEST)
+                if current + delta > ordered:
+                    return Response(
+                        {'error': f'Cannot add {delta} pcs: only {remaining} pcs remaining ({current}/{ordered} already completed).'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                new_qty = current + delta
 
         remarks = str(request.data.get('remarks') or '').strip()
         old_phase = item.current_phase
         phase_label = old_phase.name if old_phase else 'Current phase'
-
-        next_phase_id = request.data.get('next_phase_id')
         if next_phase_id:
             next_phase = ProductionPhase.objects.filter(id=next_phase_id, is_active=True).first()
             if not next_phase:
