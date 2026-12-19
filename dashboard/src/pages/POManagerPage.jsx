@@ -967,9 +967,10 @@ export default function POManagerPage() {
                                         display: 'inline-block',
                                         padding: '3px 10px',
                                         borderRadius: 6,
-                                        background: `${item.phase_color || '#64748B'}18`,
-                                        color: item.phase_color || '#334155',
-                                        fontWeight: 700,
+                                        background: '#F1F5F9',
+                                        color: '#0F172A',
+                                        border: '1px solid #E2E8F0',
+                                        fontWeight: 600,
                                         fontSize: 12,
                                       }}
                                     >
@@ -1003,7 +1004,7 @@ export default function POManagerPage() {
                             </td>
                             <td style={{ padding: '8px', color: '#334155' }}>
                               {item.vendor_name ? (
-                                <span style={{ padding: '2px 8px', borderRadius: 6, background: '#F0F9FF', color: '#0369A1', fontWeight: 600 }}>{item.vendor_name}</span>
+                                <span style={{ color: '#334155', fontWeight: 500 }}>{item.vendor_name}</span>
                               ) : (
                                 <span style={{ color: '#64748B' }}>In-House</span>
                               )}
@@ -1133,7 +1134,6 @@ export default function POManagerPage() {
                   {(summary?.phase_load || []).filter((p) => !p.is_terminal).map((p) => (
                     <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderRadius: 10, background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ width: 10, height: 10, borderRadius: '50%', background: p.color }} />
                         <span style={{ fontWeight: 700, color: '#0F172A', fontSize: 13 }}>{p.name}</span>
                         <span style={{ fontSize: 11.5, color: '#64748B' }}>({p.default_lead_days}d std)</span>
                       </div>
@@ -1274,7 +1274,6 @@ export default function POManagerPage() {
                 <h3 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 700 }}>Production &amp; Outsourced Phases</h3>
               <form onSubmit={handleCreatePhase} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16, alignItems: 'center' }}>
                 <input type="text" required placeholder="New phase name (e.g. Heat Treatment)" value={newPhase.name} onChange={(e) => setNewPhase({ ...newPhase, name: e.target.value })} style={{ ...inputStyle, width: 240 }} />
-                <input type="color" value={newPhase.color} onChange={(e) => setNewPhase({ ...newPhase, color: e.target.value })} style={{ width: 42, height: 36, borderRadius: 6, border: '1px solid #CBD5E1' }} />
                 <input type="number" min="0" value={newPhase.default_lead_days} onChange={(e) => setNewPhase({ ...newPhase, default_lead_days: e.target.value })} placeholder="Lead days" style={{ ...inputStyle, width: 110 }} />
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
                   <input type="checkbox" checked={newPhase.default_is_outsourced} onChange={(e) => setNewPhase({ ...newPhase, default_is_outsourced: e.target.checked })} />
@@ -1306,12 +1305,9 @@ export default function POManagerPage() {
                         </td>
                         <td style={{ padding: '8px' }}>
                           {isEditing ? (
-                            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                              <input type="color" value={editPhaseForm.color} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, color: e.target.value })} style={{ width: 32, height: 30, borderRadius: 6, border: '1px solid #CBD5E1' }} />
-                              <input type="text" value={editPhaseForm.name} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, name: e.target.value })} style={{ ...inputStyle, width: 180 }} />
-                            </div>
+                            <input type="text" value={editPhaseForm.name} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, name: e.target.value })} style={{ ...inputStyle, width: 180 }} />
                           ) : (
-                            <span style={{ padding: '3px 10px', borderRadius: 8, background: `${p.color}20`, color: p.color, fontWeight: 700 }}>{p.name}</span>
+                            <span style={{ padding: '3px 10px', borderRadius: 6, background: '#F1F5F9', color: '#0F172A', border: '1px solid #E2E8F0', fontWeight: 600 }}>{p.name}</span>
                           )}
                         </td>
                         <td style={{ padding: '8px', width: 110 }}>
