@@ -1012,7 +1012,7 @@ export default function POManagerPage() {
                             <td style={{ padding: '8px', color: '#334155', fontWeight: 500 }}>{item.responsible_person || '—'}</td>
                             <td style={{ padding: '8px', whiteSpace: 'nowrap' }}>
                               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                                <button type="button" onClick={() => openPhaseQtyModal(item)} title={`Update ${item.phase_name} Completed Qty & Hand Over`} style={{ width: '100%', padding: '4px 8px', borderRadius: 6, border: '1px solid #DDD6FE', background: '#F5F3FF', color: '#6D28D9', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}>
+                                <button type="button" onClick={() => openPhaseQtyModal(item)} title={`Update ${item.phase_name} Completed Qty & Hand Over`} style={{ width: '100%', padding: '4px 8px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', color: '#0F172A', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}>
                                   +Phase
                                 </button>
                                 <div style={{ display: 'flex', gap: 5 }}>
