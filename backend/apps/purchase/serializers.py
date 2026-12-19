@@ -62,7 +62,7 @@ class PurchaseOrderItemSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'po_number', 'line_number', 'client', 'client_name',
             'is_urgent', 'drawing_number', 'part', 'part_number_linked',
-            'item_name', 'ordered_qty', 'received_qty', 'pending_qty',
+            'item_name', 'ordered_qty', 'received_qty', 'phase_completed_qty', 'pending_qty',
             'delivery_date', 'days_remaining', 'urgency_bucket',
             'requires_painting', 'current_phase', 'phase_name', 'phase_color',
             'phase_is_terminal', 'phase_entered_at', 'phase_deadline',

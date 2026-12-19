@@ -49,6 +49,7 @@ import {
   sendPOReminder,
   updatePOItem,
   updatePOPhase,
+  updatePOPhaseQty,
 } from '../api/purchase';
 import api from '../api/axios';
 
@@ -127,6 +128,7 @@ export default function POManagerPage() {
     item_name: '',
     ordered_qty: 1,
     received_qty: 0,
+    phase_completed_qty: 0,
     delivery_date: '',
     requires_painting: false,
     current_phase: '',
@@ -141,6 +143,9 @@ export default function POManagerPage() {
   const [stockModalItem, setStockModalItem] = useState(null);
   const [stockDelta, setStockDelta] = useState('');
   const [stockChallan, setStockChallan] = useState('');
+  const [phaseQtyModalItem, setPhaseQtyModalItem] = useState(null);
+  const [phaseQtyValue, setPhaseQtyValue] = useState('');
+  const [phaseQtyRemarks, setPhaseQtyRemarks] = useState('');
   const [historyItem, setHistoryItem] = useState(null);
   const [reminderItem, setReminderItem] = useState(null);
   const [reminderRecipientId, setReminderRecipientId] = useState('');
@@ -273,6 +278,7 @@ export default function POManagerPage() {
       item_name: '',
       ordered_qty: 10,
       received_qty: 0,
+      phase_completed_qty: 0,
       delivery_date: defaultDate.toISOString().slice(0, 10),
       requires_painting: false,
       current_phase: phases[0]?.id ? String(phases[0].id) : '',
@@ -299,6 +305,7 @@ export default function POManagerPage() {
       item_name: item.item_name || '',
       ordered_qty: item.ordered_qty || 1,
       received_qty: item.received_qty || 0,
+      phase_completed_qty: item.phase_completed_qty || 0,
       delivery_date: item.delivery_date || '',
       requires_painting: Boolean(item.requires_painting),
       current_phase: item.current_phase ? String(item.current_phase) : '',
@@ -338,6 +345,7 @@ export default function POManagerPage() {
         item_name: orderForm.item_name.trim(),
         ordered_qty: Number(orderForm.ordered_qty) || 1,
         received_qty: Number(orderForm.received_qty) || 0,
+        phase_completed_qty: Number(orderForm.phase_completed_qty) || 0,
         delivery_date: orderForm.delivery_date,
         requires_painting: Boolean(orderForm.requires_painting),
         current_phase: Number(orderForm.current_phase),
@@ -387,6 +395,33 @@ export default function POManagerPage() {
       await loadAll();
     } catch (err) {
       setFeedback({ type: 'error', text: err?.response?.data?.error || 'Failed to record stock receipt.' });
+    }
+  };
+
+  const openPhaseQtyModal = (item) => {
+    setPhaseQtyModalItem(item);
+    setPhaseQtyValue(String(item.phase_completed_qty ?? 0));
+    setPhaseQtyRemarks('');
+  };
+
+  const handleUpdatePhaseQty = async (e) => {
+    e.preventDefault();
+    if (!phaseQtyModalItem) return;
+    try {
+      await updatePOPhaseQty(phaseQtyModalItem.id, {
+        phase_completed_qty: Number(phaseQtyValue),
+        remarks: phaseQtyRemarks.trim(),
+      });
+      setFeedback({
+        type: 'success',
+        text: `Updated ${phaseQtyModalItem.phase_name} progress to ${phaseQtyValue}/${phaseQtyModalItem.ordered_qty} for PO ${phaseQtyModalItem.po_number}.`,
+      });
+      setPhaseQtyModalItem(null);
+      setPhaseQtyValue('');
+      setPhaseQtyRemarks('');
+      await loadAll();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.response?.data?.error || 'Failed to update phase quantity.' });
     }
   };
 
@@ -850,9 +885,10 @@ export default function POManagerPage() {
                         <th style={{ padding: '10px 8px' }}>PO / Line</th>
                         <th style={{ padding: '10px 8px' }}>Client</th>
                         <th style={{ padding: '10px 8px' }}>Drawing &amp; Item</th>
-                        <th style={{ padding: '10px 8px' }}>Qty / Stock</th>
+                        <th style={{ padding: '10px 8px' }} title="Parts ready for dispatch out of ordered quantity">Total Qty</th>
                         <th style={{ padding: '10px 8px' }}>Delivery Date</th>
                         <th style={{ padding: '10px 8px' }}>Phase / Status</th>
+                        <th style={{ padding: '10px 8px' }} title="Parts completed in the current phase">Phase Qty</th>
                         <th style={{ padding: '10px 8px' }}>Vendor</th>
                         <th style={{ padding: '10px 8px' }}>Resp.</th>
                         <th style={{ padding: '10px 8px' }}>Actions</th>
@@ -862,6 +898,8 @@ export default function POManagerPage() {
                       {items.map((item) => {
                         const badge = URGENCY_BADGES[item.urgency_bucket] || URGENCY_BADGES.on_track;
                         const pct = item.ordered_qty > 0 ? Math.min(100, Math.round((item.received_qty / item.ordered_qty) * 100)) : 0;
+                        const phaseCompleted = item.phase_completed_qty || 0;
+                        const phasePct = item.ordered_qty > 0 ? Math.min(100, Math.round((phaseCompleted / item.ordered_qty) * 100)) : 0;
                         return (
                           <tr key={item.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
                             <td style={{ padding: '8px' }}>
@@ -886,7 +924,7 @@ export default function POManagerPage() {
                               </div>
                               <div style={{ color: '#475569', fontSize: 12 }}>{item.item_name}</div>
                             </td>
-                            <td style={{ padding: '8px', minWidth: 115 }}>
+                            <td style={{ padding: '8px', minWidth: 96 }}>
                               <div style={{ fontWeight: 700 }}>{item.received_qty} / {item.ordered_qty}</div>
                               <div style={{ height: 5, borderRadius: 4, background: '#E2E8F0', marginTop: 4, overflow: 'hidden' }}>
                                 <div style={{ width: `${pct}%`, height: '100%', background: pct === 100 ? '#16A34A' : '#2563EB' }} />
@@ -942,6 +980,16 @@ export default function POManagerPage() {
                                 );
                               })()}
                             </td>
+                            <td
+                              style={{ padding: '8px', minWidth: 96, cursor: 'pointer' }}
+                              onClick={() => openPhaseQtyModal(item)}
+                              title={`Click to update parts completed in ${item.phase_name}`}
+                            >
+                              <div style={{ fontWeight: 700, color: '#0F172A' }}>{phaseCompleted} / {item.ordered_qty}</div>
+                              <div style={{ height: 5, borderRadius: 4, background: '#E2E8F0', marginTop: 4, overflow: 'hidden' }}>
+                                <div style={{ width: `${phasePct}%`, height: '100%', background: phasePct === 100 ? '#16A34A' : '#7C3AED' }} />
+                              </div>
+                            </td>
                             <td style={{ padding: '8px', color: '#334155' }}>
                               {item.vendor_name ? (
                                 <span style={{ padding: '2px 8px', borderRadius: 6, background: '#F0F9FF', color: '#0369A1', fontWeight: 600 }}>{item.vendor_name}</span>
@@ -951,22 +999,29 @@ export default function POManagerPage() {
                             </td>
                             <td style={{ padding: '8px', color: '#334155', fontWeight: 500 }}>{item.responsible_person || '—'}</td>
                             <td style={{ padding: '8px', whiteSpace: 'nowrap' }}>
-                              <div style={{ display: 'flex', gap: 6 }}>
-                                <button type="button" onClick={() => setStockModalItem(item)} title="Receive Stock" style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #BBF7D0', background: '#F0FDF4', color: '#15803D', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}>
-                                  +Stock
-                                </button>
-                                <button type="button" onClick={() => openReminderModal(item)} title="Send In-App Reminder" style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #FDE68A', background: '#FFFBEB', color: '#B45309', cursor: 'pointer' }}>
-                                  <Bell size={13} />
-                                </button>
-                                <button type="button" onClick={() => setHistoryItem(item)} title="Phase History" style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', cursor: 'pointer' }}>
-                                  <History size={13} />
-                                </button>
-                                <button type="button" onClick={() => openEditOrder(item)} style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}>
-                                  Edit
-                                </button>
-                                <button type="button" onClick={() => handleDeleteOrder(item)} title="Delete PO Item" style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #FECACA', background: '#FEF2F2', color: '#B91C1C', cursor: 'pointer' }}>
-                                  <Trash2 size={13} />
-                                </button>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                <div style={{ display: 'flex', gap: 5 }}>
+                                  <button type="button" onClick={() => setStockModalItem(item)} title="Receive Ready-to-Dispatch Stock" style={{ flex: 1, padding: '4px 7px', borderRadius: 6, border: '1px solid #BBF7D0', background: '#F0FDF4', color: '#15803D', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+                                    +Stock
+                                  </button>
+                                  <button type="button" onClick={() => openPhaseQtyModal(item)} title={`Update ${item.phase_name} Completed Qty`} style={{ flex: 1, padding: '4px 7px', borderRadius: 6, border: '1px solid #DDD6FE', background: '#F5F3FF', color: '#6D28D9', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+                                    +Phase
+                                  </button>
+                                </div>
+                                <div style={{ display: 'flex', gap: 5 }}>
+                                  <button type="button" onClick={() => openReminderModal(item)} title="Send In-App Reminder" style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #FDE68A', background: '#FFFBEB', color: '#B45309', cursor: 'pointer' }}>
+                                    <Bell size={12.5} />
+                                  </button>
+                                  <button type="button" onClick={() => setHistoryItem(item)} title="Phase History" style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', cursor: 'pointer' }}>
+                                    <History size={12.5} />
+                                  </button>
+                                  <button type="button" onClick={() => openEditOrder(item)} style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+                                    Edit
+                                  </button>
+                                  <button type="button" onClick={() => handleDeleteOrder(item)} title="Delete PO Item" style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #FECACA', background: '#FEF2F2', color: '#B91C1C', cursor: 'pointer' }}>
+                                    <Trash2 size={12.5} />
+                                  </button>
+                                </div>
                               </div>
                             </td>
                           </tr>
@@ -974,7 +1029,7 @@ export default function POManagerPage() {
                       })}
                       {items.length === 0 && (
                         <tr>
-                          <td colSpan={11} style={{ padding: 36, textAlign: 'center', color: '#64748B' }}>
+                          <td colSpan={12} style={{ padding: 36, textAlign: 'center', color: '#64748B' }}>
                             No PO items found. Click <strong>New PO Order</strong> or <strong>Import Sheet / Excel</strong> to get started.
                           </td>
                         </tr>
@@ -1336,8 +1391,12 @@ export default function POManagerPage() {
                 <input type="number" min="1" required value={orderForm.ordered_qty} onChange={(e) => setOrderForm({ ...orderForm, ordered_qty: e.target.value })} style={inputStyle} />
               </div>
               <div>
-                <label style={{ fontSize: 12, fontWeight: 600 }}>Stock Received</label>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Total Qty Ready (Dispatch)</label>
                 <input type="number" min="0" value={orderForm.received_qty} onChange={(e) => setOrderForm({ ...orderForm, received_qty: e.target.value })} style={inputStyle} />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Phase Completed Qty</label>
+                <input type="number" min="0" value={orderForm.phase_completed_qty} onChange={(e) => setOrderForm({ ...orderForm, phase_completed_qty: e.target.value })} style={inputStyle} />
               </div>
               <div>
                 <label style={{ fontSize: 12, fontWeight: 600 }}>Current Phase *</label>
@@ -1432,6 +1491,48 @@ export default function POManagerPage() {
                 <button type="submit" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 14px', borderRadius: 8, border: 'none', background: '#D97706', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
                   <Bell size={14} /> Send Alert
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Phase Completed Qty Modal */}
+      {phaseQtyModalItem && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, padding: 16 }}>
+          <div style={{ background: '#fff', borderRadius: 14, maxWidth: 400, width: '100%', padding: '20px 24px' }}>
+            <h3 style={{ margin: '0 0 8px', fontSize: 16, fontWeight: 700 }}>
+              {phaseQtyModalItem.phase_name} Progress — PO {phaseQtyModalItem.po_number}
+            </h3>
+            <p style={{ margin: '0 0 12px', fontSize: 12.5, color: '#64748B' }}>
+              {phaseQtyModalItem.drawing_number} · Ordered: {phaseQtyModalItem.ordered_qty} pcs
+              {phaseQtyModalItem.vendor_name ? ` · Vendor: ${phaseQtyModalItem.vendor_name}` : ''}
+            </p>
+            <form onSubmit={handleUpdatePhaseQty} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
+                  Parts Completed in {phaseQtyModalItem.phase_name} (0 – {phaseQtyModalItem.ordered_qty})
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max={phaseQtyModalItem.ordered_qty}
+                  required
+                  value={phaseQtyValue}
+                  onChange={(e) => setPhaseQtyValue(e.target.value)}
+                  style={inputStyle}
+                />
+              </div>
+              <input
+                type="text"
+                placeholder="Remarks / Vendor note (optional)"
+                value={phaseQtyRemarks}
+                onChange={(e) => setPhaseQtyRemarks(e.target.value)}
+                style={inputStyle}
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" onClick={() => setPhaseQtyModalItem(null)} style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid #CBD5E1', background: '#fff' }}>Cancel</button>
+                <button type="submit" style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: '#6D28D9', color: '#fff', fontWeight: 700 }}>Save Phase Qty</button>
               </div>
             </form>
           </div>

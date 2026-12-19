@@ -152,3 +152,30 @@ class POManagerTests(TestCase):
         self.assertEqual(ho_res.data['phase_name'], 'CNC')
         self.assertEqual(ho_res.data['responsible_person'], 'po_admin')
         self.assertEqual(ho_res.data['received_qty'], 4)
+
+    def test_phase_completed_qty_and_reset_on_phase_change(self):
+        party = ClientParty.objects.create(name='Phase Qty Client')
+        casting = ProductionPhase.objects.get(slug='casting')
+        cnc = ProductionPhase.objects.get(slug='cnc')
+        item = PurchaseOrderItem.objects.create(
+            po_number='888001',
+            client=party,
+            drawing_number='DRG-88',
+            item_name='FLANGE',
+            ordered_qty=20,
+            delivery_date=date.today() + timedelta(days=15),
+            current_phase=casting,
+            responsible_person='satish',
+        )
+
+        res = self.client.post(f'/api/purchase/items/{item.id}/update_phase_qty/', {
+            'phase_completed_qty': 14,
+        }, format='json')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['phase_completed_qty'], 14)
+
+        patch_res = self.client.patch(f'/api/purchase/items/{item.id}/', {
+            'current_phase': cnc.id,
+        }, format='json')
+        self.assertEqual(patch_res.status_code, 200)
+        self.assertEqual(patch_res.data['phase_completed_qty'], 0)
