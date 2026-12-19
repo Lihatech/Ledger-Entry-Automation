@@ -81,6 +81,7 @@ class PurchaseOrderItem(models.Model):
 
     ordered_qty = models.PositiveIntegerField(default=1)
     received_qty = models.PositiveIntegerField(default=0)
+    phase_completed_qty = models.PositiveIntegerField(default=0)
     delivery_date = models.DateField(db_index=True)
     requires_painting = models.BooleanField(default=False)
 

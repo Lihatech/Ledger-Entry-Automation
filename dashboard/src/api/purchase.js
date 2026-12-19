@@ -17,6 +17,7 @@ export const updatePOItem = (id, data) => api.patch(`/api/purchase/items/${id}/`
 export const deletePOItem = (id) => api.delete(`/api/purchase/items/${id}/`);
 
 export const receivePOStock = (id, data) => api.post(`/api/purchase/items/${id}/receive_stock/`, data);
+export const updatePOPhaseQty = (id, data) => api.post(`/api/purchase/items/${id}/update_phase_qty/`, data);
 export const sendPOReminder = (id, data) => api.post(`/api/purchase/items/${id}/send_reminder/`, data);
 export const bulkUpdatePOItems = (data) => api.post('/api/purchase/items/bulk_update/', data);
 export const getPOSummary = () => api.get('/api/purchase/items/summary/');

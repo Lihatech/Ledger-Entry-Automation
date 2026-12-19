@@ -241,6 +241,8 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             extra_kwargs['phase_entered_at'] = timezone.now()
             if 'phase_deadline' not in serializer.validated_data:
                 extra_kwargs['phase_deadline'] = self._default_phase_deadline(new_phase)
+            if 'phase_completed_qty' not in serializer.validated_data:
+                extra_kwargs['phase_completed_qty'] = 0
 
         item = serializer.save(**extra_kwargs)
 
@@ -281,6 +283,44 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             qty_received_delta=delta,
             challan_ref=challan_ref,
             remarks=remarks or f'Received {delta} pcs in stock',
+            changed_by=request.user,
+        )
+        return Response(self.get_serializer(item).data)
+
+    @action(detail=True, methods=['post'])
+    def update_phase_qty(self, request, pk=None):
+        """Update how many parts have completed the current phase."""
+        item = self.get_object()
+        ordered = item.ordered_qty or 0
+        if 'phase_completed_qty' in request.data and request.data.get('phase_completed_qty') not in (None, ''):
+            try:
+                new_qty = int(request.data.get('phase_completed_qty'))
+            except (TypeError, ValueError):
+                return Response({'error': 'Invalid quantity.'}, status=status.HTTP_400_BAD_REQUEST)
+            if new_qty < 0:
+                return Response({'error': 'Completed quantity cannot be negative.'}, status=status.HTTP_400_BAD_REQUEST)
+            new_qty = min(ordered, new_qty)
+        else:
+            try:
+                delta = int(request.data.get('qty_delta', 0))
+            except (TypeError, ValueError):
+                return Response({'error': 'Invalid quantity.'}, status=status.HTTP_400_BAD_REQUEST)
+            if delta <= 0:
+                return Response({'error': 'Completed quantity must be greater than 0.'}, status=status.HTTP_400_BAD_REQUEST)
+            new_qty = min(ordered, (item.phase_completed_qty or 0) + delta)
+
+        remarks = str(request.data.get('remarks') or '').strip()
+        item.phase_completed_qty = new_qty
+        item.save(update_fields=['phase_completed_qty', 'updated_at'])
+
+        phase_label = item.current_phase.name if item.current_phase else 'Current phase'
+        POItemPhaseLog.objects.create(
+            po_item=item,
+            from_phase=item.current_phase,
+            to_phase=item.current_phase,
+            vendor_name=item.vendor.name if item.vendor else '',
+            responsible_person=item.responsible_person,
+            remarks=remarks or f'{phase_label} completed: {new_qty}/{ordered} pcs',
             changed_by=request.user,
         )
         return Response(self.get_serializer(item).data)
@@ -1029,6 +1069,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
         if phase_changed:
             item.phase_entered_at = timezone.now()
             item.phase_deadline = self._default_phase_deadline(next_phase)
+            item.phase_completed_qty = 0
         if next_resp:
             item.responsible_person = next_resp[:120]
         if qty_delta > 0:
