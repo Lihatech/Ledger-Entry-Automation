@@ -45,7 +45,6 @@ import {
   getPOSummary,
   getPOVendors,
   importPOExcel,
-  receivePOStock,
   sendPOReminder,
   updatePOItem,
   updatePOPhase,
@@ -140,12 +139,13 @@ export default function POManagerPage() {
     notes: '',
   });
 
-  const [stockModalItem, setStockModalItem] = useState(null);
-  const [stockDelta, setStockDelta] = useState('');
-  const [stockChallan, setStockChallan] = useState('');
   const [phaseQtyModalItem, setPhaseQtyModalItem] = useState(null);
   const [phaseQtyValue, setPhaseQtyValue] = useState('');
   const [phaseQtyRemarks, setPhaseQtyRemarks] = useState('');
+  const [handoverEnabled, setHandoverEnabled] = useState(false);
+  const [handoverNextPhase, setHandoverNextPhase] = useState('');
+  const [handoverNextResp, setHandoverNextResp] = useState('');
+  const [handoverVendor, setHandoverVendor] = useState('');
   const [historyItem, setHistoryItem] = useState(null);
   const [reminderItem, setReminderItem] = useState(null);
   const [reminderRecipientId, setReminderRecipientId] = useState('');
@@ -380,45 +380,56 @@ export default function POManagerPage() {
     }
   };
 
-  const handleReceiveStock = async (e) => {
-    e.preventDefault();
-    if (!stockModalItem) return;
-    try {
-      await receivePOStock(stockModalItem.id, {
-        qty_delta: Number(stockDelta),
-        challan_ref: stockChallan.trim(),
-      });
-      setFeedback({ type: 'success', text: `Added +${stockDelta} stock for PO ${stockModalItem.po_number}.` });
-      setStockModalItem(null);
-      setStockDelta('');
-      setStockChallan('');
-      await loadAll();
-    } catch (err) {
-      setFeedback({ type: 'error', text: err?.response?.data?.error || 'Failed to record stock receipt.' });
-    }
-  };
-
   const openPhaseQtyModal = (item) => {
     setPhaseQtyModalItem(item);
-    setPhaseQtyValue(String(item.phase_completed_qty ?? 0));
+    const currentCompleted = item.phase_completed_qty ?? 0;
+    setPhaseQtyValue(String(currentCompleted));
     setPhaseQtyRemarks('');
+    const currentIdx = phases.findIndex((p) => p.id === item.current_phase);
+    const suggestedNext =
+      currentIdx >= 0 && currentIdx + 1 < phases.length ? phases[currentIdx + 1] : null;
+    setHandoverEnabled(!item.phase_is_terminal && currentCompleted >= item.ordered_qty && Boolean(suggestedNext));
+    setHandoverNextPhase(suggestedNext ? String(suggestedNext.id) : '');
+    setHandoverNextResp(item.responsible_person || '');
+    setHandoverVendor(item.vendor ? String(item.vendor) : '');
+  };
+
+  const handlePhaseQtyChange = (val) => {
+    setPhaseQtyValue(val);
+    if (!phaseQtyModalItem || phaseQtyModalItem.phase_is_terminal) return;
+    const num = Number(val);
+    if (num >= phaseQtyModalItem.ordered_qty && handoverNextPhase) {
+      setHandoverEnabled(true);
+    } else if (num < phaseQtyModalItem.ordered_qty) {
+      setHandoverEnabled(false);
+    }
   };
 
   const handleUpdatePhaseQty = async (e) => {
     e.preventDefault();
     if (!phaseQtyModalItem) return;
     try {
-      await updatePOPhaseQty(phaseQtyModalItem.id, {
+      const payload = {
         phase_completed_qty: Number(phaseQtyValue),
         remarks: phaseQtyRemarks.trim(),
-      });
+      };
+      if (handoverEnabled && handoverNextPhase) {
+        payload.next_phase_id = Number(handoverNextPhase);
+        payload.next_responsible_person = handoverNextResp.trim();
+        payload.vendor = handoverVendor ? Number(handoverVendor) : null;
+      }
+      await updatePOPhaseQty(phaseQtyModalItem.id, payload);
+      const nextPhaseObj = phases.find((p) => String(p.id) === String(handoverNextPhase));
       setFeedback({
         type: 'success',
-        text: `Updated ${phaseQtyModalItem.phase_name} progress to ${phaseQtyValue}/${phaseQtyModalItem.ordered_qty} for PO ${phaseQtyModalItem.po_number}.`,
+        text: handoverEnabled && nextPhaseObj
+          ? `PO ${phaseQtyModalItem.po_number} handed over to ${nextPhaseObj.name}${handoverNextResp.trim() ? ` (${handoverNextResp.trim()})` : ''}.`
+          : `Updated ${phaseQtyModalItem.phase_name} progress to ${phaseQtyValue}/${phaseQtyModalItem.ordered_qty} for PO ${phaseQtyModalItem.po_number}.`,
       });
       setPhaseQtyModalItem(null);
       setPhaseQtyValue('');
       setPhaseQtyRemarks('');
+      setHandoverEnabled(false);
       await loadAll();
     } catch (err) {
       setFeedback({ type: 'error', text: err?.response?.data?.error || 'Failed to update phase quantity.' });
@@ -1000,14 +1011,9 @@ export default function POManagerPage() {
                             <td style={{ padding: '8px', color: '#334155', fontWeight: 500 }}>{item.responsible_person || '—'}</td>
                             <td style={{ padding: '8px', whiteSpace: 'nowrap' }}>
                               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                                <div style={{ display: 'flex', gap: 5 }}>
-                                  <button type="button" onClick={() => setStockModalItem(item)} title="Receive Ready-to-Dispatch Stock" style={{ flex: 1, padding: '4px 7px', borderRadius: 6, border: '1px solid #BBF7D0', background: '#F0FDF4', color: '#15803D', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
-                                    +Stock
-                                  </button>
-                                  <button type="button" onClick={() => openPhaseQtyModal(item)} title={`Update ${item.phase_name} Completed Qty`} style={{ flex: 1, padding: '4px 7px', borderRadius: 6, border: '1px solid #DDD6FE', background: '#F5F3FF', color: '#6D28D9', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
-                                    +Phase
-                                  </button>
-                                </div>
+                                <button type="button" onClick={() => openPhaseQtyModal(item)} title={`Update ${item.phase_name} Completed Qty & Hand Over`} style={{ width: '100%', padding: '4px 8px', borderRadius: 6, border: '1px solid #DDD6FE', background: '#F5F3FF', color: '#6D28D9', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}>
+                                  +Phase
+                                </button>
                                 <div style={{ display: 'flex', gap: 5 }}>
                                   <button type="button" onClick={() => openReminderModal(item)} title="Send In-App Reminder" style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #FDE68A', background: '#FFFBEB', color: '#B45309', cursor: 'pointer' }}>
                                     <Bell size={12.5} />
@@ -1497,11 +1503,11 @@ export default function POManagerPage() {
         </div>
       )}
 
-      {/* Phase Completed Qty Modal */}
+      {/* Phase Completed Qty & Handover Modal */}
       {phaseQtyModalItem && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, padding: 16 }}>
-          <div style={{ background: '#fff', borderRadius: 14, maxWidth: 400, width: '100%', padding: '20px 24px' }}>
-            <h3 style={{ margin: '0 0 8px', fontSize: 16, fontWeight: 700 }}>
+          <div style={{ background: '#fff', borderRadius: 14, maxWidth: 440, width: '100%', padding: '20px 24px' }}>
+            <h3 style={{ margin: '0 0 6px', fontSize: 16, fontWeight: 700 }}>
               {phaseQtyModalItem.phase_name} Progress — PO {phaseQtyModalItem.po_number}
             </h3>
             <p style={{ margin: '0 0 12px', fontSize: 12.5, color: '#64748B' }}>
@@ -1510,19 +1516,87 @@ export default function POManagerPage() {
             </p>
             <form onSubmit={handleUpdatePhaseQty} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div>
-                <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                  Parts Completed in {phaseQtyModalItem.phase_name} (0 – {phaseQtyModalItem.ordered_qty})
-                </label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>
+                    Parts Completed in {phaseQtyModalItem.phase_name} (0 – {phaseQtyModalItem.ordered_qty})
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handlePhaseQtyChange(String(phaseQtyModalItem.ordered_qty))}
+                    style={{ fontSize: 11, fontWeight: 600, color: '#6D28D9', background: '#F5F3FF', border: '1px solid #DDD6FE', borderRadius: 6, padding: '2px 8px', cursor: 'pointer' }}
+                  >
+                    Mark All ({phaseQtyModalItem.ordered_qty})
+                  </button>
+                </div>
                 <input
                   type="number"
                   min="0"
                   max={phaseQtyModalItem.ordered_qty}
                   required
                   value={phaseQtyValue}
-                  onChange={(e) => setPhaseQtyValue(e.target.value)}
+                  onChange={(e) => handlePhaseQtyChange(e.target.value)}
                   style={inputStyle}
                 />
               </div>
+
+              {!phaseQtyModalItem.phase_is_terminal && (
+                <div style={{ padding: '10px 12px', borderRadius: 10, background: handoverEnabled ? '#F5F3FF' : '#F8FAFC', border: `1px solid ${handoverEnabled ? '#DDD6FE' : '#E2E8F0'}` }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, fontWeight: 700, color: '#0F172A', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={handoverEnabled}
+                      onChange={(e) => setHandoverEnabled(e.target.checked)}
+                    />
+                    Hand over to next phase &amp; person
+                  </label>
+
+                  {handoverEnabled && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+                      <div>
+                        <label style={{ fontSize: 11.5, fontWeight: 600, display: 'block', marginBottom: 3 }}>Next Phase *</label>
+                        <select
+                          required
+                          value={handoverNextPhase}
+                          onChange={(e) => setHandoverNextPhase(e.target.value)}
+                          style={inputStyle}
+                        >
+                          <option value="">Select next phase</option>
+                          {phases.map((p) => (
+                            <option key={p.id} value={p.id}>{p.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      {!phases.find((p) => String(p.id) === String(handoverNextPhase))?.is_terminal ? (
+                        <>
+                          <div>
+                            <label style={{ fontSize: 11.5, fontWeight: 600, display: 'block', marginBottom: 3 }}>Next Responsible Person *</label>
+                            <input
+                              type="text"
+                              required
+                              placeholder="e.g. rakesh, inspector, satish"
+                              value={handoverNextResp}
+                              onChange={(e) => setHandoverNextResp(e.target.value)}
+                              style={inputStyle}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ fontSize: 11.5, fontWeight: 600, display: 'block', marginBottom: 3 }}>Vendor (if Outsourced)</label>
+                            <select value={handoverVendor} onChange={(e) => setHandoverVendor(e.target.value)} style={inputStyle}>
+                              <option value="">In-House (No Vendor)</option>
+                              {vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                            </select>
+                          </div>
+                        </>
+                      ) : (
+                        <div style={{ fontSize: 11.5, color: '#15803D', fontWeight: 600 }}>
+                          Total Qty (Ready for Dispatch) will automatically be set to {phaseQtyModalItem.ordered_qty} / {phaseQtyModalItem.ordered_qty}.
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <input
                 type="text"
                 placeholder="Remarks / Vendor note (optional)"
@@ -1532,27 +1606,9 @@ export default function POManagerPage() {
               />
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                 <button type="button" onClick={() => setPhaseQtyModalItem(null)} style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid #CBD5E1', background: '#fff' }}>Cancel</button>
-                <button type="submit" style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: '#6D28D9', color: '#fff', fontWeight: 700 }}>Save Phase Qty</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Receive Stock Modal */}
-      {stockModalItem && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, padding: 16 }}>
-          <div style={{ background: '#fff', borderRadius: 14, maxWidth: 400, width: '100%', padding: '20px 24px' }}>
-            <h3 style={{ margin: '0 0 10px', fontSize: 16, fontWeight: 700 }}>Receive Stock — PO {stockModalItem.po_number}</h3>
-            <p style={{ margin: '0 0 12px', fontSize: 12.5, color: '#64748B' }}>
-              {stockModalItem.drawing_number} · Currently {stockModalItem.received_qty} / {stockModalItem.ordered_qty} received
-            </p>
-            <form onSubmit={handleReceiveStock} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <input type="number" min="1" required placeholder="Qty received now" value={stockDelta} onChange={(e) => setStockDelta(e.target.value)} style={inputStyle} />
-              <input type="text" placeholder="Tally / Challan Ref (optional)" value={stockChallan} onChange={(e) => setStockChallan(e.target.value)} style={inputStyle} />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <button type="button" onClick={() => setStockModalItem(null)} style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid #CBD5E1', background: '#fff' }}>Cancel</button>
-                <button type="submit" style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: '#16A34A', color: '#fff', fontWeight: 700 }}>Add Stock</button>
+                <button type="submit" style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: '#6D28D9', color: '#fff', fontWeight: 700 }}>
+                  {handoverEnabled ? 'Save & Hand Over' : 'Save Phase Qty'}
+                </button>
               </div>
             </form>
           </div>

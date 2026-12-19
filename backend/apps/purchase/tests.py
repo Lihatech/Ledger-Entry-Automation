@@ -179,3 +179,14 @@ class POManagerTests(TestCase):
         }, format='json')
         self.assertEqual(patch_res.status_code, 200)
         self.assertEqual(patch_res.data['phase_completed_qty'], 0)
+
+        ready = ProductionPhase.objects.get(is_terminal=True)
+        ho_res = self.client.post(f'/api/purchase/items/{item.id}/update_phase_qty/', {
+            'phase_completed_qty': 20,
+            'next_phase_id': ready.id,
+            'next_responsible_person': 'admin',
+        }, format='json')
+        self.assertEqual(ho_res.status_code, 200)
+        self.assertEqual(ho_res.data['phase_name'], ready.name)
+        self.assertEqual(ho_res.data['received_qty'], 20)
+        self.assertEqual(ho_res.data['phase_completed_qty'], 0)
