@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "75580534985",
+    "project_id": "ledger-automation-f8bcb",
+    "storage_bucket": "ledger-automation-f8bcb.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:75580534985:android:a071a21074c3c6689f5d18",
+        "android_client_info": {
+          "package_name": "com.mantri.inspection.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAhQ_64-0Gg1_uk60TkA7T_-i_2iD6X8wU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

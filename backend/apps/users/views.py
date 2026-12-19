@@ -26,7 +26,7 @@ from django.utils.text import slugify
 from django.db import transaction
 from PIL import Image, UnidentifiedImageError
 
-from .models import User, AccessRole, AccessEvent
+from .models import User, AccessRole, AccessEvent, DeviceToken
 
 logger = logging.getLogger(__name__)
 
@@ -1212,4 +1212,30 @@ class EmployeeImportApproveView(APIView):
             'failed_count': len(failed_rows),
             'failed': failed_rows,
         }, status=status.HTTP_201_CREATED)
+
+
+class RegisterDeviceTokenView(APIView):
+    """Register or remove an FCM device token for the authenticated user."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        token = str(request.data.get('token') or '').strip()
+        platform = str(request.data.get('platform') or 'android').strip().lower()[:20] or 'android'
+        if not token:
+            return Response({'error': 'FCM token is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        DeviceToken.objects.update_or_create(
+            token=token,
+            defaults={'user': request.user, 'platform': platform},
+        )
+        return Response({'status': 'registered'}, status=status.HTTP_200_OK)
+
+    def delete(self, request):
+        token = str(request.data.get('token') or '').strip()
+        qs = DeviceToken.objects.filter(user=request.user)
+        if token:
+            qs = qs.filter(token=token)
+        deleted_count, _ = qs.delete()
+        return Response({'deleted': deleted_count}, status=status.HTTP_200_OK)
 

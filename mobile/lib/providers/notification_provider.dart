@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/notification_item.dart';
 import '../services/notification_service.dart';
+import '../services/push_notification_service.dart';
 
 /// Shared notification state for the mobile application.
 ///
@@ -41,6 +42,7 @@ class NotificationProvider extends ChangeNotifier {
     _initializedUserKey = userKey;
     await startMessageNotifications(userId: userId);
     await Future.wait([loadDcrNotifications(), loadMessageNotifications()]);
+    PushNotificationService.instance.syncTokenWithBackend();
     _documentRefreshTimer?.cancel();
     _documentRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (!_isLoading) loadDcrNotifications();
