@@ -196,6 +196,15 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             return None
         return Part.objects.filter(part_number__iexact=drawing_number.strip()).first()
 
+    def _is_dispatch_ready_phase(self, phase):
+        if not phase:
+            return False
+        return bool(
+            phase.is_terminal
+            or phase.slug == 'ready-for-delivery'
+            or 'ready for delivery' in (phase.name or '').lower()
+        )
+
     def _default_phase_deadline(self, phase):
         if phase and not phase.is_terminal and (phase.default_lead_days or 0) > 0:
             return timezone.localdate() + timedelta(days=phase.default_lead_days)
@@ -301,7 +310,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 extra_kwargs['phase_deadline'] = self._default_phase_deadline(new_phase)
             if 'phase_completed_qty' not in serializer.validated_data:
                 extra_kwargs['phase_completed_qty'] = 0
-            if new_phase and new_phase.is_terminal and 'received_qty' not in serializer.validated_data:
+            if self._is_dispatch_ready_phase(new_phase) and 'received_qty' not in serializer.validated_data:
                 extra_kwargs['received_qty'] = serializer.validated_data.get('ordered_qty', old_item.ordered_qty)
 
         item = serializer.save(**extra_kwargs)
@@ -407,7 +416,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             else:
                 item.phase_completed_qty = new_qty
 
-            if next_phase.is_terminal:
+            if self._is_dispatch_ready_phase(next_phase):
                 item.received_qty = ordered
             route_step = item.phase_routes.filter(phase=next_phase).first()
             if next_resp:
@@ -573,7 +582,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                     item.phase_entered_at = timezone.now()
                     item.phase_deadline = self._default_phase_deadline(new_phase)
                     item.phase_completed_qty = 0
-                    if new_phase.is_terminal:
+                    if self._is_dispatch_ready_phase(new_phase):
                         item.received_qty = item.ordered_qty
                 if vendor_id is not None:
                     item.vendor = new_vendor
@@ -1207,7 +1216,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             item.responsible_person = next_resp[:120]
         if qty_delta > 0:
             item.received_qty = min(item.ordered_qty, (item.received_qty or 0) + qty_delta)
-        elif phase_changed and next_phase.is_terminal:
+        elif phase_changed and self._is_dispatch_ready_phase(next_phase):
             item.received_qty = item.ordered_qty
         item.save()
 

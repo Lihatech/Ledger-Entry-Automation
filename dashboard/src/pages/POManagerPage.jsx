@@ -295,7 +295,9 @@ export default function POManagerPage() {
       tally_voucher_no: '',
       notes: '',
     });
-    const nonTerminal = phases.filter((p) => !p.is_terminal);
+    const nonTerminal = phases.filter(
+      (p) => !p.is_terminal && p.slug !== 'ready-for-delivery' && !p.name.toLowerCase().includes('ready for delivery')
+    );
     setOrderRouteSteps(
       nonTerminal.map((p) => ({
         phase: p.id,
@@ -335,7 +337,9 @@ export default function POManagerPage() {
     });
     const routeByPhase = new Map((item.phase_routes || []).map((r) => [r.phase, r]));
     const hasRoutes = routeByPhase.size > 0;
-    const nonTerminal = phases.filter((p) => !p.is_terminal);
+    const nonTerminal = phases.filter(
+      (p) => !p.is_terminal && p.slug !== 'ready-for-delivery' && !p.name.toLowerCase().includes('ready for delivery')
+    );
     const orderedPhases = hasRoutes
       ? [
           ...(item.phase_routes || [])
@@ -463,7 +467,10 @@ export default function POManagerPage() {
         suggestedRouteStep = routes[rIdx + 1];
         suggestedNext = phases.find((p) => p.id === suggestedRouteStep.phase) || null;
       } else if (rIdx === routes.length - 1) {
-        suggestedNext = phases.find((p) => p.is_terminal) || null;
+        suggestedNext =
+          phases.find((p) => p.slug === 'ready-for-delivery' || p.name.toLowerCase().includes('ready for delivery')) ||
+          phases.find((p) => p.is_terminal) ||
+          null;
       }
     }
     if (!suggestedNext) {
