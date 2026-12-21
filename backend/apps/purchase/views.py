@@ -404,7 +404,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             if not next_phase:
                 return Response({'error': 'Please select a valid next phase.'}, status=status.HTTP_400_BAD_REQUEST)
             next_resp = str(request.data.get('next_responsible_person') or '').strip()
-            if not next_phase.is_terminal and not next_resp:
+            if not self._is_dispatch_ready_phase(next_phase) and not next_resp:
                 return Response({'error': 'Please enter the next responsible person.'}, status=status.HTTP_400_BAD_REQUEST)
 
             phase_changed = not old_phase or old_phase.id != next_phase.id
@@ -1195,7 +1195,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
         next_phase = ProductionPhase.objects.filter(id=next_phase_id, is_active=True).first()
         if not next_phase:
             return Response({'error': 'Please select a valid next phase.'}, status=status.HTTP_400_BAD_REQUEST)
-        if not next_phase.is_terminal and not next_resp:
+        if not self._is_dispatch_ready_phase(next_phase) and not next_resp:
             return Response({'error': 'Please select or enter the next responsible person.'}, status=status.HTTP_400_BAD_REQUEST)
 
         qty_delta = 0
