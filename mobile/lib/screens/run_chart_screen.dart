@@ -403,7 +403,7 @@ class _RunChartEntryScreenState extends State<RunChartEntryScreen> {
     final upperWarning =
         (_report['upper_warning_boundary'] as num?)?.toDouble() ??
         ((_report['nominal_value'] as num).toDouble() + upper) / 2;
-    if (value <= lower || value >= upper) return 'red';
+    if (value < lower || value > upper) return 'red';
     if (value <= lowerWarning || value >= upperWarning) return 'yellow';
     return 'green';
   }
@@ -1154,7 +1154,7 @@ class _RunChartPainter extends CustomPainter {
     Color zoneForRow(int row) {
       if (row == 0 || row == 29) return _red;
       final value = upper - ((row + .5) / 30) * span;
-      if (value <= lower || value >= upper) return _red;
+      if (value < lower || value > upper) return _red;
       if (value <= lowerWarningBoundary || value >= upperWarningBoundary) {
         return _yellow;
       }
