@@ -138,6 +138,7 @@ export default function POManagerPage() {
     tally_voucher_no: '',
     notes: '',
   });
+  const [orderRouteSteps, setOrderRouteSteps] = useState([]);
 
   const [phaseQtyModalItem, setPhaseQtyModalItem] = useState(null);
   const [phaseQtyValue, setPhaseQtyValue] = useState('');
@@ -171,6 +172,7 @@ export default function POManagerPage() {
     color: '#2563EB',
     default_lead_days: 3,
     default_is_outsourced: false,
+    default_responsible_person: '',
   });
   const [editingPhaseId, setEditingPhaseId] = useState(null);
   const [editPhaseForm, setEditPhaseForm] = useState({
@@ -178,6 +180,7 @@ export default function POManagerPage() {
     color: '#2563EB',
     default_lead_days: 3,
     default_is_outsourced: false,
+    default_responsible_person: '',
     sort_order: 10,
   });
 
@@ -290,6 +293,17 @@ export default function POManagerPage() {
       tally_voucher_no: '',
       notes: '',
     });
+    const nonTerminal = phases.filter((p) => !p.is_terminal);
+    setOrderRouteSteps(
+      nonTerminal.map((p) => ({
+        phase: p.id,
+        name: p.name,
+        lead_days: p.default_lead_days ?? 3,
+        selected: p.slug !== 'painting' && !p.name.toLowerCase().includes('paint'),
+        vendor: '',
+        responsible_person: p.default_responsible_person || '',
+      }))
+    );
     setShowOrderModal(true);
   };
 
@@ -317,6 +331,22 @@ export default function POManagerPage() {
       tally_voucher_no: item.tally_voucher_no || '',
       notes: item.notes || '',
     });
+    const routeByPhase = new Map((item.phase_routes || []).map((r) => [r.phase, r]));
+    const hasRoutes = routeByPhase.size > 0;
+    const nonTerminal = phases.filter((p) => !p.is_terminal);
+    setOrderRouteSteps(
+      nonTerminal.map((p) => {
+        const saved = routeByPhase.get(p.id);
+        return {
+          phase: p.id,
+          name: p.name,
+          lead_days: p.default_lead_days ?? 3,
+          selected: hasRoutes ? Boolean(saved) : p.id === item.current_phase,
+          vendor: saved?.vendor ? String(saved.vendor) : '',
+          responsible_person: saved?.responsible_person ?? p.default_responsible_person ?? '',
+        };
+      })
+    );
     setShowOrderModal(true);
   };
 
@@ -328,39 +358,66 @@ export default function POManagerPage() {
         const res = await createPOClient({ name: orderForm.new_client_name.trim() });
         clientId = res.data.id;
       }
-      let vendorId = orderForm.vendor || null;
-      if (vendorId === '__new__' && orderForm.new_vendor_name.trim()) {
-        const res = await createPOVendor({ name: orderForm.new_vendor_name.trim() });
-        vendorId = res.data.id;
-      } else if (vendorId === '__new__') {
-        vendorId = null;
+
+      const selectedRoute = orderRouteSteps
+        .filter((s) => s.selected)
+        .map((s) => ({
+          phase: s.phase,
+          vendor: s.vendor ? Number(s.vendor) : null,
+          responsible_person: (s.responsible_person || '').trim(),
+        }));
+
+      if (!editingItem && selectedRoute.length === 0) {
+        setFeedback({ type: 'error', text: 'Please select at least one phase for this PO item.' });
+        return;
       }
 
-      const payload = {
-        po_number: orderForm.po_number.trim(),
-        line_number: orderForm.line_number.trim(),
-        client: Number(clientId),
-        is_urgent: Boolean(orderForm.is_urgent),
-        drawing_number: orderForm.drawing_number.trim(),
-        item_name: orderForm.item_name.trim(),
-        ordered_qty: Number(orderForm.ordered_qty) || 1,
-        received_qty: Number(orderForm.received_qty) || 0,
-        phase_completed_qty: Number(orderForm.phase_completed_qty) || 0,
-        delivery_date: orderForm.delivery_date,
-        requires_painting: Boolean(orderForm.requires_painting),
-        current_phase: Number(orderForm.current_phase),
-        ...(orderForm.phase_deadline ? { phase_deadline: orderForm.phase_deadline } : {}),
-        is_outsourced: Boolean(orderForm.is_outsourced),
-        vendor: vendorId ? Number(vendorId) : null,
-        responsible_person: orderForm.responsible_person.trim(),
-        tally_voucher_no: orderForm.tally_voucher_no.trim(),
-        notes: orderForm.notes.trim(),
-      };
-
       if (editingItem) {
+        let vendorId = orderForm.vendor || null;
+        if (vendorId === '__new__' && orderForm.new_vendor_name.trim()) {
+          const res = await createPOVendor({ name: orderForm.new_vendor_name.trim() });
+          vendorId = res.data.id;
+        } else if (vendorId === '__new__') {
+          vendorId = null;
+        }
+
+        const payload = {
+          po_number: orderForm.po_number.trim(),
+          line_number: orderForm.line_number.trim(),
+          client: Number(clientId),
+          is_urgent: Boolean(orderForm.is_urgent),
+          drawing_number: orderForm.drawing_number.trim(),
+          item_name: orderForm.item_name.trim(),
+          ordered_qty: Number(orderForm.ordered_qty) || 1,
+          received_qty: Number(orderForm.received_qty) || 0,
+          phase_completed_qty: Number(orderForm.phase_completed_qty) || 0,
+          delivery_date: orderForm.delivery_date,
+          requires_painting: Boolean(orderForm.requires_painting),
+          current_phase: Number(orderForm.current_phase),
+          ...(orderForm.phase_deadline ? { phase_deadline: orderForm.phase_deadline } : {}),
+          is_outsourced: Boolean(orderForm.is_outsourced),
+          vendor: vendorId ? Number(vendorId) : null,
+          responsible_person: orderForm.responsible_person.trim(),
+          tally_voucher_no: orderForm.tally_voucher_no.trim(),
+          notes: orderForm.notes.trim(),
+          ...(selectedRoute.length > 0 ? { route_steps: selectedRoute } : {}),
+        };
         await updatePOItem(editingItem.id, payload);
         setFeedback({ type: 'success', text: `Updated PO ${payload.po_number}.` });
       } else {
+        const payload = {
+          po_number: orderForm.po_number.trim(),
+          line_number: orderForm.line_number.trim(),
+          client: Number(clientId),
+          is_urgent: Boolean(orderForm.is_urgent),
+          drawing_number: orderForm.drawing_number.trim(),
+          item_name: orderForm.item_name.trim(),
+          ordered_qty: Number(orderForm.ordered_qty) || 1,
+          delivery_date: orderForm.delivery_date,
+          tally_voucher_no: orderForm.tally_voucher_no.trim(),
+          notes: orderForm.notes.trim(),
+          route_steps: selectedRoute,
+        };
         await createPOItem(payload);
         setFeedback({ type: 'success', text: `Added PO ${payload.po_number} to PO Manager.` });
       }
@@ -386,13 +443,39 @@ export default function POManagerPage() {
     const remaining = Math.max(0, (item.ordered_qty || 0) - currentCompleted);
     setPhaseQtyValue(remaining === 0 ? '0' : '');
     setPhaseQtyRemarks('');
-    const currentIdx = phases.findIndex((p) => p.id === item.current_phase);
-    const suggestedNext =
-      currentIdx >= 0 && currentIdx + 1 < phases.length ? phases[currentIdx + 1] : null;
+
+    const routes = item.phase_routes || [];
+    let suggestedNext = null;
+    let suggestedRouteStep = null;
+    if (routes.length > 0) {
+      const rIdx = routes.findIndex((r) => r.phase === item.current_phase);
+      if (rIdx >= 0 && rIdx + 1 < routes.length) {
+        suggestedRouteStep = routes[rIdx + 1];
+        suggestedNext = phases.find((p) => p.id === suggestedRouteStep.phase) || null;
+      } else if (rIdx === routes.length - 1) {
+        suggestedNext = phases.find((p) => p.is_terminal) || null;
+      }
+    }
+    if (!suggestedNext) {
+      const currentIdx = phases.findIndex((p) => p.id === item.current_phase);
+      suggestedNext = currentIdx >= 0 && currentIdx + 1 < phases.length ? phases[currentIdx + 1] : null;
+    }
+
     setHandoverEnabled(!item.phase_is_terminal && remaining === 0 && Boolean(suggestedNext));
     setHandoverNextPhase(suggestedNext ? String(suggestedNext.id) : '');
-    setHandoverNextResp(item.responsible_person || '');
-    setHandoverVendor(item.vendor ? String(item.vendor) : '');
+    setHandoverNextResp(
+      suggestedRouteStep?.responsible_person ||
+        suggestedNext?.default_responsible_person ||
+        item.responsible_person ||
+        ''
+    );
+    setHandoverVendor(
+      suggestedRouteStep?.vendor
+        ? String(suggestedRouteStep.vendor)
+        : item.vendor
+        ? String(item.vendor)
+        : ''
+    );
   };
 
   const handlePhaseQtyChange = (val) => {
@@ -579,9 +662,10 @@ export default function POManagerPage() {
         color: newPhase.color,
         default_lead_days: Number(newPhase.default_lead_days) || 3,
         default_is_outsourced: Boolean(newPhase.default_is_outsourced),
+        default_responsible_person: (newPhase.default_responsible_person || '').trim(),
         sort_order: (phases.length + 1) * 10,
       });
-      setNewPhase({ name: '', color: '#2563EB', default_lead_days: 3, default_is_outsourced: false });
+      setNewPhase({ name: '', color: '#2563EB', default_lead_days: 3, default_is_outsourced: false, default_responsible_person: '' });
       setFeedback({ type: 'success', text: 'New phase added.' });
       await loadAll();
     } catch {
@@ -596,6 +680,7 @@ export default function POManagerPage() {
       color: p.color || '#2563EB',
       default_lead_days: p.default_lead_days ?? 3,
       default_is_outsourced: Boolean(p.default_is_outsourced),
+      default_responsible_person: p.default_responsible_person || '',
       sort_order: p.sort_order ?? 10,
     });
   };
@@ -607,6 +692,7 @@ export default function POManagerPage() {
         color: editPhaseForm.color,
         default_lead_days: Number(editPhaseForm.default_lead_days) || 0,
         default_is_outsourced: Boolean(editPhaseForm.default_is_outsourced),
+        default_responsible_person: (editPhaseForm.default_responsible_person || '').trim(),
         sort_order: Number(editPhaseForm.sort_order) || 10,
       });
       setEditingPhaseId(null);
@@ -1286,9 +1372,17 @@ export default function POManagerPage() {
 
               <div style={{ ...cardStyle, padding: '20px 22px' }}>
                 <h3 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 700 }}>Production &amp; Outsourced Phases</h3>
+              <datalist id="po-company-users">
+                {usersList.map((u) => (
+                  <option key={u.id} value={u.username}>
+                    {u.first_name || u.last_name ? `${u.first_name} ${u.last_name}`.trim() : u.username}
+                  </option>
+                ))}
+              </datalist>
               <form onSubmit={handleCreatePhase} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16, alignItems: 'center' }}>
-                <input type="text" required placeholder="New phase name (e.g. Heat Treatment)" value={newPhase.name} onChange={(e) => setNewPhase({ ...newPhase, name: e.target.value })} style={{ ...inputStyle, width: 240 }} />
-                <input type="number" min="0" value={newPhase.default_lead_days} onChange={(e) => setNewPhase({ ...newPhase, default_lead_days: e.target.value })} placeholder="Lead days" style={{ ...inputStyle, width: 110 }} />
+                <input type="text" required placeholder="New phase name (e.g. Heat Treatment)" value={newPhase.name} onChange={(e) => setNewPhase({ ...newPhase, name: e.target.value })} style={{ ...inputStyle, width: 220 }} />
+                <input type="number" min="0" value={newPhase.default_lead_days} onChange={(e) => setNewPhase({ ...newPhase, default_lead_days: e.target.value })} placeholder="Lead days" style={{ ...inputStyle, width: 95 }} />
+                <input type="text" list="po-company-users" value={newPhase.default_responsible_person} onChange={(e) => setNewPhase({ ...newPhase, default_responsible_person: e.target.value })} placeholder="Default Resp. Person" style={{ ...inputStyle, width: 170 }} />
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
                   <input type="checkbox" checked={newPhase.default_is_outsourced} onChange={(e) => setNewPhase({ ...newPhase, default_is_outsourced: e.target.checked })} />
                   Outsourced by default
@@ -1303,6 +1397,7 @@ export default function POManagerPage() {
                     <th style={{ padding: '8px' }}>Order</th>
                     <th style={{ padding: '8px' }}>Phase</th>
                     <th style={{ padding: '8px' }}>Lead Days</th>
+                    <th style={{ padding: '8px' }}>Default Resp.</th>
                     <th style={{ padding: '8px' }}>Default Mode</th>
                     <th style={{ padding: '8px' }}>Actions</th>
                   </tr>
@@ -1319,15 +1414,20 @@ export default function POManagerPage() {
                         </td>
                         <td style={{ padding: '8px' }}>
                           {isEditing ? (
-                            <input type="text" value={editPhaseForm.name} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, name: e.target.value })} style={{ ...inputStyle, width: 180 }} />
+                            <input type="text" value={editPhaseForm.name} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, name: e.target.value })} style={{ ...inputStyle, width: 160 }} />
                           ) : (
                             <span style={{ padding: '3px 10px', borderRadius: 6, background: '#F1F5F9', color: '#0F172A', border: '1px solid #E2E8F0', fontWeight: 600 }}>{p.name}</span>
                           )}
                         </td>
-                        <td style={{ padding: '8px', width: 110 }}>
+                        <td style={{ padding: '8px', width: 100 }}>
                           {isEditing ? (
-                            <input type="number" min="0" value={editPhaseForm.default_lead_days} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, default_lead_days: e.target.value })} style={{ ...inputStyle, width: 75 }} />
+                            <input type="number" min="0" value={editPhaseForm.default_lead_days} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, default_lead_days: e.target.value })} style={{ ...inputStyle, width: 70 }} />
                           ) : `${p.default_lead_days} days`}
+                        </td>
+                        <td style={{ padding: '8px', width: 160 }}>
+                          {isEditing ? (
+                            <input type="text" list="po-company-users" value={editPhaseForm.default_responsible_person} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, default_responsible_person: e.target.value })} placeholder="Resp. person" style={{ ...inputStyle, width: 140 }} />
+                          ) : (p.default_responsible_person || '—')}
                         </td>
                         <td style={{ padding: '8px' }}>
                           {isEditing ? (
@@ -1407,50 +1507,118 @@ export default function POManagerPage() {
                 <input type="number" min="1" required value={orderForm.ordered_qty} onChange={(e) => setOrderForm({ ...orderForm, ordered_qty: e.target.value })} style={inputStyle} />
               </div>
               <div>
-                <label style={{ fontSize: 12, fontWeight: 600 }}>Total Qty Ready (Dispatch)</label>
-                <input type="number" min="0" value={orderForm.received_qty} onChange={(e) => setOrderForm({ ...orderForm, received_qty: e.target.value })} style={inputStyle} />
-              </div>
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 600 }}>Phase Completed Qty</label>
-                <input type="number" min="0" value={orderForm.phase_completed_qty} onChange={(e) => setOrderForm({ ...orderForm, phase_completed_qty: e.target.value })} style={inputStyle} />
-              </div>
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 600 }}>Current Phase *</label>
-                <select value={orderForm.current_phase} onChange={(e) => setOrderForm({ ...orderForm, current_phase: e.target.value })} style={inputStyle}>
-                  {phases.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 600 }}>Phase Deadline (Auto if blank)</label>
-                <input type="date" value={orderForm.phase_deadline} onChange={(e) => setOrderForm({ ...orderForm, phase_deadline: e.target.value })} style={inputStyle} />
-              </div>
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 600 }}>Responsible Person</label>
-                <input type="text" value={orderForm.responsible_person} onChange={(e) => setOrderForm({ ...orderForm, responsible_person: e.target.value })} placeholder="e.g. Satish, Vaibhav" style={inputStyle} />
-              </div>
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 600 }}>3rd-Party Vendor (if Outsourced)</label>
-                <select value={orderForm.vendor} onChange={(e) => setOrderForm({ ...orderForm, vendor: e.target.value, is_outsourced: Boolean(e.target.value) })} style={inputStyle}>
-                  <option value="">In-House (No Vendor)</option>
-                  {vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-                  <option value="__new__">+ Add New Vendor</option>
-                </select>
-                {orderForm.vendor === '__new__' && (
-                  <input type="text" placeholder="Enter vendor name" value={orderForm.new_vendor_name} onChange={(e) => setOrderForm({ ...orderForm, new_vendor_name: e.target.value })} style={{ ...inputStyle, marginTop: 6 }} />
-                )}
-              </div>
-              <div>
                 <label style={{ fontSize: 12, fontWeight: 600 }}>Tally / Challan Ref</label>
                 <input type="text" value={orderForm.tally_voucher_no} onChange={(e) => setOrderForm({ ...orderForm, tally_voucher_no: e.target.value })} style={inputStyle} />
               </div>
+
+              {editingItem && (
+                <>
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 600 }}>Total Qty Ready (Dispatch)</label>
+                    <input type="number" min="0" value={orderForm.received_qty} onChange={(e) => setOrderForm({ ...orderForm, received_qty: e.target.value })} style={inputStyle} />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 600 }}>Phase Completed Qty</label>
+                    <input type="number" min="0" value={orderForm.phase_completed_qty} onChange={(e) => setOrderForm({ ...orderForm, phase_completed_qty: e.target.value })} style={inputStyle} />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 600 }}>Current Phase *</label>
+                    <select value={orderForm.current_phase} onChange={(e) => setOrderForm({ ...orderForm, current_phase: e.target.value })} style={inputStyle}>
+                      {phases.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 600 }}>Phase Deadline (Auto if blank)</label>
+                    <input type="date" value={orderForm.phase_deadline} onChange={(e) => setOrderForm({ ...orderForm, phase_deadline: e.target.value })} style={inputStyle} />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 600 }}>Responsible Person</label>
+                    <input type="text" list="po-company-users" value={orderForm.responsible_person} onChange={(e) => setOrderForm({ ...orderForm, responsible_person: e.target.value })} placeholder="e.g. Satish, Vaibhav" style={inputStyle} />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 600 }}>3rd-Party Vendor (if Outsourced)</label>
+                    <select value={orderForm.vendor} onChange={(e) => setOrderForm({ ...orderForm, vendor: e.target.value, is_outsourced: Boolean(e.target.value) })} style={inputStyle}>
+                      <option value="">In-House (No Vendor)</option>
+                      {vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                      <option value="__new__">+ Add New Vendor</option>
+                    </select>
+                    {orderForm.vendor === '__new__' && (
+                      <input type="text" placeholder="Enter vendor name" value={orderForm.new_vendor_name} onChange={(e) => setOrderForm({ ...orderForm, new_vendor_name: e.target.value })} style={{ ...inputStyle, marginTop: 6 }} />
+                    )}
+                  </div>
+                </>
+              )}
+
+              <div style={{ gridColumn: '1 / -1', border: '1px solid #E2E8F0', borderRadius: 10, padding: '12px 14px', background: '#F8FAFC' }}>
+                <div style={{ fontSize: 12.5, fontWeight: 700, color: '#0F172A', marginBottom: 4 }}>
+                  Phases Route (Before Ready for Delivery)
+                </div>
+                <div style={{ fontSize: 11.5, color: '#64748B', marginBottom: 10 }}>
+                  Select the phases this part goes through, choose In-House or a 3rd-party vendor, and assign the responsible person.
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {orderRouteSteps.map((step, idx) => (
+                    <div
+                      key={step.phase}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: '1.1fr 1fr 1fr',
+                        gap: 8,
+                        alignItems: 'center',
+                        padding: '6px 8px',
+                        borderRadius: 8,
+                        background: step.selected ? '#fff' : 'transparent',
+                        border: step.selected ? '1px solid #E2E8F0' : '1px solid transparent',
+                        opacity: step.selected ? 1 : 0.6,
+                      }}
+                    >
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 600, color: '#0F172A', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={step.selected}
+                          onChange={(e) => {
+                            const next = [...orderRouteSteps];
+                            next[idx] = { ...next[idx], selected: e.target.checked };
+                            setOrderRouteSteps(next);
+                          }}
+                        />
+                        {step.name} <span style={{ fontSize: 11, color: '#64748B', fontWeight: 500 }}>({step.lead_days}d)</span>
+                      </label>
+                      <select
+                        disabled={!step.selected}
+                        value={step.vendor}
+                        onChange={(e) => {
+                          const next = [...orderRouteSteps];
+                          next[idx] = { ...next[idx], vendor: e.target.value };
+                          setOrderRouteSteps(next);
+                        }}
+                        style={{ ...inputStyle, padding: '6px 8px', fontSize: 12 }}
+                      >
+                        <option value="">In-House</option>
+                        {vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                      </select>
+                      <input
+                        type="text"
+                        list="po-company-users"
+                        disabled={!step.selected}
+                        placeholder="Resp. person"
+                        value={step.responsible_person}
+                        onChange={(e) => {
+                          const next = [...orderRouteSteps];
+                          next[idx] = { ...next[idx], responsible_person: e.target.value };
+                          setOrderRouteSteps(next);
+                        }}
+                        style={{ ...inputStyle, padding: '6px 8px', fontSize: 12 }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
               <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 18 }}>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: '#B91C1C' }}>
                   <input type="checkbox" checked={orderForm.is_urgent} onChange={(e) => setOrderForm({ ...orderForm, is_urgent: e.target.checked })} />
                   Mark Urgent (U)
-                </label>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
-                  <input type="checkbox" checked={orderForm.requires_painting} onChange={(e) => setOrderForm({ ...orderForm, requires_painting: e.target.checked })} />
-                  Requires Painting (45-day cycle)
                 </label>
               </div>
               <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: editingItem ? 'space-between' : 'flex-end', alignItems: 'center', gap: 8, marginTop: 8 }}>
