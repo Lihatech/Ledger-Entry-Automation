@@ -149,6 +149,7 @@ export default function POManagerPage() {
   const [dragRouteIdx, setDragRouteIdx] = useState(null);
 
   const [phaseQtyModalItem, setPhaseQtyModalItem] = useState(null);
+  const [phaseQtyTargetRoute, setPhaseQtyTargetRoute] = useState(null);
   const [phaseQtyValue, setPhaseQtyValue] = useState('');
   const [phaseQtyRemarks, setPhaseQtyRemarks] = useState('');
   const [handoverEnabled, setHandoverEnabled] = useState(false);
@@ -614,18 +615,21 @@ export default function POManagerPage() {
     }
   };
 
-  const openPhaseQtyModal = (item) => {
+  const openPhaseQtyModal = (item, targetRoute = null) => {
     setPhaseQtyModalItem(item);
-    const currentCompleted = item.phase_completed_qty ?? 0;
-    const remaining = Math.max(0, (item.ordered_qty || 0) - currentCompleted);
+    setPhaseQtyTargetRoute(targetRoute);
+    const currentCompleted = targetRoute ? (targetRoute.completed_qty ?? 0) : (item.phase_completed_qty ?? 0);
+    const maxAllowed = targetRoute ? (targetRoute.entered_qty ?? item.ordered_qty ?? 0) : (item.ordered_qty || 0);
+    const remaining = Math.max(0, maxAllowed - currentCompleted);
     setPhaseQtyValue(remaining === 0 ? '0' : '');
     setPhaseQtyRemarks('');
 
     const routes = item.phase_routes || [];
+    const targetPhaseId = targetRoute ? targetRoute.phase : item.current_phase;
     let suggestedNext = null;
     let suggestedRouteStep = null;
     if (routes.length > 0) {
-      const rIdx = routes.findIndex((r) => r.phase === item.current_phase);
+      const rIdx = routes.findIndex((r) => r.phase === targetPhaseId);
       if (rIdx >= 0 && rIdx + 1 < routes.length) {
         suggestedRouteStep = routes[rIdx + 1];
         suggestedNext = phases.find((p) => p.id === suggestedRouteStep.phase) || null;
@@ -637,11 +641,11 @@ export default function POManagerPage() {
       }
     }
     if (!suggestedNext) {
-      const currentIdx = phases.findIndex((p) => p.id === item.current_phase);
+      const currentIdx = phases.findIndex((p) => p.id === targetPhaseId);
       suggestedNext = currentIdx >= 0 && currentIdx + 1 < phases.length ? phases[currentIdx + 1] : null;
     }
 
-    setHandoverEnabled(!item.phase_is_terminal && remaining === 0 && Boolean(suggestedNext));
+    setHandoverEnabled(!item.phase_is_terminal && remaining === 0 && maxAllowed >= (item.ordered_qty || 0) && Boolean(suggestedNext));
     setHandoverNextPhase(suggestedNext ? String(suggestedNext.id) : '');
     setHandoverNextResp(
       suggestedRouteStep?.responsible_person ||
@@ -661,11 +665,12 @@ export default function POManagerPage() {
   const handlePhaseQtyChange = (val) => {
     setPhaseQtyValue(val);
     if (!phaseQtyModalItem || phaseQtyModalItem.phase_is_terminal) return;
-    const existing = phaseQtyModalItem.phase_completed_qty ?? 0;
+    const existing = phaseQtyTargetRoute ? (phaseQtyTargetRoute.completed_qty ?? 0) : (phaseQtyModalItem.phase_completed_qty ?? 0);
+    const ordered = phaseQtyModalItem.ordered_qty || 0;
     const added = Number(val) || 0;
-    if (existing + added >= phaseQtyModalItem.ordered_qty && handoverNextPhase) {
+    if (existing + added >= ordered && handoverNextPhase) {
       setHandoverEnabled(true);
-    } else if (existing + added < phaseQtyModalItem.ordered_qty) {
+    } else if (existing + added < ordered) {
       setHandoverEnabled(false);
     }
   };
@@ -673,14 +678,15 @@ export default function POManagerPage() {
   const handleUpdatePhaseQty = async (e) => {
     e.preventDefault();
     if (!phaseQtyModalItem) return;
-    const existing = phaseQtyModalItem.phase_completed_qty ?? 0;
+    const existing = phaseQtyTargetRoute ? (phaseQtyTargetRoute.completed_qty ?? 0) : (phaseQtyModalItem.phase_completed_qty ?? 0);
     const ordered = phaseQtyModalItem.ordered_qty || 0;
-    const remaining = Math.max(0, ordered - existing);
+    const maxAllowed = phaseQtyTargetRoute ? (phaseQtyTargetRoute.entered_qty ?? ordered) : ordered;
+    const remaining = Math.max(0, maxAllowed - existing);
     const delta = Number(phaseQtyValue) || 0;
     if (delta > remaining) {
       setFeedback({
         type: 'error',
-        text: `Cannot add ${delta} pcs: only ${remaining} pcs remaining (${existing}/${ordered} already completed).`,
+        text: `Cannot add ${delta} pcs: only ${remaining} pcs available (${existing}/${maxAllowed} already completed).`,
       });
       return;
     }
@@ -688,6 +694,7 @@ export default function POManagerPage() {
       const payload = {
         qty_delta: delta,
         remarks: phaseQtyRemarks.trim(),
+        ...(phaseQtyTargetRoute ? { phase_id: phaseQtyTargetRoute.phase } : {}),
       };
       if (handoverEnabled && handoverNextPhase) {
         payload.next_phase_id = Number(handoverNextPhase);
@@ -696,14 +703,16 @@ export default function POManagerPage() {
       }
       await updatePOPhaseQty(phaseQtyModalItem.id, payload);
       const nextPhaseObj = phases.find((p) => String(p.id) === String(handoverNextPhase));
-      const newTotal = Math.min(ordered, existing + delta);
+      const newTotal = Math.min(maxAllowed, existing + delta);
+      const phaseLabel = phaseQtyTargetRoute ? phaseQtyTargetRoute.phase_name : phaseQtyModalItem.phase_name;
       setFeedback({
         type: 'success',
         text: handoverEnabled && nextPhaseObj
           ? `PO ${phaseQtyModalItem.po_number} handed over to ${nextPhaseObj.name}${handoverNextResp.trim() ? ` (${handoverNextResp.trim()})` : ''}.`
-          : `Added +${delta} pcs in ${phaseQtyModalItem.phase_name} (${newTotal}/${ordered}) for PO ${phaseQtyModalItem.po_number}.`,
+          : `Moved +${delta} pcs in ${phaseLabel} (${newTotal}/${ordered}) for PO ${phaseQtyModalItem.po_number}.`,
       });
       setPhaseQtyModalItem(null);
+      setPhaseQtyTargetRoute(null);
       setPhaseQtyValue('');
       setPhaseQtyRemarks('');
       setHandoverEnabled(false);
@@ -2412,23 +2421,90 @@ export default function POManagerPage() {
                 )}
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
-                <div style={{ padding: '12px 14px', borderRadius: 10, background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-                  <div style={{ fontSize: 11.5, fontWeight: 600, color: '#64748B', marginBottom: 4 }}>Total Qty (Ready for Dispatch)</div>
-                  <div style={{ fontSize: 17, fontWeight: 800, color: '#0F172A' }}>{item.received_qty} / {item.ordered_qty}</div>
-                  <div style={{ height: 6, borderRadius: 4, background: '#E2E8F0', marginTop: 6, overflow: 'hidden' }}>
-                    <div style={{ width: `${pct}%`, height: '100%', background: pct === 100 ? '#16A34A' : '#2563EB' }} />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
+                {(item.phase_routes || []).length > 0 ? (
+                  item.phase_routes.map((r) => {
+                    const ordered = item.ordered_qty || 1;
+                    const completed = r.completed_qty ?? 0;
+                    const entered = r.entered_qty ?? 0;
+                    const active = r.active_qty ?? 0;
+                    const barPct = Math.min(100, Math.round((completed / ordered) * 100));
+                    const isDone = completed >= ordered;
+                    const isActive = active > 0;
+                    return (
+                      <div
+                        key={r.id || r.phase}
+                        style={{
+                          padding: '10px 14px',
+                          borderRadius: 10,
+                          background: isActive ? '#FAF5FF' : isDone ? '#F0FDF4' : '#F8FAFC',
+                          border: `1px solid ${isActive ? '#E9D5FF' : isDone ? '#BBF7D0' : '#E2E8F0'}`,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 5 }}>
+                          <div>
+                            <span style={{ fontSize: 13, fontWeight: 700, color: '#0F172A' }}>{r.phase_name}</span>
+                            <span style={{ fontSize: 11.5, color: '#64748B', marginLeft: 8 }}>
+                              {r.vendor_name || 'In-House'} · Resp: <strong>{r.responsible_person || '—'}</strong>
+                            </span>
+                          </div>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            {isDone ? (
+                              <span style={{ padding: '2px 8px', borderRadius: 99, background: '#DCFCE7', color: '#15803D', fontSize: 11, fontWeight: 700 }}>
+                                Done
+                              </span>
+                            ) : isActive ? (
+                              <span style={{ padding: '2px 8px', borderRadius: 99, background: '#EDE9FE', color: '#6D28D9', fontSize: 11, fontWeight: 700 }}>
+                                {active} in phase
+                              </span>
+                            ) : (
+                              <span style={{ padding: '2px 8px', borderRadius: 99, background: '#F1F5F9', color: '#64748B', fontSize: 11, fontWeight: 600 }}>
+                                Waiting
+                              </span>
+                            )}
+                            <span style={{ fontSize: 13, fontWeight: 800, color: '#0F172A', minWidth: 54, textAlign: 'right' }}>
+                              {completed} / {ordered}
+                            </span>
+                            {isActive && !item.phase_is_terminal && (
+                              <button
+                                type="button"
+                                onClick={() => openPhaseQtyModal(item, r)}
+                                style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', color: '#0F172A', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
+                              >
+                                +Qty
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <div style={{ height: 6, borderRadius: 4, background: '#E2E8F0', overflow: 'hidden' }}>
+                          <div style={{ width: `${barPct}%`, height: '100%', background: isDone ? '#16A34A' : '#7C3AED', transition: 'width 0.2s ease' }} />
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div
+                    onClick={() => openPhaseQtyModal(item)}
+                    title={`Click to update parts completed in ${item.phase_name}`}
+                    style={{ padding: '12px 14px', borderRadius: 10, background: '#F8FAFC', border: '1px solid #E2E8F0', cursor: 'pointer' }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                      <span style={{ fontSize: 12, fontWeight: 600, color: '#64748B' }}>Phase Qty ({item.phase_name})</span>
+                      <span style={{ fontSize: 14, fontWeight: 800, color: '#0F172A' }}>{phaseCompleted} / {item.ordered_qty}</span>
+                    </div>
+                    <div style={{ height: 6, borderRadius: 4, background: '#E2E8F0', overflow: 'hidden' }}>
+                      <div style={{ width: `${phasePct}%`, height: '100%', background: phasePct === 100 ? '#16A34A' : '#7C3AED' }} />
+                    </div>
                   </div>
-                </div>
-                <div
-                  onClick={() => openPhaseQtyModal(item)}
-                  title={`Click to update parts completed in ${item.phase_name}`}
-                  style={{ padding: '12px 14px', borderRadius: 10, background: '#F8FAFC', border: '1px solid #E2E8F0', cursor: 'pointer' }}
-                >
-                  <div style={{ fontSize: 11.5, fontWeight: 600, color: '#64748B', marginBottom: 4 }}>Phase Qty ({item.phase_name})</div>
-                  <div style={{ fontSize: 17, fontWeight: 800, color: '#0F172A' }}>{phaseCompleted} / {item.ordered_qty}</div>
-                  <div style={{ height: 6, borderRadius: 4, background: '#E2E8F0', marginTop: 6, overflow: 'hidden' }}>
-                    <div style={{ width: `${phasePct}%`, height: '100%', background: phasePct === 100 ? '#16A34A' : '#7C3AED' }} />
+                )}
+
+                <div style={{ padding: '10px 14px', borderRadius: 10, background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: '#0F172A' }}>Total Qty (Ready for Dispatch)</span>
+                    <span style={{ fontSize: 14, fontWeight: 800, color: '#0F172A' }}>{item.received_qty} / {item.ordered_qty}</span>
+                  </div>
+                  <div style={{ height: 6, borderRadius: 4, background: '#E2E8F0', overflow: 'hidden' }}>
+                    <div style={{ width: `${pct}%`, height: '100%', background: pct === 100 ? '#16A34A' : '#2563EB' }} />
                   </div>
                 </div>
               </div>

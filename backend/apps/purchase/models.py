@@ -214,6 +214,7 @@ class POPhaseRoute(models.Model):
     vendor = models.ForeignKey(Vendor, on_delete=models.SET_NULL, null=True, blank=True)
     vendors = models.ManyToManyField(Vendor, blank=True, related_name='multi_phase_routes')
     responsible_person = models.CharField(max_length=120, blank=True, default='')
+    completed_qty = models.PositiveIntegerField(default=0)
 
     class Meta:
         ordering = ['sequence', 'id']

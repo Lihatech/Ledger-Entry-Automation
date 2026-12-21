@@ -30,14 +30,34 @@ class POPhaseRouteSerializer(serializers.ModelSerializer):
     vendor_name = serializers.SerializerMethodField()
     vendors = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
     vendor_names = serializers.SerializerMethodField()
+    entered_qty = serializers.SerializerMethodField()
+    active_qty = serializers.SerializerMethodField()
 
     class Meta:
         model = POPhaseRoute
         fields = [
             'id', 'phase', 'phase_name', 'phase_lead_days', 'sequence',
             'is_outsourced', 'vendor', 'vendor_name', 'vendors', 'vendor_names',
-            'responsible_person',
+            'responsible_person', 'completed_qty', 'entered_qty', 'active_qty',
         ]
+
+    def _ordered_routes(self, obj):
+        return list(obj.po_item.phase_routes.all())
+
+    def get_entered_qty(self, obj):
+        routes = self._ordered_routes(obj)
+        ordered = obj.po_item.ordered_qty or 0
+        for idx, r in enumerate(routes):
+            if r.id == obj.id:
+                if idx == 0:
+                    return ordered
+                prev = routes[idx - 1]
+                return prev.completed_qty or 0
+        return ordered
+
+    def get_active_qty(self, obj):
+        entered = self.get_entered_qty(obj)
+        return max(0, entered - (obj.completed_qty or 0))
 
     def get_vendor_names(self, obj):
         names = [v.name for v in obj.vendors.all()]

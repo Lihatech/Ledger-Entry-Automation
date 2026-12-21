@@ -239,3 +239,47 @@ class POManagerTests(TestCase):
         self.assertEqual(len(res.data['phase_routes']), 2)
         self.assertEqual(res.data['phase_routes'][0]['vendor_names'], ['Route Vendor', 'Route Vendor 2'])
         self.assertEqual(res.data['phase_routes'][1]['responsible_person'], 'rakesh')
+
+    def test_partial_batch_forwarding_parallel_phases(self):
+        party = ClientParty.objects.create(name='Batch Client')
+        pattern = ProductionPhase.objects.get(slug='pattern-manufacturing')
+        casting = ProductionPhase.objects.get(slug='casting-manufacturing')
+        u_rakesh = User.objects.create_user(username='rakesh_b', password='Password123!', role='operator')
+        u_next = User.objects.create_user(username='next_b', password='Password123!', role='operator')
+
+        res = self.client.post('/api/purchase/items/', {
+            'po_number': '1122334',
+            'line_number': '5',
+            'client': party.id,
+            'drawing_number': '12145',
+            'item_name': 'sample V2',
+            'ordered_qty': 100,
+            'delivery_date': (date.today() + timedelta(days=29)).isoformat(),
+            'route_steps': [
+                {'phase': pattern.id, 'vendors': [], 'responsible_person': 'rakesh_b'},
+                {'phase': casting.id, 'vendors': [], 'responsible_person': 'next_b'},
+            ],
+        }, format='json')
+        self.assertEqual(res.status_code, 201)
+        item_id = res.data['id']
+
+        c_rakesh = APIClient()
+        c_rakesh.force_authenticate(user=u_rakesh)
+        ho = c_rakesh.post(f'/api/purchase/items/{item_id}/handover_phase/', {
+            'next_phase_id': casting.id,
+            'next_responsible_person': 'next_b',
+            'qty_delta': 50,
+        }, format='json')
+        self.assertEqual(ho.status_code, 200)
+        routes = ho.data['phase_routes']
+        self.assertEqual(routes[0]['completed_qty'], 50)
+        self.assertEqual(routes[0]['active_qty'], 50)
+        self.assertEqual(routes[1]['entered_qty'], 50)
+        self.assertEqual(routes[1]['active_qty'], 50)
+
+        c_next = APIClient()
+        c_next.force_authenticate(user=u_next)
+        my_next = c_next.get('/api/purchase/items/my_orders/')
+        self.assertEqual(my_next.status_code, 200)
+        self.assertEqual(my_next.data['count'], 1)
+        self.assertEqual(my_next.data['items'][0]['po_number'], '1122334')
