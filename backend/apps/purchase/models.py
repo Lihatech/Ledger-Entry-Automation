@@ -212,6 +212,7 @@ class POPhaseRoute(models.Model):
     sequence = models.PositiveIntegerField(default=1)
     is_outsourced = models.BooleanField(default=False)
     vendor = models.ForeignKey(Vendor, on_delete=models.SET_NULL, null=True, blank=True)
+    vendors = models.ManyToManyField(Vendor, blank=True, related_name='multi_phase_routes')
     responsible_person = models.CharField(max_length=120, blank=True, default='')
 
     class Meta:

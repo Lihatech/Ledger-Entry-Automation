@@ -13,6 +13,7 @@ import {
   History,
   Layers,
   Loader2,
+  Package,
   PackagePlus,
   Plus,
   RefreshCw,
@@ -25,6 +26,7 @@ import {
   Upload,
   Users,
   X,
+  Zap,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import Header from '../components/layout/Header';
@@ -108,6 +110,8 @@ export default function POManagerPage() {
   const [urgencyFilter, setUrgencyFilter] = useState('');
   const [urgentOnly, setUrgentOnly] = useState(false);
   const [outsourcedOnly, setOutsourcedOnly] = useState('');
+  const [trackerGroupBy, setTrackerGroupBy] = useState('customer'); // customer | responsible
+  const [rygFilter, setRygFilter] = useState(''); // '' | red | yellow | green
 
   // Selection for bulk update
   const [selectedIds, setSelectedIds] = useState(new Set());
@@ -118,6 +122,8 @@ export default function POManagerPage() {
   // Modals
   const [showOrderModal, setShowOrderModal] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
+  const [addingVendorStepIdx, setAddingVendorStepIdx] = useState(null);
+  const [newRouteVendorName, setNewRouteVendorName] = useState('');
   const [orderForm, setOrderForm] = useState({
     po_number: '',
     line_number: '',
@@ -283,6 +289,18 @@ export default function POManagerPage() {
     }
   };
 
+  const formatSentAgo = (isoStr) => {
+    if (!isoStr) return '';
+    const diffMs = Date.now() - new Date(isoStr).getTime();
+    if (Number.isNaN(diffMs) || diffMs < 0) return '';
+    const mins = Math.floor(diffMs / 60000);
+    if (mins < 1) return 'Sent just now';
+    if (mins < 60) return `Sent ${mins}m ago`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `Sent ${hrs}h ago`;
+    return `Sent ${Math.floor(hrs / 24)}d ago`;
+  };
+
   useEffect(() => {
     if (activeTab === 'planner' && !aiInsights && !loadingInsights) {
       loadAIInsights(false);
@@ -294,15 +312,79 @@ export default function POManagerPage() {
     [items, detailItemId]
   );
 
+  const getItemRYG = (item) => {
+    if (item.phase_is_terminal) return 'green';
+    const dRem = item.days_remaining ?? 999;
+    const pRem = item.phase_days_remaining;
+    if (dRem < 0 || dRem <= 2 || item.is_phase_overdue || (pRem !== null && pRem !== undefined && pRem <= 0)) {
+      return 'red';
+    }
+    if (dRem <= 5 || (pRem !== null && pRem !== undefined && pRem <= 2)) {
+      return 'yellow';
+    }
+    return 'green';
+  };
+
+  const getLagScore = (item) => {
+    const ryg = getItemRYG(item);
+    const base = ryg === 'red' ? 100000 : ryg === 'yellow' ? 10000 : 0;
+    const cddLag = -(item.days_remaining ?? 999) * 10;
+    const phaseLag = -(item.phase_days_remaining ?? 0);
+    return base + cddLag + phaseLag;
+  };
+
+  const rygCounts = useMemo(() => {
+    let red = 0;
+    let yellow = 0;
+    let green = 0;
+    items.forEach((i) => {
+      const r = getItemRYG(i);
+      if (r === 'red') red += 1;
+      else if (r === 'yellow') yellow += 1;
+      else green += 1;
+    });
+    return { red, yellow, green };
+  }, [items]);
+
+  const filteredTrackerItems = useMemo(() => {
+    if (!rygFilter) return items;
+    return items.filter((i) => getItemRYG(i) === rygFilter);
+  }, [items, rygFilter]);
+
   const groupedByClient = useMemo(() => {
     const map = new Map();
-    items.forEach((item) => {
+    filteredTrackerItems.forEach((item) => {
       const key = item.client_name || 'Unassigned Client';
       if (!map.has(key)) map.set(key, []);
       map.get(key).push(item);
     });
-    return Array.from(map.entries());
-  }, [items]);
+    const entries = Array.from(map.entries()).map(([name, list]) => {
+      const sorted = [...list].sort((a, b) => getLagScore(b) - getLagScore(a));
+      const redCount = sorted.filter((i) => getItemRYG(i) === 'red').length;
+      const yellowCount = sorted.filter((i) => getItemRYG(i) === 'yellow').length;
+      const greenCount = sorted.length - redCount - yellowCount;
+      return { name, items: sorted, redCount, yellowCount, greenCount };
+    });
+    return entries.sort((a, b) => (b.redCount - a.redCount) || (b.yellowCount - a.yellowCount) || (b.items.length - a.items.length));
+  }, [filteredTrackerItems]);
+
+  const groupedByResponsible = useMemo(() => {
+    const map = new Map();
+    filteredTrackerItems.forEach((item) => {
+      const key = (item.responsible_person || '').trim() || 'Unassigned';
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(item);
+    });
+    const entries = Array.from(map.entries()).map(([name, list]) => {
+      const sorted = [...list].sort((a, b) => getLagScore(b) - getLagScore(a));
+      const redCount = sorted.filter((i) => getItemRYG(i) === 'red').length;
+      const yellowCount = sorted.filter((i) => getItemRYG(i) === 'yellow').length;
+      const greenCount = sorted.length - redCount - yellowCount;
+      const maxHeld = Math.max(0, ...sorted.map((i) => i.days_in_phase ?? 0));
+      return { name, items: sorted, redCount, yellowCount, greenCount, maxHeld };
+    });
+    return entries.sort((a, b) => (b.redCount - a.redCount) || (b.maxHeld - a.maxHeld) || (b.items.length - a.items.length));
+  }, [filteredTrackerItems]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -318,6 +400,8 @@ export default function POManagerPage() {
     setUrgencyFilter('');
     setUrgentOnly(false);
     setOutsourcedOnly('');
+    setRygFilter('');
+    setSelectedIds(new Set());
     loadAll({});
   };
 
@@ -356,7 +440,7 @@ export default function POManagerPage() {
         name: p.name,
         lead_days: p.default_lead_days ?? 3,
         selected: p.slug !== 'painting' && !p.name.toLowerCase().includes('paint'),
-        vendor: '',
+        vendors: [],
         responsible_person: p.default_responsible_person || '',
       }))
     );
@@ -403,12 +487,17 @@ export default function POManagerPage() {
     setOrderRouteSteps(
       orderedPhases.map((p) => {
         const saved = routeByPhase.get(p.id);
+        const savedVendors = saved?.vendors?.length
+          ? saved.vendors.map(String)
+          : saved?.vendor
+            ? [String(saved.vendor)]
+            : [];
         return {
           phase: p.id,
           name: p.name,
           lead_days: p.default_lead_days ?? 3,
           selected: hasRoutes ? Boolean(saved) : p.id === item.current_phase,
-          vendor: saved?.vendor ? String(saved.vendor) : '',
+          vendors: savedVendors,
           responsible_person: saved?.responsible_person ?? p.default_responsible_person ?? '',
         };
       })
@@ -427,11 +516,15 @@ export default function POManagerPage() {
 
       const selectedRoute = orderRouteSteps
         .filter((s) => s.selected)
-        .map((s) => ({
-          phase: s.phase,
-          vendor: s.vendor ? Number(s.vendor) : null,
-          responsible_person: (s.responsible_person || '').trim(),
-        }));
+        .map((s) => {
+          const vendorIds = (s.vendors || []).map(Number).filter(Boolean);
+          return {
+            phase: s.phase,
+            vendor: vendorIds[0] || null,
+            vendors: vendorIds,
+            responsible_person: (s.responsible_person || '').trim(),
+          };
+        });
 
       if (!editingItem && selectedRoute.length === 0) {
         setFeedback({ type: 'error', text: 'Please select at least one phase for this PO item.' });
@@ -900,23 +993,29 @@ export default function POManagerPage() {
           )}
 
           {/* KPI Urgency Strip */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: '12px', marginBottom: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: '12px', marginBottom: '14px' }}>
             {[
               {
                 label: 'Open PO Items',
                 value: kpis.total_open ?? 0,
                 sub: `${kpis.total_pending_qty ?? 0} pcs pending`,
-                color: '#1E293B',
+                color: '#0F172A',
+                iconBg: '#EFF6FF',
+                iconColor: '#2563EB',
                 bg: '#FFFFFF',
-                onClick: () => { setUrgencyFilter(''); setUrgentOnly(false); setOutsourcedOnly(''); },
-                active: !urgencyFilter && !urgentOnly && !outsourcedOnly,
+                icon: Package,
+                onClick: () => { setUrgencyFilter(''); setUrgentOnly(false); setOutsourcedOnly(''); setRygFilter(''); },
+                active: !urgencyFilter && !urgentOnly && !outsourcedOnly && !rygFilter,
               },
               {
                 label: 'Overdue',
                 value: kpis.overdue ?? 0,
                 sub: 'Past delivery date',
                 color: '#B91C1C',
-                bg: '#FEF2F2',
+                iconBg: '#FEE2E2',
+                iconColor: '#DC2626',
+                bg: 'linear-gradient(135deg, #FFFFFF 0%, #FEF2F2 100%)',
+                icon: AlertTriangle,
                 onClick: () => { setUrgentOnly(false); setOutsourcedOnly(''); setUrgencyFilter(urgencyFilter === 'overdue' ? '' : 'overdue'); },
                 active: urgencyFilter === 'overdue',
               },
@@ -925,65 +1024,141 @@ export default function POManagerPage() {
                 value: kpis.due_7 ?? 0,
                 sub: 'Immediate priority',
                 color: '#C2410C',
-                bg: '#FFF7ED',
+                iconBg: '#FFEDD5',
+                iconColor: '#EA580C',
+                bg: 'linear-gradient(135deg, #FFFFFF 0%, #FFF7ED 100%)',
+                icon: Clock,
                 onClick: () => { setUrgentOnly(false); setOutsourcedOnly(''); setUrgencyFilter(urgencyFilter === 'due_7' ? '' : 'due_7'); },
                 active: urgencyFilter === 'due_7',
-              },
-              {
-                label: 'Due 8–15 Days',
-                value: kpis.due_15 ?? 0,
-                sub: 'Upcoming queue',
-                color: '#B45309',
-                bg: '#FFFBEB',
-                onClick: () => { setUrgentOnly(false); setOutsourcedOnly(''); setUrgencyFilter(urgencyFilter === 'due_15' ? '' : 'due_15'); },
-                active: urgencyFilter === 'due_15',
               },
               {
                 label: 'Urgent (U)',
                 value: kpis.urgent ?? 0,
                 sub: 'Marked urgent',
-                color: '#7C3AED',
-                bg: '#F5F3FF',
+                color: '#6D28D9',
+                iconBg: '#EDE9FE',
+                iconColor: '#7C3AED',
+                bg: 'linear-gradient(135deg, #FFFFFF 0%, #F5F3FF 100%)',
+                icon: Zap,
                 onClick: () => { setUrgencyFilter(''); setOutsourcedOnly(''); setUrgentOnly(!urgentOnly); },
                 active: urgentOnly,
               },
-              {
-                label: 'Outsourced',
-                value: kpis.outsourced ?? 0,
-                sub: 'At 3rd-party vendors',
-                color: '#0369A1',
-                bg: '#F0F9FF',
-                onClick: () => { setUrgencyFilter(''); setUrgentOnly(false); setOutsourcedOnly(outsourcedOnly === 'true' ? '' : 'true'); },
-                active: outsourcedOnly === 'true',
-              },
-            ].map((k) => (
-              <button
-                key={k.label}
-                type="button"
-                onClick={k.onClick}
-                style={{
-                  textAlign: 'left',
-                  padding: '14px 16px',
-                  borderRadius: 12,
-                  background: k.bg,
-                  border: k.active ? `2px solid ${k.color}` : '1px solid #E2E8F0',
-                  cursor: 'pointer',
-                }}
-              >
-                <div style={{ fontSize: 11.5, fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>{k.label}</div>
-                <div style={{ fontSize: 24, fontWeight: 800, color: k.color, margin: '4px 0 2px' }}>{k.value}</div>
-                <div style={{ fontSize: 11.5, color: '#64748B' }}>{k.sub}</div>
-              </button>
-            ))}
+            ].map((k) => {
+              const Icon = k.icon;
+              return (
+                <button
+                  key={k.label}
+                  type="button"
+                  onClick={k.onClick}
+                  style={{
+                    textAlign: 'left',
+                    padding: '14px 16px',
+                    borderRadius: 14,
+                    background: k.bg,
+                    border: k.active ? `2px solid ${k.iconColor}` : '1px solid #E2E8F0',
+                    boxShadow: k.active ? `0 6px 16px ${k.iconColor}20` : '0 2px 6px rgba(15,23,42,0.04)',
+                    cursor: 'pointer',
+                    transition: 'transform 0.15s ease, box-shadow 0.15s ease',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <span style={{ fontSize: 11, fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.03em' }}>{k.label}</span>
+                    <span style={{ width: 28, height: 28, borderRadius: 8, background: k.iconBg, color: k.iconColor, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <Icon size={15} />
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 25, fontWeight: 800, color: k.color, lineHeight: 1.1 }}>{k.value}</div>
+                  <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 4 }}>{k.sub}</div>
+                </button>
+              );
+            })}
           </div>
+
+          {/* Visual Plant Bottleneck Strip */}
+          {(() => {
+            const activeLoads = (summary?.phase_load || []).filter((p) => !p.is_terminal && p.pending_qty > 0);
+            const totalLoadPcs = activeLoads.reduce((s, p) => s + p.pending_qty, 0);
+            const segmentColors = ['#EF4444', '#F59E0B', '#3B82F6', '#8B5CF6', '#06B6D4', '#10B981', '#EC4899', '#6366F1'];
+            if (totalLoadPcs === 0) return null;
+            return (
+              <div style={{ ...cardStyle, padding: '12px 16px', marginBottom: 14, boxShadow: '0 2px 6px rgba(15,23,42,0.04)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: '#0F172A' }}>
+                    Plant Load Distribution ({totalLoadPcs} pending pcs across active phases)
+                  </span>
+                  <span style={{ fontSize: 11, color: '#64748B' }}>Click a phase chip to filter</span>
+                </div>
+                <div style={{ display: 'flex', height: 9, borderRadius: 99, overflow: 'hidden', background: '#F1F5F9', marginBottom: 10 }}>
+                  {activeLoads.map((p, idx) => {
+                    const isSelected = String(phaseFilter) === String(p.id);
+                    const isMuted = Boolean(phaseFilter) && !isSelected;
+                    const segColor = segmentColors[idx % segmentColors.length];
+                    return (
+                      <div
+                        key={p.id}
+                        title={`${p.name}: ${p.pending_qty} pcs (${Math.round((p.pending_qty / totalLoadPcs) * 100)}%)`}
+                        onClick={() => {
+                          setActiveTab('orders');
+                          setPhaseFilter(isSelected ? '' : String(p.id));
+                        }}
+                        style={{
+                          width: `${(p.pending_qty / totalLoadPcs) * 100}%`,
+                          background: segColor,
+                          opacity: isMuted ? 0.25 : 1,
+                          borderRight: '1px solid #fff',
+                          cursor: 'pointer',
+                          transition: 'opacity 0.15s ease',
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {activeLoads.map((p, idx) => {
+                    const isSelected = String(phaseFilter) === String(p.id);
+                    const isMuted = Boolean(phaseFilter) && !isSelected;
+                    const dotColor = segmentColors[idx % segmentColors.length];
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('orders');
+                          setPhaseFilter(isSelected ? '' : String(p.id));
+                        }}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '3px 9px',
+                          borderRadius: 99,
+                          border: isSelected ? `1.5px solid ${dotColor}` : '1px solid #E2E8F0',
+                          background: isSelected ? '#EFF6FF' : '#F8FAFC',
+                          opacity: isMuted ? 0.45 : 1,
+                          fontSize: 11.5,
+                          fontWeight: isSelected ? 700 : 600,
+                          color: isMuted ? '#64748B' : '#334155',
+                          cursor: 'pointer',
+                          transition: 'opacity 0.15s ease',
+                        }}
+                      >
+                        <span style={{ width: 8, height: 8, borderRadius: '50%', background: dotColor }} />
+                        {p.name}: <strong style={{ color: isMuted ? '#64748B' : '#0F172A' }}>{p.pending_qty}</strong>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Navigation Tabs */}
           <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
             {[
               { id: 'orders', label: 'Order Tracker', icon: ClipboardList },
-              { id: 'planner', label: 'Delivery & Load Planner', icon: Calendar },
+              { id: 'planner', label: 'AI Insights', icon: Sparkles },
               { id: 'clients', label: 'Clients & Vendors', icon: Users },
-              { id: 'phases', label: 'Manage Phases & Feasibility', icon: Sliders },
+              { id: 'phases', label: 'Delivery Feasibility & Phases', icon: Sliders },
             ].map((t) => {
               const Icon = t.icon;
               const active = activeTab === t.id;
@@ -1030,10 +1205,6 @@ export default function POManagerPage() {
                   <option value="">All Clients ({clients.length})</option>
                   {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
-                <select value={phaseFilter} onChange={(e) => setPhaseFilter(e.target.value)} style={{ ...inputStyle, width: 160 }}>
-                  <option value="">All Phases</option>
-                  {phases.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
                 <select value={vendorFilter} onChange={(e) => setVendorFilter(e.target.value)} style={{ ...inputStyle, width: 160 }}>
                   <option value="">All Vendors</option>
                   {vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
@@ -1069,29 +1240,103 @@ export default function POManagerPage() {
                 </div>
               )}
 
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14, paddingBottom: 12, borderBottom: '1px solid #F1F5F9' }}>
+                <div style={{ display: 'inline-flex', background: '#F1F5F9', padding: 3, borderRadius: 10, gap: 3 }}>
+                  <button
+                    type="button"
+                    onClick={() => setTrackerGroupBy('customer')}
+                    style={{
+                      padding: '6px 14px',
+                      borderRadius: 8,
+                      border: 'none',
+                      background: trackerGroupBy === 'customer' ? '#fff' : 'transparent',
+                      color: trackerGroupBy === 'customer' ? '#0F172A' : '#64748B',
+                      boxShadow: trackerGroupBy === 'customer' ? '0 1px 3px rgba(15,23,42,0.1)' : 'none',
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    By Customer ({groupedByClient.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTrackerGroupBy('responsible')}
+                    style={{
+                      padding: '6px 14px',
+                      borderRadius: 8,
+                      border: 'none',
+                      background: trackerGroupBy === 'responsible' ? '#fff' : 'transparent',
+                      color: trackerGroupBy === 'responsible' ? '#0F172A' : '#64748B',
+                      boxShadow: trackerGroupBy === 'responsible' ? '0 1px 3px rgba(15,23,42,0.1)' : 'none',
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    By Responsible Person ({groupedByResponsible.length})
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  {[
+                    { id: '', label: `All (${items.length})`, bg: '#F8FAFC', color: '#334155', border: '#CBD5E1' },
+                    { id: 'red', label: `Critical / Lag (${rygCounts.red})`, dot: '#DC2626', bg: '#FEF2F2', color: '#B91C1C', border: '#FCA5A5' },
+                    { id: 'yellow', label: `Tight (${rygCounts.yellow})`, dot: '#D97706', bg: '#FFFBEB', color: '#B45309', border: '#FCD34D' },
+                    { id: 'green', label: `On Track (${rygCounts.green})`, dot: '#16A34A', bg: '#F0FDF4', color: '#15803D', border: '#86EFAC' },
+                  ].map((pill) => {
+                    const active = rygFilter === pill.id;
+                    return (
+                      <button
+                        key={pill.id || 'all'}
+                        type="button"
+                        onClick={() => setRygFilter(active && pill.id ? '' : pill.id)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '5px 11px',
+                          borderRadius: 99,
+                          border: active ? `1.5px solid ${pill.dot || '#0F172A'}` : `1px solid ${pill.border}`,
+                          background: pill.bg,
+                          color: pill.color,
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {pill.dot && <span style={{ width: 7, height: 7, borderRadius: '50%', background: pill.dot }} />}
+                        {pill.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {loading ? (
                 <div style={{ padding: 40, textAlign: 'center', color: '#64748B' }}>
                   <Loader2 size={22} className="animate-spin" /> Loading PO items...
                 </div>
-              ) : items.length === 0 ? (
+              ) : filteredTrackerItems.length === 0 ? (
                 <div style={{ padding: 36, textAlign: 'center', color: '#64748B' }}>
                   No PO items found. Click <strong>New PO Order</strong> or <strong>Import Sheet / Excel</strong> to get started.
                 </div>
               ) : (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(460px, 1fr))', gap: 16 }}>
-                  {groupedByClient.map(([clientName, clientItems]) => {
-                    const totalPcs = clientItems.reduce((sum, i) => sum + (i.ordered_qty || 0), 0);
-                    const overdueCount = clientItems.filter((i) => !i.phase_is_terminal && i.days_remaining < 0).length;
+                  {(trackerGroupBy === 'customer' ? groupedByClient : groupedByResponsible).map((group) => {
+                    const totalPcs = group.items.reduce((sum, i) => sum + (i.ordered_qty || 0), 0);
+                    const totalInGroup = group.items.length || 1;
                     return (
                       <div
-                        key={clientName}
+                        key={group.name}
                         style={{
                           border: '1px solid #E2E8F0',
-                          borderRadius: 12,
+                          borderRadius: 14,
                           background: '#fff',
                           overflow: 'hidden',
                           display: 'flex',
                           flexDirection: 'column',
+                          boxShadow: '0 2px 8px rgba(15,23,42,0.04)',
                         }}
                       >
                         <div
@@ -1105,33 +1350,57 @@ export default function POManagerPage() {
                             gap: 8,
                           }}
                         >
-                          <div style={{ fontWeight: 800, fontSize: 15, color: '#0F172A' }}>{clientName}</div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            {overdueCount > 0 && (
+                          <div>
+                            <div style={{ fontWeight: 800, fontSize: 15, color: '#0F172A' }}>{group.name}</div>
+                            {trackerGroupBy === 'responsible' && (
+                              <div style={{ fontSize: 11, color: '#64748B', marginTop: 1 }}>
+                                Max held: {group.maxHeld}d in phase
+                              </div>
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                            {group.redCount > 0 && (
                               <span style={{ padding: '2px 8px', borderRadius: 99, background: '#FEE2E2', color: '#B91C1C', fontSize: 11, fontWeight: 700 }}>
-                                {overdueCount} overdue
+                                {group.redCount} critical
+                              </span>
+                            )}
+                            {group.yellowCount > 0 && (
+                              <span style={{ padding: '2px 8px', borderRadius: 99, background: '#FEF3C7', color: '#B45309', fontSize: 11, fontWeight: 700 }}>
+                                {group.yellowCount} tight
                               </span>
                             )}
                             <span style={{ padding: '2px 9px', borderRadius: 99, background: '#E2E8F0', color: '#334155', fontSize: 11.5, fontWeight: 700 }}>
-                              {clientItems.length} PO{clientItems.length === 1 ? '' : 's'} · {totalPcs} pcs
+                              {group.items.length} PO{group.items.length === 1 ? '' : 's'} · {totalPcs} pcs
                             </span>
                           </div>
                         </div>
-                        <div style={{ overflowX: 'auto' }}>
+                        <div style={{ maxHeight: 330, overflowY: 'auto' }}>
                           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-                            <thead>
-                              <tr style={{ borderBottom: '1px solid #E2E8F0', textAlign: 'left', color: '#64748B', fontSize: 11.5 }}>
+                            <thead style={{ position: 'sticky', top: 0, background: '#fff', zIndex: 1 }}>
+                              <tr style={{ borderBottom: '1px solid #E2E8F0', textAlign: 'left', color: '#64748B', fontSize: 11 }}>
                                 <th style={{ padding: '8px 12px' }}>Part Number</th>
                                 <th style={{ padding: '8px 10px' }}>Order Qty</th>
-                                <th style={{ padding: '8px 10px' }}>CDD</th>
+                                <th style={{ padding: '8px 10px' }}>{trackerGroupBy === 'customer' ? 'CDD' : 'Phase & CDD'}</th>
                                 <th style={{ padding: '8px 12px', textAlign: 'right' }}>Action</th>
                               </tr>
                             </thead>
                             <tbody>
-                              {clientItems.map((item) => {
+                              {group.items.map((item) => {
+                                const ryg = getItemRYG(item);
+                                const rygAccent = ryg === 'red' ? '#EF4444' : ryg === 'yellow' ? '#F59E0B' : '#10B981';
+                                const rowBg = ryg === 'red' ? '#FEF2F2' : ryg === 'yellow' ? '#FFFBEB' : '#ECFDF5';
+                                const rowBorder = ryg === 'red' ? '#FECACA' : ryg === 'yellow' ? '#FDE68A' : '#A7F3D0';
                                 const badge = URGENCY_BADGES[item.urgency_bucket] || URGENCY_BADGES.on_track;
+                                const progressPct = item.ordered_qty > 0 ? Math.min(100, Math.round(((item.received_qty || item.phase_completed_qty || 0) / item.ordered_qty) * 100)) : 0;
                                 return (
-                                  <tr key={item.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
+                                  <tr
+                                    key={item.id}
+                                    style={{
+                                      borderBottom: `1px solid ${rowBorder}`,
+                                      borderLeft: `4px solid ${rygAccent}`,
+                                      background: rowBg,
+                                    }}
+                                  >
                                     <td style={{ padding: '9px 12px' }}>
                                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, color: '#0F172A' }}>
                                         {item.is_urgent && (
@@ -1142,25 +1411,46 @@ export default function POManagerPage() {
                                       <div style={{ color: '#475569', fontSize: 11.5, marginTop: 1 }}>{item.item_name}</div>
                                       <div style={{ color: '#94A3B8', fontSize: 11, marginTop: 1 }}>
                                         PO {item.po_number}{item.line_number ? ` #${item.line_number}` : ''}
+                                        {trackerGroupBy === 'responsible' ? ` · ${item.client_name}` : ''}
                                       </div>
                                     </td>
-                                    <td style={{ padding: '9px 10px', fontWeight: 700, color: '#0F172A', whiteSpace: 'nowrap' }}>
-                                      {item.ordered_qty} pcs
+                                    <td style={{ padding: '9px 10px', whiteSpace: 'nowrap', minWidth: 82 }}>
+                                      <div style={{ fontWeight: 700, color: '#0F172A' }}>{item.ordered_qty} pcs</div>
+                                      <div style={{ height: 4, borderRadius: 4, background: '#E2E8F0', marginTop: 4, overflow: 'hidden', width: 64 }}>
+                                        <div style={{ width: `${progressPct}%`, height: '100%', background: item.received_qty === item.ordered_qty ? '#16A34A' : '#3B82F6' }} />
+                                      </div>
                                     </td>
                                     <td style={{ padding: '9px 10px', whiteSpace: 'nowrap' }}>
+                                      {trackerGroupBy === 'responsible' && (
+                                        <div style={{ fontSize: 11, fontWeight: 700, color: '#334155', marginBottom: 2 }}>
+                                          {item.phase_name} · {item.days_in_phase ?? 0}d held
+                                        </div>
+                                      )}
                                       <div style={{ fontWeight: 600, color: '#0F172A' }}>{formatDDMMYYYY(item.delivery_date)}</div>
                                       <span style={{ display: 'inline-block', marginTop: 2, padding: '1px 6px', borderRadius: 99, fontSize: 10.5, fontWeight: 700, background: badge.bg, color: badge.color, border: `1px solid ${badge.border}` }}>
                                         {item.phase_is_terminal ? 'Delivered' : item.days_remaining < 0 ? `${Math.abs(item.days_remaining)}d overdue` : `${item.days_remaining}d left`}
                                       </span>
                                     </td>
                                     <td style={{ padding: '9px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                                      <button
-                                        type="button"
-                                        onClick={() => setDetailItemId(item.id)}
-                                        style={{ padding: '5px 10px', borderRadius: 7, border: '1px solid #CBD5E1', background: '#fff', color: '#0F172A', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}
-                                      >
-                                        Show More Info
-                                      </button>
+                                      <div style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
+                                        {trackerGroupBy === 'responsible' && !item.phase_is_terminal && (
+                                          <button
+                                            type="button"
+                                            onClick={() => openReminderModal(item)}
+                                            title="Send Reminder"
+                                            style={{ padding: '5px 7px', borderRadius: 7, border: '1px solid #FDE68A', background: '#FFFBEB', color: '#B45309', cursor: 'pointer' }}
+                                          >
+                                            <Bell size={12.5} />
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() => setDetailItemId(item.id)}
+                                          style={{ padding: '5px 10px', borderRadius: 7, border: '1px solid #CBD5E1', background: '#FFFFFF', color: '#1D4ED8', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}
+                                        >
+                                          Details
+                                        </button>
+                                      </div>
                                     </td>
                                   </tr>
                                 );
@@ -1176,9 +1466,9 @@ export default function POManagerPage() {
             </div>
           )}
 
-          {/* TAB 2: DELIVERY & LOAD PLANNER (AI INSIGHTS + LOAD) */}
+          {/* TAB 2: AI INSIGHTS */}
           {activeTab === 'planner' && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 18 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
               <div style={{ ...cardStyle, padding: '20px 22px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginBottom: 10 }}>
                   <div>
@@ -1205,72 +1495,142 @@ export default function POManagerPage() {
                   </div>
                 ) : aiInsights ? (
                   <>
-                    <div style={{ padding: '10px 12px', borderRadius: 10, background: '#F5F3FF', border: '1px solid #DDD6FE', color: '#4C1D95', fontSize: 12.5, fontWeight: 600, marginBottom: 12 }}>
+                    <div style={{ padding: '10px 12px', borderRadius: 10, background: '#F5F3FF', border: '1px solid #DDD6FE', color: '#4C1D95', fontSize: 12.5, fontWeight: 600, marginBottom: 14 }}>
                       {aiInsights.executive_summary}
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                      {(aiInsights.insights || []).map((card, idx) => {
-                        const isHigh = card.priority === 'HIGH';
+                    {(() => {
+                      const allCards = aiInsights.insights || [];
+                      const sections = [
+                        { key: 'delivery_risk', title: 'Delivery Risks & Urgent POs', accent: '#DC2626' },
+                        { key: 'phase_stuck', title: 'Stuck in Phase / Holding Material', accent: '#D97706' },
+                        { key: 'vendor_bottleneck', title: '3rd-Party Vendor Bottlenecks', accent: '#2563EB' },
+                      ];
+                      const categorized = sections
+                        .map((sec) => ({
+                          ...sec,
+                          cards: allCards.filter((c) => (c.category || 'delivery_risk') === sec.key),
+                        }))
+                        .filter((sec) => sec.cards.length > 0);
+
+                      if (categorized.length === 0) {
                         return (
-                          <div
-                            key={`${card.primary_item_id || idx}-${idx}`}
-                            style={{
-                              padding: '12px 14px',
-                              borderRadius: 10,
-                              background: isHigh ? '#FEF2F2' : '#FFFBEB',
-                              border: `1px solid ${isHigh ? '#FECACA' : '#FDE68A'}`,
-                            }}
-                          >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                              <span style={{ fontWeight: 700, fontSize: 13, color: '#0F172A' }}>{card.title}</span>
-                              <span style={{ padding: '2px 7px', borderRadius: 99, fontSize: 10.5, fontWeight: 800, background: isHigh ? '#DC2626' : '#D97706', color: '#fff' }}>
-                                {card.priority}
-                              </span>
-                            </div>
-                            <p style={{ margin: '0 0 10px', fontSize: 12.5, color: '#334155', lineHeight: 1.45 }}>
-                              {card.instruction}
-                            </p>
-                            {card.primary_item_id && (
-                              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                                <button
-                                  type="button"
-                                  onClick={() => forwardInsightAlert(card)}
-                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 7, border: 'none', background: '#0F172A', color: '#fff', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}
-                                >
-                                  <Send size={12} /> Forward to {card.responsible_person || 'User'}
-                                </button>
-                              </div>
-                            )}
+                          <div style={{ padding: 20, textAlign: 'center', color: '#64748B', fontSize: 13 }}>
+                            All open orders are on track.
                           </div>
                         );
-                      })}
-                      {(aiInsights.insights || []).length === 0 && (
-                        <div style={{ padding: 20, textAlign: 'center', color: '#64748B', fontSize: 13 }}>
-                          All open orders are on track.
+                      }
+
+                      return (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                          {categorized.map((sec) => (
+                            <div key={sec.key}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                                <span style={{ width: 8, height: 8, borderRadius: '50%', background: sec.accent }} />
+                                <span style={{ fontSize: 12.5, fontWeight: 800, color: '#0F172A', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                                  {sec.title} ({sec.cards.length})
+                                </span>
+                              </div>
+                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 10 }}>
+                                {sec.cards.map((card, idx) => {
+                                  const isHigh = card.priority === 'HIGH';
+                                  const liveItem = items.find((it) => it.id === card.primary_item_id);
+                                  const sentText = formatSentAgo(liveItem?.last_reminder_sent_at || card.last_reminder_sent_at);
+                                  return (
+                                    <div
+                                      key={`${card.primary_item_id || idx}-${idx}`}
+                                      style={{
+                                        padding: '12px 14px',
+                                        borderRadius: 10,
+                                        background: isHigh ? '#FEF2F2' : '#FFFBEB',
+                                        border: `1px solid ${isHigh ? '#FECACA' : '#FDE68A'}`,
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        justifyContent: 'space-between',
+                                      }}
+                                    >
+                                      <div>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 5 }}>
+                                          <span style={{ fontWeight: 700, fontSize: 13, color: '#0F172A' }}>{card.title}</span>
+                                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                                            {sentText && (
+                                              <span style={{ padding: '2px 7px', borderRadius: 99, fontSize: 10.5, fontWeight: 700, background: '#ECFDF5', color: '#047857', border: '1px solid #A7F3D0' }}>
+                                                {sentText}
+                                              </span>
+                                            )}
+                                            <span style={{ padding: '2px 7px', borderRadius: 99, fontSize: 10.5, fontWeight: 800, background: isHigh ? '#DC2626' : '#D97706', color: '#fff' }}>
+                                              {card.priority}
+                                            </span>
+                                          </div>
+                                        </div>
+                                        <p style={{ margin: '0 0 10px', fontSize: 12.5, color: '#334155', lineHeight: 1.45 }}>
+                                          {card.instruction}
+                                        </p>
+                                        {(card.related_items || []).length > 1 && (
+                                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 10 }}>
+                                            {card.related_items.map((ri) => (
+                                              <button
+                                                key={ri.id}
+                                                type="button"
+                                                onClick={() => setDetailItemId(ri.id)}
+                                                style={{
+                                                  padding: '3px 8px',
+                                                  borderRadius: 6,
+                                                  border: '1px solid #CBD5E1',
+                                                  background: '#fff',
+                                                  color: '#1D4ED8',
+                                                  fontSize: 11,
+                                                  fontWeight: 600,
+                                                  cursor: 'pointer',
+                                                }}
+                                              >
+                                                PO {ri.po_number} · {ri.drawing_number}
+                                              </button>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
+                                      {card.primary_item_id && (
+                                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' }}>
+                                          {card.vendor_id && (card.related_items || []).length > 1 ? (
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setVendorFilter(String(card.vendor_id));
+                                                setActiveTab('orders');
+                                              }}
+                                              style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 7, border: '1px solid #CBD5E1', background: '#fff', color: '#1D4ED8', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}
+                                            >
+                                              View All ({card.related_items.length})
+                                            </button>
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              onClick={() => setDetailItemId(card.primary_item_id)}
+                                              style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 7, border: '1px solid #CBD5E1', background: '#fff', color: '#1D4ED8', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}
+                                            >
+                                              View PO
+                                            </button>
+                                          )}
+                                          <button
+                                            type="button"
+                                            onClick={() => forwardInsightAlert(card)}
+                                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 7, border: 'none', background: '#0F172A', color: '#fff', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}
+                                          >
+                                            <Send size={12} /> Forward to {card.responsible_person || 'User'}
+                                          </button>
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))}
                         </div>
-                      )}
-                    </div>
+                      );
+                    })()}
                   </>
                 ) : null}
-              </div>
-
-              <div style={{ ...cardStyle, padding: '20px 22px' }}>
-                <h3 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 700, color: '#0F172A' }}>
-                  Current Plant &amp; Vendor Load by Phase
-                </h3>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {(summary?.phase_load || []).filter((p) => !p.is_terminal).map((p) => (
-                    <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderRadius: 10, background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontWeight: 700, color: '#0F172A', fontSize: 13 }}>{p.name}</span>
-                        <span style={{ fontSize: 11.5, color: '#64748B' }}>({p.default_lead_days}d std)</span>
-                      </div>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: '#1E293B' }}>
-                        {p.item_count} items · <span style={{ color: '#2563EB' }}>{p.pending_qty} pcs</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
               </div>
             </div>
           )}
@@ -1482,13 +1842,13 @@ export default function POManagerPage() {
 
       {/* New / Edit PO Order Modal */}
       {showOrderModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, padding: 16 }}>
-          <div style={{ background: '#fff', borderRadius: 14, maxWidth: 640, width: '100%', maxHeight: '90vh', overflowY: 'auto', padding: '20px 24px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
+          <div style={{ background: '#fff', borderRadius: 14, maxWidth: 660, width: '100%', maxHeight: '90vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 20px 45px rgba(15,23,42,0.2)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '18px 24px 12px', borderBottom: '1px solid #F1F5F9', flexShrink: 0 }}>
               <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>{editingItem ? `Edit PO ${editingItem.po_number}` : 'New Purchase Order Item'}</h3>
-              <button type="button" onClick={() => setShowOrderModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}><X size={18} /></button>
+              <button type="button" onClick={() => setShowOrderModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}><X size={18} /></button>
             </div>
-            <form onSubmit={handleSaveOrder} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <form onSubmit={handleSaveOrder} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, overflowY: 'auto', padding: '16px 24px 22px' }}>
               <div>
                 <label style={{ fontSize: 12, fontWeight: 600 }}>P.O. No. *</label>
                 <input type="text" required value={orderForm.po_number} onChange={(e) => setOrderForm({ ...orderForm, po_number: e.target.value })} style={inputStyle} />
@@ -1617,19 +1977,134 @@ export default function POManagerPage() {
                         />
                         {step.name} <span style={{ fontSize: 11, color: '#64748B', fontWeight: 500 }}>({step.lead_days}d)</span>
                       </label>
-                      <select
-                        disabled={!step.selected}
-                        value={step.vendor}
-                        onChange={(e) => {
-                          const next = [...orderRouteSteps];
-                          next[idx] = { ...next[idx], vendor: e.target.value };
-                          setOrderRouteSteps(next);
-                        }}
-                        style={{ ...inputStyle, padding: '6px 8px', fontSize: 12 }}
-                      >
-                        <option value="">In-House</option>
-                        {vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-                      </select>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                        <select
+                          disabled={!step.selected}
+                          value=""
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (!val) return;
+                            if (val === '__inhouse__') {
+                              const next = [...orderRouteSteps];
+                              next[idx] = { ...next[idx], vendors: [] };
+                              setOrderRouteSteps(next);
+                              return;
+                            }
+                            if (val === '__new__') {
+                              setAddingVendorStepIdx(idx);
+                              setNewRouteVendorName('');
+                              return;
+                            }
+                            const next = [...orderRouteSteps];
+                            const cur = next[idx].vendors || [];
+                            if (!cur.includes(val)) {
+                              next[idx] = { ...next[idx], vendors: [...cur, val] };
+                              setOrderRouteSteps(next);
+                            }
+                          }}
+                          style={{ ...inputStyle, padding: '6px 8px', fontSize: 12 }}
+                        >
+                          <option value="">
+                            {(step.vendors || []).length === 0 ? 'In-House' : '+ Add another vendor...'}
+                          </option>
+                          {(step.vendors || []).length > 0 && (
+                            <option value="__inhouse__">In-House (Clear vendors)</option>
+                          )}
+                          {vendors
+                            .filter((v) => !(step.vendors || []).includes(String(v.id)))
+                            .map((v) => (
+                              <option key={v.id} value={String(v.id)}>{v.name}</option>
+                            ))}
+                          <option value="__new__">+ Add New Vendor</option>
+                        </select>
+                        {addingVendorStepIdx === idx && (
+                          <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                            <input
+                              type="text"
+                              value={newRouteVendorName}
+                              onChange={(e) => setNewRouteVendorName(e.target.value)}
+                              placeholder="New vendor name"
+                              autoFocus
+                              style={{ ...inputStyle, padding: '4px 7px', fontSize: 11.5 }}
+                            />
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const name = newRouteVendorName.trim();
+                                if (!name) return;
+                                try {
+                                  const res = await createPOVendor({ name });
+                                  const created = res.data;
+                                  setVendors((prev) => [...prev.filter((v) => v.id !== created.id), created].sort((a, b) => a.name.localeCompare(b.name)));
+                                  const next = [...orderRouteSteps];
+                                  const cur = next[idx].vendors || [];
+                                  const cid = String(created.id);
+                                  if (!cur.includes(cid)) {
+                                    next[idx] = { ...next[idx], vendors: [...cur, cid] };
+                                    setOrderRouteSteps(next);
+                                  }
+                                  setAddingVendorStepIdx(null);
+                                  setNewRouteVendorName('');
+                                } catch (err) {
+                                  setFeedback({ type: 'error', text: err?.response?.data?.name?.[0] || 'Could not add vendor.' });
+                                }
+                              }}
+                              style={{ padding: '4px 8px', borderRadius: 6, border: 'none', background: '#2563EB', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
+                            >
+                              Add
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { setAddingVendorStepIdx(null); setNewRouteVendorName(''); }}
+                              style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', fontSize: 11, cursor: 'pointer' }}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        )}
+                        {(step.vendors || []).length > 0 && (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                            {(step.vendors || []).map((vid) => {
+                              const vObj = vendors.find((v) => String(v.id) === String(vid));
+                              return (
+                                <span
+                                  key={vid}
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 4,
+                                    padding: '2px 7px',
+                                    borderRadius: 6,
+                                    background: '#EFF6FF',
+                                    border: '1px solid #BFDBFE',
+                                    color: '#1D4ED8',
+                                    fontSize: 11,
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  {vObj?.name || `Vendor #${vid}`}
+                                  <button
+                                    type="button"
+                                    disabled={!step.selected}
+                                    onClick={() => {
+                                      const next = [...orderRouteSteps];
+                                      next[idx] = {
+                                        ...next[idx],
+                                        vendors: (next[idx].vendors || []).filter((id) => String(id) !== String(vid)),
+                                      };
+                                      setOrderRouteSteps(next);
+                                    }}
+                                    style={{ border: 'none', background: 'none', color: '#1D4ED8', cursor: 'pointer', padding: 0, fontWeight: 800, lineHeight: 1 }}
+                                    title="Remove vendor"
+                                  >
+                                    ×
+                                  </button>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
                       <input
                         type="text"
                         list="po-company-users"
@@ -1676,7 +2151,7 @@ export default function POManagerPage() {
 
       {/* Send Reminder Modal */}
       {reminderItem && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, padding: 16 }}>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
           <div style={{ background: '#fff', borderRadius: 14, maxWidth: 460, width: '100%', padding: '20px 24px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Send Phase Alert — PO {reminderItem.po_number}</h3>
@@ -1716,7 +2191,7 @@ export default function POManagerPage() {
 
       {/* Phase Completed Qty & Handover Modal */}
       {phaseQtyModalItem && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, padding: 16 }}>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
           <div style={{ background: '#fff', borderRadius: 14, maxWidth: 440, width: '100%', padding: '20px 24px' }}>
             <h3 style={{ margin: '0 0 6px', fontSize: 16, fontWeight: 700 }}>
               {phaseQtyModalItem.phase_name} Progress — PO {phaseQtyModalItem.po_number}
@@ -1865,7 +2340,7 @@ export default function POManagerPage() {
           else subText += ` · ${rem}d left`;
         }
         return (
-          <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 45, padding: 16 }}>
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 990, padding: 16 }}>
             <div style={{ background: '#fff', borderRadius: 16, maxWidth: 640, width: '100%', maxHeight: '90vh', overflowY: 'auto', padding: '22px 24px', boxShadow: '0 20px 45px rgba(15,23,42,0.2)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 16 }}>
                 <div>
@@ -1885,27 +2360,6 @@ export default function POManagerPage() {
                   </div>
                 </div>
                 <button type="button" onClick={() => setDetailItemId(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}><X size={18} /></button>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
-                <div style={{ padding: '12px 14px', borderRadius: 10, background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-                  <div style={{ fontSize: 11.5, fontWeight: 600, color: '#64748B', marginBottom: 4 }}>Total Qty (Ready for Dispatch)</div>
-                  <div style={{ fontSize: 17, fontWeight: 800, color: '#0F172A' }}>{item.received_qty} / {item.ordered_qty}</div>
-                  <div style={{ height: 6, borderRadius: 4, background: '#E2E8F0', marginTop: 6, overflow: 'hidden' }}>
-                    <div style={{ width: `${pct}%`, height: '100%', background: pct === 100 ? '#16A34A' : '#2563EB' }} />
-                  </div>
-                </div>
-                <div
-                  onClick={() => openPhaseQtyModal(item)}
-                  title={`Click to update parts completed in ${item.phase_name}`}
-                  style={{ padding: '12px 14px', borderRadius: 10, background: '#F8FAFC', border: '1px solid #E2E8F0', cursor: 'pointer' }}
-                >
-                  <div style={{ fontSize: 11.5, fontWeight: 600, color: '#64748B', marginBottom: 4 }}>Phase Qty ({item.phase_name})</div>
-                  <div style={{ fontSize: 17, fontWeight: 800, color: '#0F172A' }}>{phaseCompleted} / {item.ordered_qty}</div>
-                  <div style={{ height: 6, borderRadius: 4, background: '#E2E8F0', marginTop: 6, overflow: 'hidden' }}>
-                    <div style={{ width: `${phasePct}%`, height: '100%', background: phasePct === 100 ? '#16A34A' : '#7C3AED' }} />
-                  </div>
-                </div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, padding: '12px 14px', borderRadius: 10, border: '1px solid #E2E8F0', marginBottom: 14, fontSize: 13 }}>
@@ -1958,6 +2412,27 @@ export default function POManagerPage() {
                 )}
               </div>
 
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
+                <div style={{ padding: '12px 14px', borderRadius: 10, background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 600, color: '#64748B', marginBottom: 4 }}>Total Qty (Ready for Dispatch)</div>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: '#0F172A' }}>{item.received_qty} / {item.ordered_qty}</div>
+                  <div style={{ height: 6, borderRadius: 4, background: '#E2E8F0', marginTop: 6, overflow: 'hidden' }}>
+                    <div style={{ width: `${pct}%`, height: '100%', background: pct === 100 ? '#16A34A' : '#2563EB' }} />
+                  </div>
+                </div>
+                <div
+                  onClick={() => openPhaseQtyModal(item)}
+                  title={`Click to update parts completed in ${item.phase_name}`}
+                  style={{ padding: '12px 14px', borderRadius: 10, background: '#F8FAFC', border: '1px solid #E2E8F0', cursor: 'pointer' }}
+                >
+                  <div style={{ fontSize: 11.5, fontWeight: 600, color: '#64748B', marginBottom: 4 }}>Phase Qty ({item.phase_name})</div>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: '#0F172A' }}>{phaseCompleted} / {item.ordered_qty}</div>
+                  <div style={{ height: 6, borderRadius: 4, background: '#E2E8F0', marginTop: 6, overflow: 'hidden' }}>
+                    <div style={{ width: `${phasePct}%`, height: '100%', background: phasePct === 100 ? '#16A34A' : '#7C3AED' }} />
+                  </div>
+                </div>
+              </div>
+
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                 <div>
                   {item.phase_is_terminal ? (
@@ -1996,7 +2471,7 @@ export default function POManagerPage() {
 
       {/* History Modal */}
       {historyItem && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, padding: 16 }}>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
           <div style={{ background: '#fff', borderRadius: 14, maxWidth: 520, width: '100%', maxHeight: '80vh', overflowY: 'auto', padding: '20px 24px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Phase History — PO {historyItem.po_number}</h3>

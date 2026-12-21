@@ -27,14 +27,27 @@ class ProductionPhaseSerializer(serializers.ModelSerializer):
 class POPhaseRouteSerializer(serializers.ModelSerializer):
     phase_name = serializers.CharField(source='phase.name', read_only=True)
     phase_lead_days = serializers.IntegerField(source='phase.default_lead_days', read_only=True)
-    vendor_name = serializers.CharField(source='vendor.name', read_only=True, allow_null=True)
+    vendor_name = serializers.SerializerMethodField()
+    vendors = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
+    vendor_names = serializers.SerializerMethodField()
 
     class Meta:
         model = POPhaseRoute
         fields = [
             'id', 'phase', 'phase_name', 'phase_lead_days', 'sequence',
-            'is_outsourced', 'vendor', 'vendor_name', 'responsible_person',
+            'is_outsourced', 'vendor', 'vendor_name', 'vendors', 'vendor_names',
+            'responsible_person',
         ]
+
+    def get_vendor_names(self, obj):
+        names = [v.name for v in obj.vendors.all()]
+        if not names and obj.vendor:
+            names = [obj.vendor.name]
+        return names
+
+    def get_vendor_name(self, obj):
+        names = self.get_vendor_names(obj)
+        return ', '.join(names) if names else None
 
 
 class POItemPhaseLogSerializer(serializers.ModelSerializer):
@@ -61,7 +74,7 @@ class PurchaseOrderItemSerializer(serializers.ModelSerializer):
     phase_name = serializers.CharField(source='current_phase.name', read_only=True)
     phase_color = serializers.CharField(source='current_phase.color', read_only=True)
     phase_is_terminal = serializers.BooleanField(source='current_phase.is_terminal', read_only=True)
-    vendor_name = serializers.CharField(source='vendor.name', read_only=True, allow_null=True)
+    vendor_name = serializers.SerializerMethodField()
     part_number_linked = serializers.CharField(source='part.part_number', read_only=True, allow_null=True)
     pending_qty = serializers.IntegerField(read_only=True)
     days_remaining = serializers.IntegerField(read_only=True)
@@ -91,3 +104,12 @@ class PurchaseOrderItemSerializer(serializers.ModelSerializer):
             'created_at', 'updated_at', 'logs', 'phase_routes',
         ]
         read_only_fields = ['created_at', 'updated_at']
+
+    def get_vendor_name(self, obj):
+        if obj.current_phase_id:
+            route = obj.phase_routes.filter(phase_id=obj.current_phase_id).first()
+            if route:
+                names = [v.name for v in route.vendors.all()]
+                if names:
+                    return ', '.join(names)
+        return obj.vendor.name if obj.vendor else None

@@ -210,6 +210,29 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             return timezone.localdate() + timedelta(days=phase.default_lead_days)
         return None
 
+    def _extract_step_vendors(self, step):
+        raw_vendors = step.get('vendors')
+        ids = []
+        if isinstance(raw_vendors, list):
+            for v_id in raw_vendors:
+                if v_id not in (None, ''):
+                    try:
+                        ids.append(int(v_id))
+                    except (TypeError, ValueError):
+                        pass
+        single_id = step.get('vendor')
+        if single_id not in (None, ''):
+            try:
+                sid = int(single_id)
+                if sid not in ids:
+                    ids.insert(0, sid)
+            except (TypeError, ValueError):
+                pass
+        if not ids:
+            return []
+        by_id = {v.id: v for v in Vendor.objects.filter(id__in=ids)}
+        return [by_id[i] for i in ids if i in by_id]
+
     def _save_phase_routes(self, item, route_steps):
         if not isinstance(route_steps, list):
             return
@@ -222,17 +245,19 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             phase_obj = ProductionPhase.objects.filter(id=phase_id, is_active=True).first()
             if not phase_obj:
                 continue
-            vendor_id = step.get('vendor') or None
-            vendor_obj = Vendor.objects.filter(id=vendor_id).first() if vendor_id else None
+            vendor_objs = self._extract_step_vendors(step)
+            primary_vendor = vendor_objs[0] if vendor_objs else None
             resp = str(step.get('responsible_person') or phase_obj.default_responsible_person or '').strip()[:120]
-            POPhaseRoute.objects.create(
+            route = POPhaseRoute.objects.create(
                 po_item=item,
                 phase=phase_obj,
                 sequence=seq,
-                is_outsourced=bool(vendor_obj),
-                vendor=vendor_obj,
+                is_outsourced=bool(vendor_objs),
+                vendor=primary_vendor,
                 responsible_person=resp,
             )
+            if vendor_objs:
+                route.vendors.set(vendor_objs)
             seq += 1
 
     def perform_create(self, serializer):
@@ -252,10 +277,10 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             if first_phase:
                 phase = first_phase
                 extra['current_phase'] = first_phase
-                first_vendor_id = first_step.get('vendor') or None
-                first_vendor = Vendor.objects.filter(id=first_vendor_id).first() if first_vendor_id else None
+                first_vendors = self._extract_step_vendors(first_step)
+                first_vendor = first_vendors[0] if first_vendors else None
                 extra['vendor'] = first_vendor
-                extra['is_outsourced'] = bool(first_vendor)
+                extra['is_outsourced'] = bool(first_vendors)
                 extra['responsible_person'] = str(
                     first_step.get('responsible_person') or first_phase.default_responsible_person or ''
                 ).strip()[:120]
@@ -977,17 +1002,19 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 'days_remaining': i.days_remaining,
                 'phase_name': i.current_phase.name if i.current_phase else '',
                 'days_in_phase': i.days_in_phase,
+                'is_phase_overdue': i.is_phase_overdue,
                 'vendor_name': i.vendor.name if i.vendor else 'In-House',
                 'responsible_person': i.responsible_person or '',
                 'is_urgent': i.is_urgent,
+                'last_reminder_sent_at': i.last_reminder_sent_at.isoformat() if i.last_reminder_sent_at else None,
             }
             if i.vendor_id:
-                vg = vendor_groups.setdefault(i.vendor.name, {'vendor': i.vendor.name, 'open_count': 0, 'overdue_count': 0, 'pending_qty': 0, 'top_item_ids': []})
+                vg = vendor_groups.setdefault(i.vendor.name, {'vendor_id': i.vendor_id, 'vendor': i.vendor.name, 'open_count': 0, 'overdue_count': 0, 'pending_qty': 0, 'top_item_ids': []})
                 vg['open_count'] += 1
                 vg['pending_qty'] += i.pending_qty
                 if i.delivery_date < today:
                     vg['overdue_count'] += 1
-                if len(vg['top_item_ids']) < 3:
+                if len(vg['top_item_ids']) < 10:
                     vg['top_item_ids'].append(i.id)
             if i.responsible_person:
                 rg = resp_groups.setdefault(i.responsible_person, {'person': i.responsible_person, 'open_count': 0, 'overdue_count': 0, 'urgent_count': 0, 'top_item_id': i.id})
@@ -1017,6 +1044,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             d = item_lookup[u.id]
             deterministic_insights.append({
                 'priority': 'HIGH',
+                'category': 'delivery_risk',
                 'title': f"Urgent PO {d['po_number']} ({d['drawing_number']}) in {d['phase_name']}",
                 'instruction': (
                     f"{d['item_name']} ({d['pending_qty']} pcs) is marked Urgent (U) and "
@@ -1025,38 +1053,74 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 ),
                 'responsible_person': d['responsible_person'],
                 'primary_item_id': u.id,
+                'last_reminder_sent_at': d['last_reminder_sent_at'],
                 'facts': [f"PO {d['po_number']}", f"{d['pending_qty']} pcs", d['phase_name'], d['vendor_name'], f"Due {d['delivery_date']}"],
             })
 
+        for po_stuck in sorted(phase_overdue_items, key=lambda x: -x.days_in_phase)[:3]:
+            d = item_lookup[po_stuck.id]
+            if not any(ins.get('primary_item_id') == po_stuck.id and ins.get('category') == 'phase_stuck' for ins in deterministic_insights):
+                deterministic_insights.append({
+                    'priority': 'HIGH' if d['days_remaining'] <= 2 else 'MEDIUM',
+                    'category': 'phase_stuck',
+                    'title': f"Held {d['days_in_phase']}d in {d['phase_name']}: PO {d['po_number']}",
+                    'instruction': (
+                        f"{d['responsible_person'] or d['vendor_name']} has held {d['drawing_number']} ({d['pending_qty']} pcs) "
+                        f"in {d['phase_name']} for {d['days_in_phase']} days (past phase lead time). Push to next phase."
+                    ),
+                    'responsible_person': d['responsible_person'],
+                    'primary_item_id': po_stuck.id,
+                    'last_reminder_sent_at': d['last_reminder_sent_at'],
+                    'facts': [f"PO {d['po_number']}", f"Held {d['days_in_phase']}d", d['phase_name'], d['responsible_person'] or d['vendor_name']],
+                })
+
         for vg in facts_snapshot['top_vendor_bottlenecks'][:2]:
-            if vg['overdue_count'] > 0 or vg['open_count'] >= 5:
+            if vg['overdue_count'] > 0 or vg['open_count'] >= 3:
                 first_id = vg['top_item_ids'][0] if vg['top_item_ids'] else None
                 first_item = item_lookup.get(first_id, {})
+                related_items = [
+                    {
+                        'id': item_lookup[iid]['id'],
+                        'po_number': item_lookup[iid]['po_number'],
+                        'drawing_number': item_lookup[iid]['drawing_number'],
+                    }
+                    for iid in vg['top_item_ids'] if iid in item_lookup
+                ]
                 deterministic_insights.append({
                     'priority': 'HIGH' if vg['overdue_count'] > 0 else 'MEDIUM',
+                    'category': 'vendor_bottleneck',
                     'title': f"Vendor Bottleneck: {vg['vendor']} ({vg['open_count']} open / {vg['overdue_count']} overdue)",
                     'instruction': (
                         f"{vg['vendor']} currently holds {vg['open_count']} open PO items ({vg['pending_qty']} pcs), "
-                        f"with {vg['overdue_count']} past delivery date. Confirm dispatch schedule or split urgent batches."
+                        f"with {vg['overdue_count']} past delivery date. Confirm dispatch schedule or split batches."
                     ),
                     'responsible_person': first_item.get('responsible_person', ''),
                     'primary_item_id': first_id,
+                    'vendor_id': vg['vendor_id'],
+                    'related_items': related_items,
+                    'last_reminder_sent_at': first_item.get('last_reminder_sent_at'),
                     'facts': [vg['vendor'], f"{vg['open_count']} items", f"{vg['pending_qty']} pcs", f"{vg['overdue_count']} overdue"],
                 })
 
-        for ds in due_soon_items[:2]:
+        for ds in (overdue_items + due_soon_items)[:3]:
             d = item_lookup[ds.id]
             if not any(ins.get('primary_item_id') == ds.id for ins in deterministic_insights):
                 deterministic_insights.append({
-                    'priority': 'MEDIUM',
-                    'title': f"Due Soon: PO {d['po_number']} ({d['drawing_number']}) in {d['days_remaining']}d",
+                    'priority': 'HIGH' if d['days_remaining'] <= 2 else 'MEDIUM',
+                    'category': 'delivery_risk',
+                    'title': (
+                        f"Overdue {abs(d['days_remaining'])}d: PO {d['po_number']} ({d['drawing_number']})"
+                        if d['days_remaining'] < 0
+                        else f"Due in {d['days_remaining']}d: PO {d['po_number']} ({d['drawing_number']})"
+                    ),
                     'instruction': (
-                        f"{d['item_name']} ({d['pending_qty']} pcs) is due on {d['delivery_date']} and is still in "
+                        f"{d['item_name']} ({d['pending_qty']} pcs) for {d['client_name']} is due on {d['delivery_date']} and is in "
                         f"{d['phase_name']} ({d['vendor_name']}). Prioritize completion."
                     ),
                     'responsible_person': d['responsible_person'],
                     'primary_item_id': ds.id,
-                    'facts': [f"PO {d['po_number']}", f"{d['days_remaining']}d left", d['phase_name'], d['vendor_name']],
+                    'last_reminder_sent_at': d['last_reminder_sent_at'],
+                    'facts': [f"PO {d['po_number']}", f"Due {d['delivery_date']}", d['phase_name'], d['vendor_name']],
                 })
 
         exec_summary = (
@@ -1064,7 +1128,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             f"{len(overdue_items)} overdue, {len(due_soon_items)} due within 7 days, and {len(urgent_items)} marked Urgent."
         )
         source_label = 'Fact Engine (Deterministic)'
-        final_insights = deterministic_insights[:6]
+        final_insights = deterministic_insights[:8]
 
         # 3. Call Groq AI if GROQ_API_KEY is configured, strictly grounded in facts_snapshot
         groq_key = (os.environ.get('GROQ_API_KEY') or '').strip()
@@ -1074,8 +1138,8 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 system_prompt = (
                     "You are a manufacturing production & PO analyst. "
                     "Given ONLY the verified JSON data below, write a concise executive_summary (1-2 sentences) "
-                    "and 4 to 6 prioritized action cards in strict JSON format: "
-                    '{"executive_summary": "...", "insights": [{"priority": "HIGH|MEDIUM", "title": "...", "instruction": "...", "responsible_person": "...", "primary_item_id": <int from input>}]}. '
+                    "and 4 to 8 prioritized action cards in strict JSON format: "
+                    '{"executive_summary": "...", "insights": [{"priority": "HIGH|MEDIUM", "category": "delivery_risk|phase_stuck|vendor_bottleneck", "title": "...", "instruction": "...", "responsible_person": "...", "primary_item_id": <int from input>}]}. '
                     "CRITICAL RULES: "
                     "1. Use ONLY exact PO numbers, quantities, dates, vendor names, phase names, responsible persons, and primary_item_id values present in the JSON. "
                     "2. NEVER invent, estimate, or alter any number, date, or ID. "
@@ -1102,16 +1166,32 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                     raw_content = resp.json()['choices'][0]['message']['content']
                     parsed = json.loads(raw_content)
                     ai_cards = []
-                    for card in (parsed.get('insights') or [])[:6]:
+                    for card in (parsed.get('insights') or [])[:8]:
                         pid = card.get('primary_item_id')
                         if pid in item_lookup:
                             real = item_lookup[pid]
+                            cat = str(card.get('category') or '').strip().lower()
+                            if cat not in ('delivery_risk', 'phase_stuck', 'vendor_bottleneck'):
+                                cat = 'phase_stuck' if real.get('is_phase_overdue') else 'delivery_risk'
+                            vg_match = next((v for v in vendor_groups.values() if v['vendor'] == real.get('vendor_name')), None) if cat == 'vendor_bottleneck' else None
+                            related_items = [
+                                {
+                                    'id': item_lookup[iid]['id'],
+                                    'po_number': item_lookup[iid]['po_number'],
+                                    'drawing_number': item_lookup[iid]['drawing_number'],
+                                }
+                                for iid in (vg_match['top_item_ids'] if vg_match else []) if iid in item_lookup
+                            ]
                             ai_cards.append({
                                 'priority': 'HIGH' if str(card.get('priority')).upper() == 'HIGH' else 'MEDIUM',
+                                'category': cat,
                                 'title': str(card.get('title') or '').strip() or f"PO {real['po_number']} ({real['drawing_number']})",
                                 'instruction': str(card.get('instruction') or '').strip(),
                                 'responsible_person': real['responsible_person'] or str(card.get('responsible_person') or ''),
                                 'primary_item_id': pid,
+                                'vendor_id': vg_match['vendor_id'] if vg_match else None,
+                                'related_items': related_items,
+                                'last_reminder_sent_at': real.get('last_reminder_sent_at'),
                                 'facts': [
                                     f"PO {real['po_number']}",
                                     f"{real['pending_qty']} pcs",
@@ -1137,6 +1217,123 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
         }
         cache.set(cache_key, payload, timeout=1800)
         return Response(payload)
+
+    @action(detail=False, methods=['post'])
+    def ai_ask(self, request):
+        """Interactive fact-verified Q&A over live open PO items."""
+        question = str(request.data.get('question') or '').strip()
+        if not question:
+            return Response({'error': 'Please enter a question.'}, status=400)
+
+        open_items = list(
+            PurchaseOrderItem.objects.select_related('client', 'current_phase', 'vendor')
+            .filter(current_phase__is_terminal=False)
+            .order_by('delivery_date', '-is_urgent', 'id')
+        )
+        if not open_items:
+            return Response({
+                'source': 'Fact Engine',
+                'answer': 'There are currently no open purchase orders in the system.',
+                'matched_items': [],
+            })
+
+        item_lookup = {}
+        rows = []
+        for i in open_items:
+            row = {
+                'id': i.id,
+                'po_number': i.po_number,
+                'line_number': i.line_number,
+                'client_name': i.client.name if i.client else '',
+                'drawing_number': i.drawing_number,
+                'item_name': i.item_name,
+                'pending_qty': i.pending_qty,
+                'ordered_qty': i.ordered_qty,
+                'delivery_date': i.delivery_date.strftime('%d/%m/%Y'),
+                'days_remaining': i.days_remaining,
+                'phase_name': i.current_phase.name if i.current_phase else '',
+                'days_in_phase': i.days_in_phase,
+                'is_phase_overdue': i.is_phase_overdue,
+                'vendor_name': i.vendor.name if i.vendor else 'In-House',
+                'responsible_person': i.responsible_person or '',
+                'is_urgent': i.is_urgent,
+            }
+            item_lookup[i.id] = row
+            rows.append(row)
+
+        # Deterministic fallback matcher
+        q_low = question.lower()
+        matched_rows = []
+        for r in rows:
+            hay = ' '.join([
+                r['po_number'], r['client_name'], r['drawing_number'], r['item_name'],
+                r['phase_name'], r['vendor_name'], r['responsible_person'],
+            ]).lower()
+            tokens = [t for t in q_low.replace('?', '').split() if len(t) >= 3]
+            if any(t in hay for t in tokens):
+                matched_rows.append(r)
+
+        if not matched_rows:
+            if 'overdue' in q_low or 'late' in q_low or 'fire' in q_low or 'critical' in q_low:
+                matched_rows = [r for r in rows if r['days_remaining'] < 0 or r['is_urgent'] or r['days_remaining'] <= 2]
+            elif 'stuck' in q_low or 'hold' in q_low or 'long' in q_low:
+                matched_rows = sorted([r for r in rows if r['is_phase_overdue'] or r['days_in_phase'] >= 3], key=lambda x: -x['days_in_phase'])
+            elif 'vendor' in q_low or 'outsource' in q_low or 'bottleneck' in q_low:
+                matched_rows = [r for r in rows if r['vendor_name'] != 'In-House']
+            else:
+                matched_rows = rows[:5]
+
+        matched_rows = matched_rows[:6]
+        source_label = 'Fact Engine (Deterministic)'
+        if matched_rows:
+            summary_lines = [
+                f"PO {r['po_number']} ({r['client_name']} · {r['drawing_number']}): {r['pending_qty']} pcs in {r['phase_name']} ({r['vendor_name']}, Resp: {r['responsible_person'] or 'Unassigned'}), "
+                + (f"{abs(r['days_remaining'])}d overdue" if r['days_remaining'] < 0 else f"{r['days_remaining']}d left")
+                for r in matched_rows[:4]
+            ]
+            answer = f"Found {len(matched_rows)} matching open PO item(s):\n• " + "\n• ".join(summary_lines)
+        else:
+            answer = f"No open PO items directly matched \"{question}\"."
+
+        groq_key = (os.environ.get('GROQ_API_KEY') or '').strip()
+        groq_model = (os.environ.get('GROQ_MODEL') or 'llama-3.3-70b-versatile').strip()
+        if groq_key:
+            try:
+                system_prompt = (
+                    "You are a manufacturing PO & production assistant. Answer the user's question concisely using ONLY the verified open PO JSON data provided. "
+                    'Return strict JSON: {"answer": "...", "matched_item_ids": [<int ids from input>]}. '
+                    "CRITICAL: Never invent PO numbers, quantities, dates, vendor names, or IDs. Include up to 6 relevant item IDs in matched_item_ids."
+                )
+                resp = requests.post(
+                    'https://api.groq.com/openai/v1/chat/completions',
+                    headers={'Authorization': f'Bearer {groq_key}', 'Content-Type': 'application/json'},
+                    json={
+                        'model': groq_model,
+                        'temperature': 0.1,
+                        'response_format': {'type': 'json_object'},
+                        'messages': [
+                            {'role': 'system', 'content': system_prompt},
+                            {'role': 'user', 'content': json.dumps({'question': question, 'today': timezone.localdate().strftime('%d/%m/%Y'), 'open_items': rows[:40]})},
+                        ],
+                    },
+                    timeout=15,
+                )
+                if resp.status_code == 200:
+                    parsed = json.loads(resp.json()['choices'][0]['message']['content'])
+                    if parsed.get('answer'):
+                        answer = str(parsed['answer']).strip()
+                        source_label = f'Groq AI ({groq_model}) · Fact-Verified'
+                    ids = [mid for mid in (parsed.get('matched_item_ids') or []) if mid in item_lookup]
+                    if ids:
+                        matched_rows = [item_lookup[mid] for mid in ids[:6]]
+            except Exception:
+                pass
+
+        return Response({
+            'source': source_label,
+            'answer': answer,
+            'matched_items': matched_rows,
+        })
 
     @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
     def my_orders(self, request):
