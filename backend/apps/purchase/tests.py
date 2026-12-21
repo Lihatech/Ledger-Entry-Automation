@@ -146,12 +146,24 @@ class POManagerTests(TestCase):
             'next_phase_id': cnc.id,
             'next_responsible_person': 'po_admin',
             'qty_delta': 4,
-            'notes': 'Casting done',
+            'notes': 'Partial casting batch',
         }, format='json')
         self.assertEqual(ho_res.status_code, 200)
-        self.assertEqual(ho_res.data['phase_name'], 'CNC')
-        self.assertEqual(ho_res.data['responsible_person'], 'po_admin')
+        self.assertEqual(ho_res.data['phase_name'], 'Casting')
+        self.assertEqual(ho_res.data['phase_completed_qty'], 4)
         self.assertEqual(ho_res.data['received_qty'], 0)
+
+        ho_done = op_client.post(f'/api/purchase/items/{item.id}/handover_phase/', {
+            'next_phase_id': cnc.id,
+            'next_responsible_person': 'po_admin',
+            'qty_delta': 6,
+            'notes': 'Casting done',
+        }, format='json')
+        self.assertEqual(ho_done.status_code, 200)
+        self.assertEqual(ho_done.data['phase_name'], 'CNC')
+        self.assertEqual(ho_done.data['responsible_person'], 'po_admin')
+        self.assertEqual(ho_done.data['phase_completed_qty'], 0)
+        self.assertEqual(ho_done.data['received_qty'], 0)
 
     def test_phase_completed_qty_and_reset_on_phase_change(self):
         party = ClientParty.objects.create(name='Phase Qty Client')
