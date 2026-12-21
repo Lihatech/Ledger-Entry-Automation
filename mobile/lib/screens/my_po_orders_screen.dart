@@ -339,8 +339,8 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                       controller: qtyCtrl,
                       keyboardType: TextInputType.number,
                       decoration: InputDecoration(
-                        labelText: 'Stock Received Now (Optional)',
-                        hintText: 'Pending: ${item['pending_qty']} pcs',
+                        labelText: 'Parts Completed in ${item['phase_name']} (Optional)',
+                        hintText: 'Ordered: ${item['ordered_qty']} pcs',
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       ),

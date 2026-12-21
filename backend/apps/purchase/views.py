@@ -1214,9 +1214,11 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             item.phase_completed_qty = 0
         if next_resp:
             item.responsible_person = next_resp[:120]
-        if qty_delta > 0:
-            item.received_qty = min(item.ordered_qty, (item.received_qty or 0) + qty_delta)
-        elif phase_changed and self._is_dispatch_ready_phase(next_phase):
+        route_step = item.phase_routes.filter(phase=next_phase).first()
+        if route_step:
+            item.vendor = route_step.vendor
+            item.is_outsourced = bool(route_step.vendor)
+        if self._is_dispatch_ready_phase(next_phase):
             item.received_qty = item.ordered_qty
         item.save()
 
