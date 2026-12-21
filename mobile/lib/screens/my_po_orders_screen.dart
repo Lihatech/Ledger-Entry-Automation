@@ -62,8 +62,35 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
 
   void _openHandoverSheet(Map<String, dynamic> item) {
     final currentPhaseId = item['current_phase'] as int?;
+    final routes = ((item['phase_routes'] as List?) ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
     int? selectedPhaseId;
-    if (_phases.isNotEmpty) {
+    String autoResp = '';
+    String autoVendor = '';
+
+    if (routes.isNotEmpty) {
+      final rIdx = routes.indexWhere((r) => r['phase'] == currentPhaseId);
+      if (rIdx >= 0 && rIdx + 1 < routes.length) {
+        final nextStep = routes[rIdx + 1];
+        selectedPhaseId = nextStep['phase'] as int?;
+        autoResp = (nextStep['responsible_person'] ?? '').toString().trim();
+        autoVendor = (nextStep['vendor_name'] ?? '').toString().trim();
+      } else if (rIdx == routes.length - 1) {
+        final readyPhase = _phases.firstWhere(
+          (p) =>
+              p['slug'] == 'ready-for-delivery' ||
+              (p['name']?.toString().toLowerCase().contains('ready for delivery') ?? false) ||
+              p['is_terminal'] == true,
+          orElse: () => <String, dynamic>{},
+        );
+        selectedPhaseId = readyPhase['id'] as int?;
+      }
+    }
+
+    if (selectedPhaseId == null && _phases.isNotEmpty) {
       final curIdx = _phases.indexWhere((p) => p['id'] == currentPhaseId);
       if (curIdx >= 0 && curIdx + 1 < _phases.length) {
         selectedPhaseId = _phases[curIdx + 1]['id'] as int?;
@@ -72,8 +99,36 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
       }
     }
 
+    final initialPhaseObj = _phases.firstWhere(
+      (p) => p['id'] == selectedPhaseId,
+      orElse: () => <String, dynamic>{},
+    );
+    if (autoResp.isEmpty) {
+      autoResp = (initialPhaseObj['default_responsible_person'] ?? '').toString().trim();
+    }
+
     String selectedUser = '';
     final customRespCtrl = TextEditingController();
+    if (autoResp.isNotEmpty) {
+      final matchedUser = _users.firstWhere(
+        (u) =>
+            (u['username'] ?? '').toString().toLowerCase() == autoResp.toLowerCase() ||
+            (u['full_name'] ?? '').toString().toLowerCase() == autoResp.toLowerCase(),
+        orElse: () => <String, dynamic>{},
+      );
+      if (matchedUser.isNotEmpty) {
+        selectedUser = (matchedUser['username'] ?? '').toString();
+      } else {
+        customRespCtrl.text = autoResp;
+      }
+    }
+
+    final initialIsDispatchReady =
+        initialPhaseObj['is_terminal'] == true ||
+        initialPhaseObj['slug'] == 'ready-for-delivery' ||
+        (initialPhaseObj['name']?.toString().toLowerCase().contains('ready for delivery') ?? false);
+    bool showManualOverride = selectedPhaseId == null || (!initialIsDispatchReady && autoResp.isEmpty);
+
     final qtyCtrl = TextEditingController();
     final notesCtrl = TextEditingController();
     bool submitting = false;
@@ -91,192 +146,280 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
             (p) => p['id'] == selectedPhaseId,
             orElse: () => <String, dynamic>{},
           );
-          final isTerminal = selPhase['is_terminal'] == true;
+          final isTerminal =
+              selPhase['is_terminal'] == true ||
+              selPhase['slug'] == 'ready-for-delivery' ||
+              (selPhase['name']?.toString().toLowerCase().contains('ready for delivery') ?? false);
+          final effectiveResp = customRespCtrl.text.trim().isNotEmpty
+              ? customRespCtrl.text.trim()
+              : selectedUser.trim();
 
-          return Padding(
-            padding: EdgeInsets.only(
-              left: 20,
-              right: 20,
-              top: 20,
-              bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Complete & Move PO ${item['po_number']}',
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF0F172A),
+          return SafeArea(
+            top: false,
+            child: Padding(
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 20,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Complete & Move PO ${item['po_number']}',
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF0F172A),
+                            ),
                           ),
                         ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close),
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    '${item['drawing_number']} · ${item['item_name']}',
-                    style: const TextStyle(fontSize: 13, color: Color(0xFF475569)),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Next Phase *',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
-                  ),
-                  const SizedBox(height: 6),
-                  DropdownButtonFormField<int>(
-                    value: selectedPhaseId,
-                    decoration: InputDecoration(
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        IconButton(
+                          icon: const Icon(Icons.close),
+                          onPressed: () => Navigator.pop(ctx),
+                        ),
+                      ],
                     ),
-                    items: _phases
-                        .map(
-                          (p) => DropdownMenuItem<int>(
-                            value: p['id'] as int,
-                            child: Text(p['name']?.toString() ?? ''),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) => setSheetState(() => selectedPhaseId = v),
-                  ),
-                  if (!isTerminal) ...[
+                    Text(
+                      '${item['drawing_number']} · ${item['item_name']}',
+                      style: const TextStyle(fontSize: 13, color: Color(0xFF475569)),
+                    ),
                     const SizedBox(height: 14),
-                    const Text(
-                      'Next Responsible Person *',
-                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
-                    ),
-                    const SizedBox(height: 6),
-                    DropdownButtonFormField<String>(
-                      value: selectedUser.isEmpty ? null : selectedUser,
-                      hint: const Text('Select user (or type name below)'),
-                      decoration: InputDecoration(
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
                       ),
-                      items: _users
-                          .map((u) {
-                            final label = (u['full_name'] ?? u['username'] ?? '').toString();
-                            final val = (u['username'] ?? label).toString();
-                            return DropdownMenuItem<String>(
-                              value: val,
-                              child: Text('$label (${u['role']})'),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Next Phase: ${selPhase['name'] ?? 'Select phase'}',
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF0F172A),
+                                  ),
+                                ),
+                                if (!isTerminal) ...[
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    'Assign to: ${effectiveResp.isNotEmpty ? effectiveResp : 'Not set'}'
+                                    '${autoVendor.isNotEmpty ? ' · $autoVendor' : ''}',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: effectiveResp.isNotEmpty
+                                          ? const Color(0xFF2563EB)
+                                          : const Color(0xFFDC2626),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => setSheetState(() => showManualOverride = !showManualOverride),
+                            child: Text(showManualOverride ? 'Hide' : 'Change'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (showManualOverride) ...[
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Next Phase *',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
+                      ),
+                      const SizedBox(height: 6),
+                      DropdownButtonFormField<int>(
+                        value: selectedPhaseId,
+                        decoration: InputDecoration(
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        ),
+                        items: _phases
+                            .map(
+                              (p) => DropdownMenuItem<int>(
+                                value: p['id'] as int,
+                                child: Text(p['name']?.toString() ?? ''),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          setSheetState(() {
+                            selectedPhaseId = v;
+                            final newP = _phases.firstWhere(
+                              (p) => p['id'] == v,
+                              orElse: () => <String, dynamic>{},
                             );
-                          })
-                          .toList(),
-                      onChanged: (v) {
-                        setSheetState(() {
-                          selectedUser = v ?? '';
-                          if (selectedUser.isNotEmpty) customRespCtrl.clear();
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 8),
+                            final routeStep = routes.firstWhere(
+                              (r) => r['phase'] == v,
+                              orElse: () => <String, dynamic>{},
+                            );
+                            final defResp = (routeStep['responsible_person'] ??
+                                    newP['default_responsible_person'] ??
+                                    '')
+                                .toString()
+                                .trim();
+                            if (defResp.isNotEmpty) {
+                              final matched = _users.firstWhere(
+                                (u) => (u['username'] ?? '').toString().toLowerCase() == defResp.toLowerCase(),
+                                orElse: () => <String, dynamic>{},
+                              );
+                              if (matched.isNotEmpty) {
+                                selectedUser = (matched['username'] ?? '').toString();
+                                customRespCtrl.clear();
+                              } else {
+                                selectedUser = '';
+                                customRespCtrl.text = defResp;
+                              }
+                            }
+                          });
+                        },
+                      ),
+                      if (!isTerminal) ...[
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Next Responsible Person *',
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
+                        ),
+                        const SizedBox(height: 6),
+                        DropdownButtonFormField<String>(
+                          value: selectedUser.isEmpty ? null : selectedUser,
+                          hint: const Text('Select user (or type name below)'),
+                          decoration: InputDecoration(
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          ),
+                          items: _users
+                              .map((u) {
+                                final label = (u['full_name'] ?? u['username'] ?? '').toString();
+                                final val = (u['username'] ?? label).toString();
+                                return DropdownMenuItem<String>(
+                                  value: val,
+                                  child: Text('$label (${u['role']})'),
+                                );
+                              })
+                              .toList(),
+                          onChanged: (v) {
+                            setSheetState(() {
+                              selectedUser = v ?? '';
+                              if (selectedUser.isNotEmpty) customRespCtrl.clear();
+                            });
+                          },
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: customRespCtrl,
+                          decoration: InputDecoration(
+                            hintText: 'Or type responsible name',
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          ),
+                          onChanged: (_) => setSheetState(() {}),
+                        ),
+                      ],
+                    ],
+                    const SizedBox(height: 14),
                     TextField(
-                      controller: customRespCtrl,
+                      controller: qtyCtrl,
+                      keyboardType: TextInputType.number,
                       decoration: InputDecoration(
-                        hintText: 'Or type responsible name',
+                        labelText: 'Stock Received Now (Optional)',
+                        hintText: 'Pending: ${item['pending_qty']} pcs',
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       ),
-                      onChanged: (_) => setSheetState(() {}),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: notesCtrl,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        labelText: 'Notes (Optional)',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 46,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF2563EB),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        onPressed: submitting || selectedPhaseId == null
+                            ? null
+                            : () async {
+                                final nextResp = customRespCtrl.text.trim().isNotEmpty
+                                    ? customRespCtrl.text.trim()
+                                    : selectedUser.trim();
+                                if (!isTerminal && nextResp.isEmpty) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Please select or enter the next responsible person.')),
+                                  );
+                                  return;
+                                }
+                                setSheetState(() => submitting = true);
+                                try {
+                                  await ApiService.handoverPOPhase(
+                                    item['id'] as int,
+                                    nextPhaseId: selectedPhaseId!,
+                                    nextResponsiblePerson: nextResp,
+                                    notes: notesCtrl.text,
+                                    qtyDelta: int.tryParse(qtyCtrl.text.trim()),
+                                  );
+                                  if (!mounted) return;
+                                  Navigator.pop(ctx);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('PO phase updated & synced to dashboard.'),
+                                      backgroundColor: Color(0xFF059669),
+                                    ),
+                                  );
+                                  _loadData();
+                                } catch (e) {
+                                  setSheetState(() => submitting = false);
+                                  if (!mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(e.toString().replaceFirst('Exception: ', '')),
+                                      backgroundColor: const Color(0xFFDC2626),
+                                    ),
+                                  );
+                                }
+                              },
+                        child: submitting
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            : const Text(
+                                'Submit & Update PO',
+                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                              ),
+                      ),
                     ),
                   ],
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: qtyCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: 'Stock Received Now (Optional)',
-                      hintText: 'Pending: ${item['pending_qty']} pcs',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: notesCtrl,
-                    maxLines: 2,
-                    decoration: InputDecoration(
-                      labelText: 'Notes (Optional)',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 46,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF2563EB),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
-                      onPressed: submitting || selectedPhaseId == null
-                          ? null
-                          : () async {
-                              final nextResp = customRespCtrl.text.trim().isNotEmpty
-                                  ? customRespCtrl.text.trim()
-                                  : selectedUser.trim();
-                              if (!isTerminal && nextResp.isEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Please select or enter the next responsible person.')),
-                                );
-                                return;
-                              }
-                              setSheetState(() => submitting = true);
-                              try {
-                                await ApiService.handoverPOPhase(
-                                  item['id'] as int,
-                                  nextPhaseId: selectedPhaseId!,
-                                  nextResponsiblePerson: nextResp,
-                                  notes: notesCtrl.text,
-                                  qtyDelta: int.tryParse(qtyCtrl.text.trim()),
-                                );
-                                if (!mounted) return;
-                                Navigator.pop(ctx);
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('PO phase updated & synced to dashboard.'),
-                                    backgroundColor: Color(0xFF059669),
-                                  ),
-                                );
-                                _loadData();
-                              } catch (e) {
-                                setSheetState(() => submitting = false);
-                                if (!mounted) return;
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(e.toString().replaceFirst('Exception: ', '')),
-                                    backgroundColor: const Color(0xFFDC2626),
-                                  ),
-                                );
-                              }
-                            },
-                      child: submitting
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                            )
-                          : const Text(
-                              'Submit & Update PO',
-                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                            ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           );
