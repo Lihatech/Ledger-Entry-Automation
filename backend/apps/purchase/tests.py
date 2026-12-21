@@ -283,3 +283,6 @@ class POManagerTests(TestCase):
         self.assertEqual(my_next.status_code, 200)
         self.assertEqual(my_next.data['count'], 1)
         self.assertEqual(my_next.data['items'][0]['po_number'], '1122334')
+        self.assertEqual(my_next.data['items'][0]['phase_name'], 'Casting Manufacturing')
+        self.assertEqual(my_next.data['items'][0]['ordered_qty'], 50)
+        self.assertEqual(my_next.data['items'][0]['phase_completed_qty'], 0)
