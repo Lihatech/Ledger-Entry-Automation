@@ -23,7 +23,7 @@ from rest_framework.response import Response
 from apps.parts.models import InspectionTemplate, Part
 from apps.users.permissions import HasAccess
 
-from .models import ClientParty, POItemPhaseLog, ProductionPhase, PurchaseOrderItem, Vendor
+from .models import ClientParty, POItemPhaseLog, POPhaseRoute, ProductionPhase, PurchaseOrderItem, Vendor
 from .serializers import (
     ClientPartySerializer,
     ProductionPhaseSerializer,
@@ -201,17 +201,75 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             return timezone.localdate() + timedelta(days=phase.default_lead_days)
         return None
 
+    def _save_phase_routes(self, item, route_steps):
+        if not isinstance(route_steps, list):
+            return
+        POPhaseRoute.objects.filter(po_item=item).delete()
+        seq = 1
+        for step in route_steps:
+            if not isinstance(step, dict):
+                continue
+            phase_id = step.get('phase')
+            phase_obj = ProductionPhase.objects.filter(id=phase_id, is_active=True).first()
+            if not phase_obj:
+                continue
+            vendor_id = step.get('vendor') or None
+            vendor_obj = Vendor.objects.filter(id=vendor_id).first() if vendor_id else None
+            resp = str(step.get('responsible_person') or phase_obj.default_responsible_person or '').strip()[:120]
+            POPhaseRoute.objects.create(
+                po_item=item,
+                phase=phase_obj,
+                sequence=seq,
+                is_outsourced=bool(vendor_obj),
+                vendor=vendor_obj,
+                responsible_person=resp,
+            )
+            seq += 1
+
     def perform_create(self, serializer):
         drg = serializer.validated_data.get('drawing_number', '')
         part = serializer.validated_data.get('part') or self._link_part(drg)
+        route_steps = self.request.data.get('route_steps')
         phase = serializer.validated_data.get('current_phase')
+        extra = {
+            'created_by': self.request.user,
+            'part': part,
+            'phase_entered_at': timezone.now(),
+        }
+
+        if isinstance(route_steps, list) and len(route_steps) > 0:
+            first_step = route_steps[0] if isinstance(route_steps[0], dict) else {}
+            first_phase = ProductionPhase.objects.filter(id=first_step.get('phase'), is_active=True).first()
+            if first_phase:
+                phase = first_phase
+                extra['current_phase'] = first_phase
+                first_vendor_id = first_step.get('vendor') or None
+                first_vendor = Vendor.objects.filter(id=first_vendor_id).first() if first_vendor_id else None
+                extra['vendor'] = first_vendor
+                extra['is_outsourced'] = bool(first_vendor)
+                extra['responsible_person'] = str(
+                    first_step.get('responsible_person') or first_phase.default_responsible_person or ''
+                ).strip()[:120]
+
+            step_phase_ids = [s.get('phase') for s in route_steps if isinstance(s, dict) and s.get('phase')]
+            step_phases = list(ProductionPhase.objects.filter(id__in=step_phase_ids))
+            extra['requires_painting'] = any(
+                p.slug == 'painting' or 'paint' in (p.name or '').lower()
+                for p in step_phases
+            )
+
+        if not phase:
+            phase = ProductionPhase.objects.filter(is_active=True, is_terminal=False).order_by('sort_order', 'id').first()
+            if phase:
+                extra['current_phase'] = phase
+
         deadline = serializer.validated_data.get('phase_deadline') or self._default_phase_deadline(phase)
-        item = serializer.save(
-            created_by=self.request.user,
-            part=part,
-            phase_entered_at=timezone.now(),
-            phase_deadline=deadline,
-        )
+        extra['phase_deadline'] = deadline
+        item = serializer.save(**extra)
+
+        if isinstance(route_steps, list) and len(route_steps) > 0:
+            self._save_phase_routes(item, route_steps)
+
         POItemPhaseLog.objects.create(
             po_item=item,
             from_phase=None,
@@ -247,6 +305,8 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 extra_kwargs['received_qty'] = serializer.validated_data.get('ordered_qty', old_item.ordered_qty)
 
         item = serializer.save(**extra_kwargs)
+        if 'route_steps' in self.request.data and isinstance(self.request.data.get('route_steps'), list):
+            self._save_phase_routes(item, self.request.data.get('route_steps'))
 
         new_vendor = item.vendor.name if item.vendor else ''
         if phase_changed or old_vendor != new_vendor or old_resp != item.responsible_person or old_recv != item.received_qty:
@@ -349,12 +409,20 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
 
             if next_phase.is_terminal:
                 item.received_qty = ordered
+            route_step = item.phase_routes.filter(phase=next_phase).first()
             if next_resp:
                 item.responsible_person = next_resp[:120]
+            elif route_step and route_step.responsible_person:
+                item.responsible_person = route_step.responsible_person[:120]
+            elif next_phase.default_responsible_person:
+                item.responsible_person = next_phase.default_responsible_person[:120]
             if 'vendor' in request.data:
                 v_id = request.data.get('vendor')
                 item.vendor = Vendor.objects.filter(id=v_id).first() if v_id else None
                 item.is_outsourced = bool(item.vendor)
+            elif route_step:
+                item.vendor = route_step.vendor
+                item.is_outsourced = bool(route_step.vendor)
             item.save()
 
             POItemPhaseLog.objects.create(

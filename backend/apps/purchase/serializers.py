@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import ClientParty, Vendor, ProductionPhase, PurchaseOrderItem, POItemPhaseLog
+from .models import ClientParty, Vendor, ProductionPhase, PurchaseOrderItem, POItemPhaseLog, POPhaseRoute
 
 
 class ClientPartySerializer(serializers.ModelSerializer):
@@ -19,7 +19,21 @@ class ProductionPhaseSerializer(serializers.ModelSerializer):
         model = ProductionPhase
         fields = [
             'id', 'name', 'slug', 'color', 'default_is_outsourced',
-            'default_lead_days', 'sort_order', 'is_terminal', 'is_active',
+            'default_lead_days', 'default_responsible_person', 'sort_order',
+            'is_terminal', 'is_active',
+        ]
+
+
+class POPhaseRouteSerializer(serializers.ModelSerializer):
+    phase_name = serializers.CharField(source='phase.name', read_only=True)
+    phase_lead_days = serializers.IntegerField(source='phase.default_lead_days', read_only=True)
+    vendor_name = serializers.CharField(source='vendor.name', read_only=True, allow_null=True)
+
+    class Meta:
+        model = POPhaseRoute
+        fields = [
+            'id', 'phase', 'phase_name', 'phase_lead_days', 'sequence',
+            'is_outsourced', 'vendor', 'vendor_name', 'responsible_person',
         ]
 
 
@@ -56,6 +70,11 @@ class PurchaseOrderItemSerializer(serializers.ModelSerializer):
     is_phase_overdue = serializers.BooleanField(read_only=True)
     urgency_bucket = serializers.CharField(read_only=True)
     logs = POItemPhaseLogSerializer(many=True, read_only=True)
+    phase_routes = POPhaseRouteSerializer(many=True, read_only=True)
+    current_phase = serializers.PrimaryKeyRelatedField(
+        queryset=ProductionPhase.objects.all(),
+        required=False,
+    )
 
     class Meta:
         model = PurchaseOrderItem
@@ -69,6 +88,6 @@ class PurchaseOrderItemSerializer(serializers.ModelSerializer):
             'days_in_phase', 'phase_days_remaining', 'is_phase_overdue',
             'last_reminder_sent_at', 'is_outsourced', 'vendor', 'vendor_name',
             'responsible_person', 'tally_voucher_no', 'notes',
-            'created_at', 'updated_at', 'logs',
+            'created_at', 'updated_at', 'logs', 'phase_routes',
         ]
         read_only_fields = ['created_at', 'updated_at']

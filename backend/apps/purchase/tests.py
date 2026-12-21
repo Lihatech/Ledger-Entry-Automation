@@ -4,7 +4,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from .models import ClientParty, ProductionPhase, PurchaseOrderItem
+from .models import ClientParty, ProductionPhase, PurchaseOrderItem, Vendor
 
 User = get_user_model()
 
@@ -195,3 +195,31 @@ class POManagerTests(TestCase):
         self.assertEqual(ho_res.data['phase_name'], ready.name)
         self.assertEqual(ho_res.data['received_qty'], 20)
         self.assertEqual(ho_res.data['phase_completed_qty'], 0)
+
+    def test_create_po_with_phase_route_steps(self):
+        party = ClientParty.objects.create(name='Route Client')
+        vendor = Vendor.objects.create(name='Route Vendor')
+        casting = ProductionPhase.objects.get(slug='casting')
+        painting = ProductionPhase.objects.get(slug='painting')
+        painting.default_responsible_person = 'rakesh'
+        painting.save()
+
+        res = self.client.post('/api/purchase/items/', {
+            'po_number': '999001',
+            'client': party.id,
+            'drawing_number': 'DRG-99',
+            'item_name': 'HOUSING',
+            'ordered_qty': 15,
+            'delivery_date': (date.today() + timedelta(days=30)).isoformat(),
+            'route_steps': [
+                {'phase': casting.id, 'vendor': vendor.id, 'responsible_person': 'satish'},
+                {'phase': painting.id, 'vendor': None, 'responsible_person': ''},
+            ],
+        }, format='json')
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.data['phase_name'], 'Casting')
+        self.assertEqual(res.data['vendor_name'], 'Route Vendor')
+        self.assertEqual(res.data['responsible_person'], 'satish')
+        self.assertTrue(res.data['requires_painting'])
+        self.assertEqual(len(res.data['phase_routes']), 2)
+        self.assertEqual(res.data['phase_routes'][1]['responsible_person'], 'rakesh')

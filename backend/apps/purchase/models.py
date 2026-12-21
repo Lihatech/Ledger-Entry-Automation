@@ -44,6 +44,7 @@ class ProductionPhase(models.Model):
         default=3,
         help_text='Typical days for this phase (e.g. 2-3 days standard, 7-8 days for painting).',
     )
+    default_responsible_person = models.CharField(max_length=120, blank=True, default='')
     sort_order = models.PositiveIntegerField(default=10)
     is_terminal = models.BooleanField(
         default=False,
@@ -201,3 +202,21 @@ class POItemPhaseLog(models.Model):
 
     class Meta:
         ordering = ['-changed_at', '-id']
+
+
+class POPhaseRoute(models.Model):
+    """Planned sequence of phases, vendors, and responsible persons for a PO item."""
+
+    po_item = models.ForeignKey(PurchaseOrderItem, on_delete=models.CASCADE, related_name='phase_routes')
+    phase = models.ForeignKey(ProductionPhase, on_delete=models.PROTECT, related_name='po_routes')
+    sequence = models.PositiveIntegerField(default=1)
+    is_outsourced = models.BooleanField(default=False)
+    vendor = models.ForeignKey(Vendor, on_delete=models.SET_NULL, null=True, blank=True)
+    responsible_person = models.CharField(max_length=120, blank=True, default='')
+
+    class Meta:
+        ordering = ['sequence', 'id']
+        unique_together = [('po_item', 'phase')]
+
+    def __str__(self):
+        return f"PO {self.po_item.po_number} · {self.sequence}. {self.phase.name}"
