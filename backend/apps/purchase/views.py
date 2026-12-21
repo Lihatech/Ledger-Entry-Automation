@@ -388,14 +388,83 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
         )
         return Response(self.get_serializer(item).data)
 
+    def _route_step_bounds(self, item, phase_id=None, candidates=None):
+        """Return (routes, idx, step, entered_qty, active_qty) for the target phase route."""
+        routes = list(item.phase_routes.select_related('phase', 'vendor').order_by('sequence', 'id'))
+        ordered = item.ordered_qty or 0
+        if not routes:
+            return routes, -1, None, ordered, max(0, ordered - (item.phase_completed_qty or 0))
+
+        target_idx = -1
+        if phase_id:
+            for idx, r in enumerate(routes):
+                if str(r.phase_id) == str(phase_id):
+                    target_idx = idx
+                    break
+        elif candidates:
+            cand_lower = {c.lower() for c in candidates}
+            for idx, r in enumerate(routes):
+                entered = ordered if idx == 0 else (routes[idx - 1].completed_qty or 0)
+                active = max(0, entered - (r.completed_qty or 0))
+                if (r.responsible_person or '').strip().lower() in cand_lower and active > 0:
+                    target_idx = idx
+                    break
+        if target_idx == -1 and item.current_phase_id:
+            for idx, r in enumerate(routes):
+                if r.phase_id == item.current_phase_id:
+                    target_idx = idx
+                    break
+        if target_idx == -1:
+            target_idx = 0
+
+        step = routes[target_idx]
+        entered = ordered if target_idx == 0 else (routes[target_idx - 1].completed_qty or 0)
+        active = max(0, entered - (step.completed_qty or 0))
+        return routes, target_idx, step, entered, active
+
+    def _notify_phase_recipient(self, item, sender_user, next_resp, next_phase, qty_moved=None):
+        if not next_resp:
+            return
+        User = get_user_model()
+        recipient = (
+            User.objects.filter(is_active=True)
+            .filter(Q(username__iexact=next_resp) | Q(first_name__iexact=next_resp))
+            .first()
+        )
+        if not recipient:
+            for u in User.objects.filter(is_active=True):
+                if u.get_full_name().strip().lower() == next_resp.lower():
+                    recipient = u
+                    break
+        if recipient and recipient.id != sender_user.id:
+            try:
+                from apps.document_control.models import DCRNotification
+                qty_prefix = f'{qty_moved} pcs of ' if qty_moved else ''
+                DCRNotification.objects.create(
+                    recipient=recipient,
+                    title=f'PO Assigned: {item.po_number} ({item.drawing_number})',
+                    message=(
+                        f'{sender_user.get_full_name() or sender_user.username} forwarded {qty_prefix}'
+                        f'PO {item.po_number} to "{next_phase.name}" and assigned it to you.'
+                    ),
+                    action_type=DCRNotification.ActionType.GENERAL,
+                    action_url='/store/po-manager',
+                )
+            except Exception:
+                pass
+
     @action(detail=True, methods=['post'])
     def update_phase_qty(self, request, pk=None):
-        """Update how many parts completed the current phase, and optionally hand over to the next phase."""
+        """Update how many parts completed a phase, forward partial batches, and optionally hand over."""
         item = self.get_object()
         ordered = item.ordered_qty or 0
-        current = item.phase_completed_qty or 0
-        remaining = max(0, ordered - current)
+        source_phase_id = request.data.get('phase_id')
         next_phase_id = request.data.get('next_phase_id')
+        routes, step_idx, source_step, entered_qty, active_qty = self._route_step_bounds(item, phase_id=source_phase_id)
+
+        current = (source_step.completed_qty or 0) if source_step else (item.phase_completed_qty or 0)
+        max_allowed = entered_qty if source_step else ordered
+        remaining = max(0, max_allowed - current)
 
         if 'phase_completed_qty' in request.data and request.data.get('phase_completed_qty') not in (None, ''):
             try:
@@ -404,11 +473,12 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 return Response({'error': 'Invalid quantity.'}, status=status.HTTP_400_BAD_REQUEST)
             if new_qty < 0:
                 return Response({'error': 'Completed quantity cannot be negative.'}, status=status.HTTP_400_BAD_REQUEST)
-            if new_qty > ordered:
+            if new_qty > max_allowed:
                 return Response(
-                    {'error': f'Completed quantity cannot exceed ordered quantity ({ordered}).'},
+                    {'error': f'Completed quantity cannot exceed available phase quantity ({max_allowed}).'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+            delta = max(0, new_qty - current)
         else:
             try:
                 delta = int(request.data.get('qty_delta', 0))
@@ -419,16 +489,23 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             else:
                 if delta <= 0:
                     return Response({'error': 'Quantity to add must be greater than 0.'}, status=status.HTTP_400_BAD_REQUEST)
-                if current + delta > ordered:
+                if current + delta > max_allowed:
                     return Response(
-                        {'error': f'Cannot add {delta} pcs: only {remaining} pcs remaining ({current}/{ordered} already completed).'},
+                        {'error': f'Cannot add {delta} pcs: only {remaining} pcs available ({current}/{max_allowed} already completed).'},
                         status=status.HTTP_400_BAD_REQUEST,
                     )
                 new_qty = current + delta
 
         remarks = str(request.data.get('remarks') or '').strip()
-        old_phase = item.current_phase
+        old_phase = source_step.phase if source_step else item.current_phase
         phase_label = old_phase.name if old_phase else 'Current phase'
+
+        if source_step:
+            source_step.completed_qty = new_qty
+            source_step.save(update_fields=['completed_qty'])
+
+        next_route_step = routes[step_idx + 1] if (source_step and 0 <= step_idx < len(routes) - 1) else None
+
         if next_phase_id:
             next_phase = ProductionPhase.objects.filter(id=next_phase_id, is_active=True).first()
             if not next_phase:
@@ -437,20 +514,23 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             if not self._is_dispatch_ready_phase(next_phase) and not next_resp:
                 return Response({'error': 'Please enter the next responsible person.'}, status=status.HTTP_400_BAD_REQUEST)
 
-            phase_changed = not old_phase or old_phase.id != next_phase.id
+            phase_changed = not item.current_phase or item.current_phase.id != next_phase.id
             item.current_phase = next_phase
+            route_step = item.phase_routes.filter(phase=next_phase).first()
             if phase_changed:
                 item.phase_entered_at = timezone.now()
                 item.phase_deadline = self._default_phase_deadline(next_phase)
-                item.phase_completed_qty = 0
+                item.phase_completed_qty = route_step.completed_qty if route_step else 0
             else:
                 item.phase_completed_qty = new_qty
 
             if self._is_dispatch_ready_phase(next_phase):
                 item.received_qty = ordered
-            route_step = item.phase_routes.filter(phase=next_phase).first()
             if next_resp:
                 item.responsible_person = next_resp[:120]
+                if route_step:
+                    route_step.responsible_person = next_resp[:120]
+                    route_step.save(update_fields=['responsible_person'])
             elif route_step and route_step.responsible_person:
                 item.responsible_person = route_step.responsible_person[:120]
             elif next_phase.default_responsible_person:
@@ -470,30 +550,48 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 to_phase=next_phase,
                 vendor_name=item.vendor.name if item.vendor else '',
                 responsible_person=item.responsible_person,
-                qty_received_delta=ordered if next_phase.is_terminal else 0,
+                qty_received_delta=ordered if next_phase.is_terminal else delta,
                 remarks=remarks or f'{phase_label} completed ({new_qty}/{ordered} pcs) → handed over to {next_phase.name}',
                 changed_by=request.user,
             )
+            self._notify_phase_recipient(item, request.user, item.responsible_person, next_phase, delta or new_qty)
             return Response(self.get_serializer(item).data)
 
-        item.phase_completed_qty = new_qty
-        update_fields = ['phase_completed_qty', 'updated_at']
-        last_route = item.phase_routes.order_by('-sequence', '-id').first()
-        is_last_route_phase = bool(last_route and old_phase and last_route.phase_id == old_phase.id)
-        if (old_phase and old_phase.is_terminal) or is_last_route_phase:
+        update_fields = ['updated_at']
+        if not source_step or source_step.phase_id == item.current_phase_id:
+            item.phase_completed_qty = new_qty
+            update_fields.append('phase_completed_qty')
+
+        is_last_route_phase = bool(routes and source_step and source_step.id == routes[-1].id)
+        if (old_phase and old_phase.is_terminal) or is_last_route_phase or (not routes and False):
             item.received_qty = new_qty
             update_fields.append('received_qty')
         item.save(update_fields=update_fields)
 
-        POItemPhaseLog.objects.create(
-            po_item=item,
-            from_phase=old_phase,
-            to_phase=old_phase,
-            vendor_name=item.vendor.name if item.vendor else '',
-            responsible_person=item.responsible_person,
-            remarks=remarks or f'{phase_label} completed: {new_qty}/{ordered} pcs',
-            changed_by=request.user,
-        )
+        if delta > 0 and next_route_step:
+            next_resp = next_route_step.responsible_person or next_route_step.phase.default_responsible_person
+            self._notify_phase_recipient(item, request.user, next_resp, next_route_step.phase, delta)
+            POItemPhaseLog.objects.create(
+                po_item=item,
+                from_phase=old_phase,
+                to_phase=next_route_step.phase,
+                vendor_name=next_route_step.vendor.name if next_route_step.vendor else 'In-House',
+                responsible_person=next_resp,
+                qty_received_delta=delta,
+                remarks=remarks or f'{delta} pcs moved from {phase_label} → {next_route_step.phase.name} ({new_qty}/{ordered} completed)',
+                changed_by=request.user,
+            )
+        else:
+            POItemPhaseLog.objects.create(
+                po_item=item,
+                from_phase=old_phase,
+                to_phase=old_phase,
+                vendor_name=(source_step.vendor.name if source_step and source_step.vendor else (item.vendor.name if item.vendor else '')),
+                responsible_person=(source_step.responsible_person if source_step else item.responsible_person),
+                qty_received_delta=delta,
+                remarks=remarks or f'{phase_label} completed: {new_qty}/{ordered} pcs',
+                changed_by=request.user,
+            )
         return Response(self.get_serializer(item).data)
 
     @action(detail=True, methods=['post'])
@@ -1354,15 +1452,31 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
 
         qs = (
             PurchaseOrderItem.objects.select_related('client', 'current_phase', 'vendor', 'part')
-            .prefetch_related('logs__from_phase', 'logs__to_phase', 'logs__changed_by')
+            .prefetch_related('logs__from_phase', 'logs__to_phase', 'logs__changed_by', 'phase_routes__phase', 'phase_routes__vendor', 'phase_routes__vendors')
             .filter(current_phase__is_terminal=False)
             .order_by('delivery_date', '-is_urgent', 'id')
         )
         if candidates:
             q_filter = Q()
             for name in candidates:
-                q_filter |= Q(responsible_person__iexact=name)
-            my_items = list(qs.filter(q_filter))
+                q_filter |= Q(responsible_person__iexact=name) | Q(phase_routes__responsible_person__iexact=name)
+            candidate_items = list(qs.filter(q_filter).distinct())
+            cand_lower = {c.lower() for c in candidates}
+            my_items = []
+            for it in candidate_items:
+                routes = list(it.phase_routes.all())
+                if not routes:
+                    my_items.append(it)
+                    continue
+                has_active_route = False
+                for idx, r in enumerate(routes):
+                    entered = (it.ordered_qty or 0) if idx == 0 else (routes[idx - 1].completed_qty or 0)
+                    active = max(0, entered - (r.completed_qty or 0))
+                    if (r.responsible_person or '').strip().lower() in cand_lower and active > 0:
+                        has_active_route = True
+                        break
+                if has_active_route or (it.responsible_person or '').strip().lower() in cand_lower:
+                    my_items.append(it)
         else:
             my_items = []
 
@@ -1390,9 +1504,10 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
     def handover_phase(self, request, pk=None):
-        """Allow the responsible user to move a PO item to the next phase & assign next responsible person."""
+        """Allow the responsible user to move partial or full batches to the next phase & notify next person."""
         item = self.get_object()
         next_phase_id = request.data.get('next_phase_id')
+        source_phase_id = request.data.get('source_phase_id') or request.data.get('phase_id')
         next_resp = str(request.data.get('next_responsible_person') or '').strip()
         notes = str(request.data.get('notes') or '').strip()
 
@@ -1411,25 +1526,48 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             if qty_delta < 0:
                 return Response({'error': 'Completed quantity cannot be negative.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        user_cands = {
+            (request.user.username or '').strip(),
+            (request.user.first_name or '').strip(),
+            (request.user.last_name or '').strip(),
+            (request.user.get_full_name() or '').strip(),
+        }
+        user_cands = {c for c in user_cands if c}
+        routes, step_idx, source_step, entered_qty, active_qty = self._route_step_bounds(
+            item, phase_id=source_phase_id, candidates=None if source_phase_id else user_cands
+        )
+
         ordered = item.ordered_qty or 0
-        current = item.phase_completed_qty or 0
-        remaining = max(0, ordered - current)
+        current = (source_step.completed_qty or 0) if source_step else (item.phase_completed_qty or 0)
+        max_allowed = entered_qty if source_step else ordered
+        remaining = max(0, max_allowed - current)
         if qty_delta > remaining:
             return Response(
-                {'error': f'Cannot add {qty_delta} pcs: only {remaining} pcs remaining ({current}/{ordered} already completed).'},
+                {'error': f'Cannot add {qty_delta} pcs: only {remaining} pcs available ({current}/{max_allowed} already completed).'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        old_phase = item.current_phase
+        old_phase = source_step.phase if source_step else item.current_phase
+        next_route_step = item.phase_routes.filter(phase=next_phase).first()
+
+        if source_step and qty_delta > 0:
+            source_step.completed_qty = current + qty_delta
+            source_step.save(update_fields=['completed_qty'])
+
+        if next_route_step and next_resp:
+            next_route_step.responsible_person = next_resp[:120]
+            next_route_step.save(update_fields=['responsible_person'])
+
         if qty_delta > 0 and (current + qty_delta) < ordered:
-            item.phase_completed_qty = current + qty_delta
-            last_route = item.phase_routes.order_by('-sequence', '-id').first()
+            update_fields = ['updated_at']
+            if not source_step or source_step.phase_id == item.current_phase_id:
+                item.phase_completed_qty = current + qty_delta
+                update_fields.append('phase_completed_qty')
             is_last_before_ready = self._is_dispatch_ready_phase(next_phase) or bool(
-                last_route and old_phase and last_route.phase_id == old_phase.id
+                routes and source_step and source_step.id == routes[-1].id
             )
-            update_fields = ['phase_completed_qty', 'updated_at']
             if is_last_before_ready:
-                item.received_qty = item.phase_completed_qty
+                item.received_qty = current + qty_delta
                 update_fields.append('received_qty')
             item.save(update_fields=update_fields)
 
@@ -1437,27 +1575,27 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             POItemPhaseLog.objects.create(
                 po_item=item,
                 from_phase=old_phase,
-                to_phase=old_phase,
-                vendor_name=item.vendor.name if item.vendor else '',
-                responsible_person=item.responsible_person,
+                to_phase=next_phase,
+                vendor_name=(next_route_step.vendor.name if next_route_step and next_route_step.vendor else (item.vendor.name if item.vendor else '')),
+                responsible_person=next_resp or item.responsible_person,
                 qty_received_delta=qty_delta,
-                remarks=notes or f'{phase_label} completed: {item.phase_completed_qty}/{ordered} pcs',
+                remarks=notes or f'{qty_delta} pcs moved from {phase_label} → {next_phase.name} ({current + qty_delta}/{ordered} completed)',
                 changed_by=request.user,
             )
+            self._notify_phase_recipient(item, request.user, next_resp, next_phase, qty_delta)
             return Response(self.get_serializer(item).data)
 
-        phase_changed = not old_phase or old_phase.id != next_phase.id
+        phase_changed = not item.current_phase or item.current_phase.id != next_phase.id
         item.current_phase = next_phase
         if phase_changed:
             item.phase_entered_at = timezone.now()
             item.phase_deadline = self._default_phase_deadline(next_phase)
-            item.phase_completed_qty = 0
+            item.phase_completed_qty = next_route_step.completed_qty if next_route_step else 0
         if next_resp:
             item.responsible_person = next_resp[:120]
-        route_step = item.phase_routes.filter(phase=next_phase).first()
-        if route_step:
-            item.vendor = route_step.vendor
-            item.is_outsourced = bool(route_step.vendor)
+        if next_route_step:
+            item.vendor = next_route_step.vendor
+            item.is_outsourced = bool(next_route_step.vendor)
         if self._is_dispatch_ready_phase(next_phase):
             item.received_qty = item.ordered_qty
         item.save()
@@ -1472,36 +1610,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             remarks=notes or f'Handed over via mobile app to {item.responsible_person}',
             changed_by=request.user,
         )
-
-        # Notify next responsible user in-app if matched
-        if next_resp:
-            User = get_user_model()
-            recipient = (
-                User.objects.filter(is_active=True)
-                .filter(Q(username__iexact=next_resp) | Q(first_name__iexact=next_resp))
-                .first()
-            )
-            if not recipient:
-                for u in User.objects.filter(is_active=True):
-                    if u.get_full_name().strip().lower() == next_resp.lower():
-                        recipient = u
-                        break
-            if recipient and recipient.id != request.user.id:
-                try:
-                    from apps.document_control.models import DCRNotification
-                    DCRNotification.objects.create(
-                        recipient=recipient,
-                        title=f'PO Assigned: {item.po_number} ({item.drawing_number})',
-                        message=(
-                            f'{request.user.get_full_name() or request.user.username} moved PO {item.po_number} '
-                            f'to "{next_phase.name}" and assigned it to you.'
-                        ),
-                        action_type=DCRNotification.ActionType.GENERAL,
-                        action_url='/store/po-manager',
-                    )
-                except Exception:
-                    pass
-
+        self._notify_phase_recipient(item, request.user, next_resp, next_phase, qty_delta or None)
         return Response(self.get_serializer(item).data)
 
     @action(detail=False, methods=['get'])
