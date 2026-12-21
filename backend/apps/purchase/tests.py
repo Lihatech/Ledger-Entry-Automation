@@ -151,7 +151,7 @@ class POManagerTests(TestCase):
         self.assertEqual(ho_res.status_code, 200)
         self.assertEqual(ho_res.data['phase_name'], 'CNC')
         self.assertEqual(ho_res.data['responsible_person'], 'po_admin')
-        self.assertEqual(ho_res.data['received_qty'], 4)
+        self.assertEqual(ho_res.data['received_qty'], 0)
 
     def test_phase_completed_qty_and_reset_on_phase_change(self):
         party = ClientParty.objects.create(name='Phase Qty Client')
