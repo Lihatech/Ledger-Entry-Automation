@@ -1383,10 +1383,6 @@ export default function POManagerPage() {
                 <input type="text" required placeholder="New phase name" value={newPhase.name} onChange={(e) => setNewPhase({ ...newPhase, name: e.target.value })} style={{ ...inputStyle, flex: '1 1 160px', minWidth: 140 }} />
                 <input type="number" min="0" value={newPhase.default_lead_days} onChange={(e) => setNewPhase({ ...newPhase, default_lead_days: e.target.value })} placeholder="Days" title="Lead days" style={{ ...inputStyle, width: 70 }} />
                 <input type="text" list="po-company-users" value={newPhase.default_responsible_person} onChange={(e) => setNewPhase({ ...newPhase, default_responsible_person: e.target.value })} placeholder="Default Resp. Person" style={{ ...inputStyle, flex: '1 1 140px', minWidth: 130 }} />
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, whiteSpace: 'nowrap' }}>
-                  <input type="checkbox" checked={newPhase.default_is_outsourced} onChange={(e) => setNewPhase({ ...newPhase, default_is_outsourced: e.target.checked })} />
-                  Outsourced
-                </label>
                 <button type="submit" style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#2563EB', color: '#fff', fontWeight: 600, fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap' }}>
                   + Add Phase
                 </button>
@@ -1399,7 +1395,6 @@ export default function POManagerPage() {
                     <th style={{ padding: '8px 6px' }}>Phase</th>
                     <th style={{ padding: '8px 6px' }}>Days</th>
                     <th style={{ padding: '8px 6px' }}>Default Resp.</th>
-                    <th style={{ padding: '8px 6px' }}>Mode</th>
                     <th style={{ padding: '8px 6px' }}>Actions</th>
                   </tr>
                 </thead>
@@ -1429,14 +1424,6 @@ export default function POManagerPage() {
                           {isEditing ? (
                             <input type="text" list="po-company-users" value={editPhaseForm.default_responsible_person} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, default_responsible_person: e.target.value })} placeholder="Resp." style={{ ...inputStyle, width: '100%', minWidth: 90, padding: '5px 6px', fontSize: 12 }} />
                           ) : (p.default_responsible_person || '—')}
-                        </td>
-                        <td style={{ padding: '8px 6px', whiteSpace: 'nowrap' }}>
-                          {isEditing ? (
-                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5 }}>
-                              <input type="checkbox" checked={editPhaseForm.default_is_outsourced} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, default_is_outsourced: e.target.checked })} />
-                              Outsourced
-                            </label>
-                          ) : (p.default_is_outsourced ? 'Outsourced' : 'In-House')}
                         </td>
                         <td style={{ padding: '8px 6px', whiteSpace: 'nowrap' }}>
                           {isEditing ? (
