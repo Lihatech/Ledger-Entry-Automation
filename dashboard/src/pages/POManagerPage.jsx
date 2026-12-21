@@ -1822,7 +1822,7 @@ export default function POManagerPage() {
                           ) : (
                             <div style={{ display: 'flex', gap: 4 }}>
                               <button type="button" onClick={() => handleStartEditPhase(p)} style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}>Edit</button>
-                              {!p.is_terminal && (
+                              {!p.is_terminal && p.slug !== 'ready-for-delivery' && (
                                 <button type="button" onClick={() => handleDeletePhase(p)} style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #FECACA', background: '#FEF2F2', color: '#B91C1C', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}>Delete</button>
                               )}
                             </div>

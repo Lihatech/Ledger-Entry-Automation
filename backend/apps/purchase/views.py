@@ -73,18 +73,23 @@ class VendorViewSet(POAccessMixin, viewsets.ModelViewSet):
 
 
 class ProductionPhaseViewSet(POAccessMixin, viewsets.ModelViewSet):
-    queryset = ProductionPhase.objects.all().order_by('sort_order', 'name')
+    queryset = ProductionPhase.objects.filter(is_active=True).order_by('sort_order', 'name')
     serializer_class = ProductionPhaseSerializer
     pagination_class = None
 
     def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.is_terminal or instance.slug == 'ready-for-delivery':
+            return Response(
+                {'error': 'System delivery phases cannot be deleted.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         try:
             return super().destroy(request, *args, **kwargs)
         except ProtectedError:
-            return Response(
-                {'error': 'Cannot delete this phase while PO items are assigned to it. Move those items to another phase first.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            instance.is_active = False
+            instance.save(update_fields=['is_active'])
+            return Response({'status': 'archived', 'id': instance.id}, status=status.HTTP_200_OK)
 
 
 def _parse_excel_date(val):
