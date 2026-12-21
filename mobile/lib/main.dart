@@ -12,6 +12,10 @@ import 'providers/notification_provider.dart';
 import 'services/push_notification_service.dart';
 import 'screens/splash_screen.dart';
 import 'screens/messaging/messages_screen.dart';
+import 'screens/my_po_orders_screen.dart';
+import 'screens/tasks_screen.dart';
+
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -59,6 +63,7 @@ class VoiceInspectionApp extends StatelessWidget {
       ],
       child: _AppLifecycleHandler(
         child: MaterialApp(
+          navigatorKey: appNavigatorKey,
           title: 'Inspection Hub',
           debugShowCheckedModeBanner: false,
           theme: ThemeData(
@@ -85,6 +90,24 @@ class VoiceInspectionApp extends StatelessWidget {
                 initialConversationId:
                     ModalRoute.of(context)?.settings.arguments as String?,
               );
+            },
+            '/my-po-orders': (context) {
+              final auth = context.read<AuthProvider>();
+              if (auth.isLoading ||
+                  !auth.isAuthenticated ||
+                  !auth.isMobileRole) {
+                return const SplashScreen();
+              }
+              return const MyPOOrdersScreen();
+            },
+            '/tasks': (context) {
+              final auth = context.read<AuthProvider>();
+              if (auth.isLoading ||
+                  !auth.isAuthenticated ||
+                  !auth.isMobileRole) {
+                return const SplashScreen();
+              }
+              return const TasksScreen();
             },
           },
           home: const SplashScreen(),
