@@ -186,8 +186,8 @@ export default function POManagerPage() {
     sort_order: 10,
   });
 
-  const loadAll = async (overrideParams = null) => {
-    setLoading(true);
+  const loadAll = async (overrideParams = null, silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const params = overrideParams || {
         ...(search.trim() ? { search: search.trim() } : {}),
@@ -224,15 +224,51 @@ export default function POManagerPage() {
           : prev
       );
     } catch (err) {
-      setFeedback({ type: 'error', text: err?.response?.data?.error || 'Failed to load PO Manager data.' });
+      if (!silent) {
+        setFeedback({ type: 'error', text: err?.response?.data?.error || 'Failed to load PO Manager data.' });
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadAll();
   }, [clientFilter, phaseFilter, vendorFilter, respFilter, urgencyFilter, urgentOnly, outsourcedOnly]);
+
+  useEffect(() => {
+    const hasOpenModal =
+      showOrderModal || Boolean(phaseQtyModalItem) || Boolean(reminderItem) || Boolean(historyItem) || Boolean(editingPhaseId);
+
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible' && !hasOpenModal) {
+        loadAll(null, true);
+      }
+    };
+
+    const intervalId = setInterval(refreshIfVisible, 5000);
+    window.addEventListener('focus', refreshIfVisible);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('focus', refreshIfVisible);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+    };
+  }, [
+    search,
+    clientFilter,
+    phaseFilter,
+    vendorFilter,
+    respFilter,
+    urgencyFilter,
+    urgentOnly,
+    outsourcedOnly,
+    showOrderModal,
+    phaseQtyModalItem,
+    reminderItem,
+    historyItem,
+    editingPhaseId,
+  ]);
 
   const loadAIInsights = async (refresh = false) => {
     setLoadingInsights(true);
