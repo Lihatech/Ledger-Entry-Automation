@@ -9,6 +9,7 @@ import {
   Clock,
   Download,
   Factory,
+  GripVertical,
   History,
   Layers,
   Loader2,
@@ -139,6 +140,7 @@ export default function POManagerPage() {
     notes: '',
   });
   const [orderRouteSteps, setOrderRouteSteps] = useState([]);
+  const [dragRouteIdx, setDragRouteIdx] = useState(null);
 
   const [phaseQtyModalItem, setPhaseQtyModalItem] = useState(null);
   const [phaseQtyValue, setPhaseQtyValue] = useState('');
@@ -334,8 +336,16 @@ export default function POManagerPage() {
     const routeByPhase = new Map((item.phase_routes || []).map((r) => [r.phase, r]));
     const hasRoutes = routeByPhase.size > 0;
     const nonTerminal = phases.filter((p) => !p.is_terminal);
+    const orderedPhases = hasRoutes
+      ? [
+          ...(item.phase_routes || [])
+            .map((r) => nonTerminal.find((p) => p.id === r.phase))
+            .filter(Boolean),
+          ...nonTerminal.filter((p) => !routeByPhase.has(p.id)),
+        ]
+      : nonTerminal;
     setOrderRouteSteps(
-      nonTerminal.map((p) => {
+      orderedPhases.map((p) => {
         const saved = routeByPhase.get(p.id);
         return {
           phase: p.id,
@@ -1543,24 +1553,40 @@ export default function POManagerPage() {
                   Phases Route (Before Ready for Delivery)
                 </div>
                 <div style={{ fontSize: 11.5, color: '#64748B', marginBottom: 10 }}>
-                  Select the phases this part goes through, choose In-House or a 3rd-party vendor, and assign the responsible person.
+                  Select the phases this part goes through, drag to reorder, choose In-House or a 3rd-party vendor, and assign the responsible person.
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {orderRouteSteps.map((step, idx) => (
                     <div
                       key={step.phase}
+                      draggable
+                      onDragStart={() => setDragRouteIdx(idx)}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (dragRouteIdx === null || dragRouteIdx === idx) return;
+                        const next = [...orderRouteSteps];
+                        const [moved] = next.splice(dragRouteIdx, 1);
+                        next.splice(idx, 0, moved);
+                        setDragRouteIdx(idx);
+                        setOrderRouteSteps(next);
+                      }}
+                      onDragEnd={() => setDragRouteIdx(null)}
                       style={{
                         display: 'grid',
-                        gridTemplateColumns: '1.1fr 1fr 1fr',
+                        gridTemplateColumns: '20px 1.1fr 1fr 1fr',
                         gap: 8,
                         alignItems: 'center',
                         padding: '6px 8px',
                         borderRadius: 8,
-                        background: step.selected ? '#fff' : 'transparent',
-                        border: step.selected ? '1px solid #E2E8F0' : '1px solid transparent',
+                        background: dragRouteIdx === idx ? '#EFF6FF' : step.selected ? '#fff' : 'transparent',
+                        border: dragRouteIdx === idx ? '1px dashed #2563EB' : step.selected ? '1px solid #E2E8F0' : '1px solid transparent',
                         opacity: step.selected ? 1 : 0.6,
+                        cursor: 'grab',
                       }}
                     >
+                      <span title="Drag to reorder" style={{ display: 'inline-flex', alignItems: 'center', color: '#94A3B8', cursor: 'grab' }}>
+                        <GripVertical size={15} />
+                      </span>
                       <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 600, color: '#0F172A', cursor: 'pointer' }}>
                         <input
                           type="checkbox"
