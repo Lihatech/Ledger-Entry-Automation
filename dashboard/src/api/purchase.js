@@ -23,6 +23,8 @@ export const bulkUpdatePOItems = (data) => api.post('/api/purchase/items/bulk_up
 export const getPOSummary = () => api.get('/api/purchase/items/summary/');
 export const getPOAIInsights = (refresh = false) =>
   api.get('/api/purchase/items/ai_insights/', { params: refresh ? { refresh: 'true' } : {} });
+export const askPOAI = (question) =>
+  api.post('/api/purchase/items/ai_ask/', { question });
 export const checkPOFeasibility = (data) => api.post('/api/purchase/items/check_feasibility/', data);
 
 export const importPOExcel = (formData) =>

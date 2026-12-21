@@ -22,13 +22,15 @@ class POManagerTests(TestCase):
         self.client.force_authenticate(user=self.admin)
 
     def test_default_phases_seeded(self):
-        self.assertTrue(ProductionPhase.objects.filter(name='Painting', default_lead_days=8).exists())
-        self.assertTrue(ProductionPhase.objects.filter(name='Casting', default_lead_days=3).exists())
+        self.assertTrue(ProductionPhase.objects.filter(name='Pattern Manufacturing', default_lead_days=5).exists())
+        self.assertTrue(ProductionPhase.objects.filter(name='Casting Manufacturing', default_lead_days=8).exists())
+        self.assertTrue(ProductionPhase.objects.filter(name='Painting', default_lead_days=4).exists())
+        self.assertTrue(ProductionPhase.objects.filter(name='Inspection and Packaging', default_lead_days=2).exists())
         self.assertTrue(ProductionPhase.objects.filter(name='Delivered', is_terminal=True).exists())
 
     def test_create_po_item_and_receive_stock(self):
         party = ClientParty.objects.create(name='Test Client')
-        casting = ProductionPhase.objects.get(slug='casting')
+        casting = ProductionPhase.objects.get(slug='casting-manufacturing')
         deliv = (date.today() + timedelta(days=5)).isoformat()
         res = self.client.post('/api/purchase/items/', {
             'po_number': '3349135',
@@ -55,14 +57,14 @@ class POManagerTests(TestCase):
         self.assertEqual(stock_res.data['pending_qty'], 15)
 
     def test_feasibility_check_30_vs_45_days(self):
-        cnc = ProductionPhase.objects.get(slug='cnc')
+        machining = ProductionPhase.objects.get(slug='machining')
         painting = ProductionPhase.objects.get(slug='painting')
         req_40 = (date.today() + timedelta(days=40)).isoformat()
 
         r1 = self.client.post('/api/purchase/items/check_feasibility/', {
             'ordered_qty': 10,
             'requested_delivery_date': req_40,
-            'phase_ids': [cnc.id],
+            'phase_ids': [machining.id],
         }, format='json')
         self.assertEqual(r1.status_code, 200)
         self.assertEqual(r1.data['baseline_days'], 30)
@@ -72,7 +74,7 @@ class POManagerTests(TestCase):
         r2 = self.client.post('/api/purchase/items/check_feasibility/', {
             'ordered_qty': 10,
             'requested_delivery_date': req_40,
-            'phase_ids': [cnc.id, painting.id],
+            'phase_ids': [machining.id, painting.id],
         }, format='json')
         self.assertEqual(r2.status_code, 200)
         self.assertEqual(r2.data['baseline_days'], 45)
@@ -94,7 +96,7 @@ class POManagerTests(TestCase):
 
     def test_phase_deadline_and_send_reminder(self):
         party = ClientParty.objects.create(name='Alert Client')
-        casting = ProductionPhase.objects.get(slug='casting')
+        casting = ProductionPhase.objects.get(slug='casting-manufacturing')
         deliv = (date.today() + timedelta(days=20)).isoformat()
         res = self.client.post('/api/purchase/items/', {
             'po_number': '999001',
@@ -121,8 +123,8 @@ class POManagerTests(TestCase):
 
     def test_mobile_my_orders_and_handover_phase(self):
         party = ClientParty.objects.create(name='Mobile Client')
-        casting = ProductionPhase.objects.get(slug='casting')
-        cnc = ProductionPhase.objects.get(slug='cnc')
+        casting = ProductionPhase.objects.get(slug='casting-manufacturing')
+        machining = ProductionPhase.objects.get(slug='machining')
         op = User.objects.create_user(username='satish', password='Password123!', role='operator')
         item = PurchaseOrderItem.objects.create(
             po_number='777001',
@@ -143,32 +145,32 @@ class POManagerTests(TestCase):
         self.assertEqual(my_res.data['items'][0]['po_number'], '777001')
 
         ho_res = op_client.post(f'/api/purchase/items/{item.id}/handover_phase/', {
-            'next_phase_id': cnc.id,
+            'next_phase_id': machining.id,
             'next_responsible_person': 'po_admin',
             'qty_delta': 4,
             'notes': 'Partial casting batch',
         }, format='json')
         self.assertEqual(ho_res.status_code, 200)
-        self.assertEqual(ho_res.data['phase_name'], 'Casting')
+        self.assertEqual(ho_res.data['phase_name'], 'Casting Manufacturing')
         self.assertEqual(ho_res.data['phase_completed_qty'], 4)
         self.assertEqual(ho_res.data['received_qty'], 0)
 
         ho_done = op_client.post(f'/api/purchase/items/{item.id}/handover_phase/', {
-            'next_phase_id': cnc.id,
+            'next_phase_id': machining.id,
             'next_responsible_person': 'po_admin',
             'qty_delta': 6,
             'notes': 'Casting done',
         }, format='json')
         self.assertEqual(ho_done.status_code, 200)
-        self.assertEqual(ho_done.data['phase_name'], 'CNC')
+        self.assertEqual(ho_done.data['phase_name'], 'Machining')
         self.assertEqual(ho_done.data['responsible_person'], 'po_admin')
         self.assertEqual(ho_done.data['phase_completed_qty'], 0)
         self.assertEqual(ho_done.data['received_qty'], 0)
 
     def test_phase_completed_qty_and_reset_on_phase_change(self):
         party = ClientParty.objects.create(name='Phase Qty Client')
-        casting = ProductionPhase.objects.get(slug='casting')
-        cnc = ProductionPhase.objects.get(slug='cnc')
+        casting = ProductionPhase.objects.get(slug='casting-manufacturing')
+        machining = ProductionPhase.objects.get(slug='machining')
         item = PurchaseOrderItem.objects.create(
             po_number='888001',
             client=party,
@@ -192,7 +194,7 @@ class POManagerTests(TestCase):
         self.assertEqual(over_res.status_code, 400)
 
         patch_res = self.client.patch(f'/api/purchase/items/{item.id}/', {
-            'current_phase': cnc.id,
+            'current_phase': machining.id,
         }, format='json')
         self.assertEqual(patch_res.status_code, 200)
         self.assertEqual(patch_res.data['phase_completed_qty'], 0)
@@ -211,7 +213,8 @@ class POManagerTests(TestCase):
     def test_create_po_with_phase_route_steps(self):
         party = ClientParty.objects.create(name='Route Client')
         vendor = Vendor.objects.create(name='Route Vendor')
-        casting = ProductionPhase.objects.get(slug='casting')
+        vendor2 = Vendor.objects.create(name='Route Vendor 2')
+        casting = ProductionPhase.objects.get(slug='casting-manufacturing')
         painting = ProductionPhase.objects.get(slug='painting')
         painting.default_responsible_person = 'rakesh'
         painting.save()
@@ -224,14 +227,15 @@ class POManagerTests(TestCase):
             'ordered_qty': 15,
             'delivery_date': (date.today() + timedelta(days=30)).isoformat(),
             'route_steps': [
-                {'phase': casting.id, 'vendor': vendor.id, 'responsible_person': 'satish'},
-                {'phase': painting.id, 'vendor': None, 'responsible_person': ''},
+                {'phase': casting.id, 'vendors': [vendor.id, vendor2.id], 'responsible_person': 'satish'},
+                {'phase': painting.id, 'vendors': [], 'responsible_person': ''},
             ],
         }, format='json')
         self.assertEqual(res.status_code, 201)
-        self.assertEqual(res.data['phase_name'], 'Casting')
-        self.assertEqual(res.data['vendor_name'], 'Route Vendor')
+        self.assertEqual(res.data['phase_name'], 'Casting Manufacturing')
+        self.assertEqual(res.data['vendor_name'], 'Route Vendor, Route Vendor 2')
         self.assertEqual(res.data['responsible_person'], 'satish')
         self.assertTrue(res.data['requires_painting'])
         self.assertEqual(len(res.data['phase_routes']), 2)
+        self.assertEqual(res.data['phase_routes'][0]['vendor_names'], ['Route Vendor', 'Route Vendor 2'])
         self.assertEqual(res.data['phase_routes'][1]['responsible_person'], 'rakesh')
