@@ -1866,117 +1866,128 @@ export default function POManagerPage() {
         }
         return (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 45, padding: 16 }}>
-            <div style={{ background: '#fff', borderRadius: 14, maxWidth: 980, width: '100%', padding: '20px 24px', boxShadow: '0 20px 45px rgba(15,23,42,0.2)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+            <div style={{ background: '#fff', borderRadius: 16, maxWidth: 640, width: '100%', maxHeight: '90vh', overflowY: 'auto', padding: '22px 24px', boxShadow: '0 20px 45px rgba(15,23,42,0.2)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 16 }}>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 700, color: '#0F172A' }}>
-                    PO {item.po_number}{item.line_number ? ` #${item.line_number}` : ''} — {item.client_name}
-                  </h3>
-                  <div style={{ fontSize: 12.5, color: '#64748B', marginTop: 2 }}>
-                    {item.drawing_number} · {item.item_name}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: '#0F172A' }}>
+                      PO {item.po_number}{item.line_number ? ` #${item.line_number}` : ''}
+                    </h3>
+                    {item.is_urgent && (
+                      <span style={{ padding: '2px 7px', borderRadius: 6, background: '#FEE2E2', color: '#B91C1C', fontWeight: 800, fontSize: 11 }}>URGENT</span>
+                    )}
+                    <span style={{ padding: '2px 9px', borderRadius: 99, fontSize: 11.5, fontWeight: 700, background: badge.bg, color: badge.color, border: `1px solid ${badge.border}` }}>
+                      {item.phase_is_terminal ? 'Delivered' : item.days_remaining < 0 ? `${Math.abs(item.days_remaining)}d overdue` : `${item.days_remaining}d left`}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 13, color: '#475569', marginTop: 4, fontWeight: 500 }}>
+                    {item.client_name} · <strong>{item.drawing_number}</strong> · {item.item_name}
                   </div>
                 </div>
-                <button type="button" onClick={() => setDetailItemId(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}><X size={18} /></button>
+                <button type="button" onClick={() => setDetailItemId(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}><X size={18} /></button>
               </div>
-              <div style={{ overflowX: 'auto', border: '1px solid #E2E8F0', borderRadius: 10 }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-                  <thead>
-                    <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', textAlign: 'left', color: '#475569' }}>
-                      <th style={{ padding: '10px 8px' }}>U</th>
-                      <th style={{ padding: '10px 8px' }}>PO / Line</th>
-                      <th style={{ padding: '10px 8px' }}>Client</th>
-                      <th style={{ padding: '10px 8px' }}>Drawing &amp; Item</th>
-                      <th style={{ padding: '10px 8px' }}>Total Qty</th>
-                      <th style={{ padding: '10px 8px' }}>Delivery Date</th>
-                      <th style={{ padding: '10px 8px' }}>Phase / Status</th>
-                      <th style={{ padding: '10px 8px' }}>Phase Qty</th>
-                      <th style={{ padding: '10px 8px' }}>Vendor</th>
-                      <th style={{ padding: '10px 8px' }}>Resp.</th>
-                      <th style={{ padding: '10px 8px' }}>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td style={{ padding: '10px 8px' }}>
-                        {item.is_urgent ? (
-                          <span style={{ display: 'inline-block', padding: '2px 7px', borderRadius: 6, background: '#FEE2E2', color: '#B91C1C', fontWeight: 800, fontSize: 11 }}>U</span>
-                        ) : '—'}
-                      </td>
-                      <td style={{ padding: '10px 8px', fontWeight: 700, color: '#0F172A' }}>
-                        {item.po_number}
-                        {item.line_number ? <span style={{ color: '#64748B', fontWeight: 500 }}> #{item.line_number}</span> : null}
-                      </td>
-                      <td style={{ padding: '10px 8px', color: '#334155', fontWeight: 600 }}>{item.client_name}</td>
-                      <td style={{ padding: '10px 8px' }}>
-                        <div style={{ fontWeight: 700, color: '#0F172A' }}>{item.drawing_number}</div>
-                        <div style={{ color: '#475569', fontSize: 12 }}>{item.item_name}</div>
-                      </td>
-                      <td style={{ padding: '10px 8px', minWidth: 96 }}>
-                        <div style={{ fontWeight: 700 }}>{item.received_qty} / {item.ordered_qty}</div>
-                        <div style={{ height: 5, borderRadius: 4, background: '#E2E8F0', marginTop: 4, overflow: 'hidden' }}>
-                          <div style={{ width: `${pct}%`, height: '100%', background: pct === 100 ? '#16A34A' : '#2563EB' }} />
-                        </div>
-                      </td>
-                      <td style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>
-                        <div style={{ fontWeight: 600 }}>{formatDDMMYYYY(item.delivery_date)}</div>
-                        <span style={{ display: 'inline-block', marginTop: 2, padding: '2px 7px', borderRadius: 99, fontSize: 11, fontWeight: 700, background: badge.bg, color: badge.color, border: `1px solid ${badge.border}` }}>
-                          {item.phase_is_terminal ? 'Delivered' : item.days_remaining < 0 ? `${Math.abs(item.days_remaining)}d overdue` : `${item.days_remaining}d left`}
-                        </span>
-                      </td>
-                      <td style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>
-                        <span style={{ display: 'inline-block', padding: '3px 10px', borderRadius: 6, background: '#F1F5F9', color: '#0F172A', border: '1px solid #E2E8F0', fontWeight: 600, fontSize: 12 }}>
-                          {item.phase_name}
-                        </span>
-                        {!item.phase_is_terminal && (
-                          <div style={{ marginTop: 4, fontSize: 11, fontWeight: item.is_phase_overdue ? 700 : 500, color: item.is_phase_overdue ? '#B91C1C' : '#64748B' }}>
-                            {subText}
-                          </div>
-                        )}
-                      </td>
-                      <td style={{ padding: '10px 8px', minWidth: 96, cursor: 'pointer' }} onClick={() => openPhaseQtyModal(item)} title={`Click to update parts completed in ${item.phase_name}`}>
-                        <div style={{ fontWeight: 700, color: '#0F172A' }}>{phaseCompleted} / {item.ordered_qty}</div>
-                        <div style={{ height: 5, borderRadius: 4, background: '#E2E8F0', marginTop: 4, overflow: 'hidden' }}>
-                          <div style={{ width: `${phasePct}%`, height: '100%', background: phasePct === 100 ? '#16A34A' : '#7C3AED' }} />
-                        </div>
-                      </td>
-                      <td style={{ padding: '10px 8px', color: '#334155' }}>
-                        {item.vendor_name ? <span style={{ color: '#334155', fontWeight: 500 }}>{item.vendor_name}</span> : <span style={{ color: '#64748B' }}>In-House</span>}
-                      </td>
-                      <td style={{ padding: '10px 8px', color: '#334155', fontWeight: 500 }}>{item.responsible_person || '—'}</td>
-                      <td style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          {item.phase_is_terminal ? (
-                            <span style={{ width: '100%', textAlign: 'center', padding: '4px 8px', borderRadius: 6, border: '1px solid #BBF7D0', background: '#F0FDF4', color: '#15803D', fontSize: 11.5, fontWeight: 700 }}>
-                              Delivered ✓
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
+                <div style={{ padding: '12px 14px', borderRadius: 10, background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 600, color: '#64748B', marginBottom: 4 }}>Total Qty (Ready for Dispatch)</div>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: '#0F172A' }}>{item.received_qty} / {item.ordered_qty}</div>
+                  <div style={{ height: 6, borderRadius: 4, background: '#E2E8F0', marginTop: 6, overflow: 'hidden' }}>
+                    <div style={{ width: `${pct}%`, height: '100%', background: pct === 100 ? '#16A34A' : '#2563EB' }} />
+                  </div>
+                </div>
+                <div
+                  onClick={() => openPhaseQtyModal(item)}
+                  title={`Click to update parts completed in ${item.phase_name}`}
+                  style={{ padding: '12px 14px', borderRadius: 10, background: '#F8FAFC', border: '1px solid #E2E8F0', cursor: 'pointer' }}
+                >
+                  <div style={{ fontSize: 11.5, fontWeight: 600, color: '#64748B', marginBottom: 4 }}>Phase Qty ({item.phase_name})</div>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: '#0F172A' }}>{phaseCompleted} / {item.ordered_qty}</div>
+                  <div style={{ height: 6, borderRadius: 4, background: '#E2E8F0', marginTop: 6, overflow: 'hidden' }}>
+                    <div style={{ width: `${phasePct}%`, height: '100%', background: phasePct === 100 ? '#16A34A' : '#7C3AED' }} />
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, padding: '12px 14px', borderRadius: 10, border: '1px solid #E2E8F0', marginBottom: 14, fontSize: 13 }}>
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 600, color: '#64748B' }}>Phase / Status</div>
+                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: 2 }}>{item.phase_name}</div>
+                  {!item.phase_is_terminal && (
+                    <div style={{ fontSize: 11.5, fontWeight: item.is_phase_overdue ? 700 : 500, color: item.is_phase_overdue ? '#B91C1C' : '#64748B', marginTop: 2 }}>
+                      {subText}
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 600, color: '#64748B' }}>Customer Delivery Date (CDD)</div>
+                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: 2 }}>{formatDDMMYYYY(item.delivery_date)}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 600, color: '#64748B' }}>Vendor</div>
+                  <div style={{ fontWeight: 600, color: '#0F172A', marginTop: 2 }}>{item.vendor_name || 'In-House'}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 600, color: '#64748B' }}>Responsible Person</div>
+                  <div style={{ fontWeight: 600, color: '#0F172A', marginTop: 2 }}>{item.responsible_person || '—'}</div>
+                </div>
+                {(item.phase_routes || []).length > 0 && (
+                  <div style={{ gridColumn: '1 / -1', paddingTop: 8, borderTop: '1px solid #F1F5F9' }}>
+                    <div style={{ fontSize: 11, fontWeight: 600, color: '#64748B', marginBottom: 6 }}>Planned Phases Route</div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                      {item.phase_routes.map((r, idx) => {
+                        const isCurrent = r.phase === item.current_phase;
+                        return (
+                          <React.Fragment key={r.id || r.phase}>
+                            <span style={{
+                              padding: '3px 9px',
+                              borderRadius: 6,
+                              fontSize: 11.5,
+                              fontWeight: isCurrent ? 700 : 500,
+                              background: isCurrent ? '#EFF6FF' : '#F8FAFC',
+                              color: isCurrent ? '#1D4ED8' : '#334155',
+                              border: `1px solid ${isCurrent ? '#BFDBFE' : '#E2E8F0'}`,
+                            }}>
+                              {r.phase_name}
                             </span>
-                          ) : (item.phase_name || '').toLowerCase().includes('ready for delivery') ? (
-                            <button type="button" onClick={() => handleMarkDelivered(item)} title="Mark as Delivered and close PO" style={{ width: '100%', padding: '4px 8px', borderRadius: 6, border: '1px solid #BBF7D0', background: '#F0FDF4', color: '#15803D', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>
-                              Mark Delivered
-                            </button>
-                          ) : (
-                            <button type="button" onClick={() => openPhaseQtyModal(item)} title={`Update ${item.phase_name} Completed Qty & Hand Over`} style={{ width: '100%', padding: '4px 8px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', color: '#0F172A', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}>
-                              +Phase
-                            </button>
-                          )}
-                          <div style={{ display: 'flex', gap: 5 }}>
-                            <button type="button" onClick={() => openReminderModal(item)} title="Send In-App Reminder" style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #FDE68A', background: '#FFFBEB', color: '#B45309', cursor: 'pointer' }}>
-                              <Bell size={12.5} />
-                            </button>
-                            <button type="button" onClick={() => setHistoryItem(item)} title="Phase History" style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', cursor: 'pointer' }}>
-                              <History size={12.5} />
-                            </button>
-                            <button type="button" onClick={() => openEditOrder(item)} style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
-                              Edit
-                            </button>
-                            <button type="button" onClick={() => { handleDeleteOrder(item); setDetailItemId(null); }} title="Delete PO Item" style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #FECACA', background: '#FEF2F2', color: '#B91C1C', cursor: 'pointer' }}>
-                              <Trash2 size={12.5} />
-                            </button>
-                          </div>
-                        </div>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+                            {idx < item.phase_routes.length - 1 && <span style={{ color: '#94A3B8', fontSize: 11 }}>→</span>}
+                          </React.Fragment>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <div>
+                  {item.phase_is_terminal ? (
+                    <span style={{ display: 'inline-block', padding: '7px 14px', borderRadius: 8, border: '1px solid #BBF7D0', background: '#F0FDF4', color: '#15803D', fontSize: 13, fontWeight: 700 }}>
+                      Delivered ✓
+                    </span>
+                  ) : (item.phase_name || '').toLowerCase().includes('ready for delivery') ? (
+                    <button type="button" onClick={() => handleMarkDelivered(item)} style={{ padding: '8px 16px', borderRadius: 8, border: '1px solid #BBF7D0', background: '#F0FDF4', color: '#15803D', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+                      Mark Delivered
+                    </button>
+                  ) : (
+                    <button type="button" onClick={() => openPhaseQtyModal(item)} style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: '#0F172A', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+                      +Phase
+                    </button>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" onClick={() => openReminderModal(item)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '7px 12px', borderRadius: 8, border: '1px solid #FDE68A', background: '#FFFBEB', color: '#B45309', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>
+                    <Bell size={14} /> Remind
+                  </button>
+                  <button type="button" onClick={() => setHistoryItem(item)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '7px 12px', borderRadius: 8, border: '1px solid #CBD5E1', background: '#fff', color: '#0F172A', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>
+                    <History size={14} /> History
+                  </button>
+                  <button type="button" onClick={() => openEditOrder(item)} style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid #CBD5E1', background: '#fff', color: '#0F172A', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>
+                    Edit
+                  </button>
+                  <button type="button" onClick={() => { handleDeleteOrder(item); setDetailItemId(null); }} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '7px 12px', borderRadius: 8, border: '1px solid #FECACA', background: '#FEF2F2', color: '#B91C1C', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>
+                    <Trash2 size={14} /> Delete
+                  </button>
+                </div>
               </div>
             </div>
           </div>
