@@ -1370,7 +1370,7 @@ export default function POManagerPage() {
                 )}
               </div>
 
-              <div style={{ ...cardStyle, padding: '20px 22px' }}>
+              <div style={{ ...cardStyle, padding: '20px 22px', minWidth: 0 }}>
                 <h3 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 700 }}>Production &amp; Outsourced Phases</h3>
               <datalist id="po-company-users">
                 {usersList.map((u) => (
@@ -1379,27 +1379,28 @@ export default function POManagerPage() {
                   </option>
                 ))}
               </datalist>
-              <form onSubmit={handleCreatePhase} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16, alignItems: 'center' }}>
-                <input type="text" required placeholder="New phase name (e.g. Heat Treatment)" value={newPhase.name} onChange={(e) => setNewPhase({ ...newPhase, name: e.target.value })} style={{ ...inputStyle, width: 220 }} />
-                <input type="number" min="0" value={newPhase.default_lead_days} onChange={(e) => setNewPhase({ ...newPhase, default_lead_days: e.target.value })} placeholder="Lead days" style={{ ...inputStyle, width: 95 }} />
-                <input type="text" list="po-company-users" value={newPhase.default_responsible_person} onChange={(e) => setNewPhase({ ...newPhase, default_responsible_person: e.target.value })} placeholder="Default Resp. Person" style={{ ...inputStyle, width: 170 }} />
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+              <form onSubmit={handleCreatePhase} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14, alignItems: 'center' }}>
+                <input type="text" required placeholder="New phase name" value={newPhase.name} onChange={(e) => setNewPhase({ ...newPhase, name: e.target.value })} style={{ ...inputStyle, flex: '1 1 160px', minWidth: 140 }} />
+                <input type="number" min="0" value={newPhase.default_lead_days} onChange={(e) => setNewPhase({ ...newPhase, default_lead_days: e.target.value })} placeholder="Days" title="Lead days" style={{ ...inputStyle, width: 70 }} />
+                <input type="text" list="po-company-users" value={newPhase.default_responsible_person} onChange={(e) => setNewPhase({ ...newPhase, default_responsible_person: e.target.value })} placeholder="Default Resp. Person" style={{ ...inputStyle, flex: '1 1 140px', minWidth: 130 }} />
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, whiteSpace: 'nowrap' }}>
                   <input type="checkbox" checked={newPhase.default_is_outsourced} onChange={(e) => setNewPhase({ ...newPhase, default_is_outsourced: e.target.checked })} />
-                  Outsourced by default
+                  Outsourced
                 </label>
-                <button type="submit" style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#2563EB', color: '#fff', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
+                <button type="submit" style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#2563EB', color: '#fff', fontWeight: 600, fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap' }}>
                   + Add Phase
                 </button>
               </form>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+              <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
                 <thead>
                   <tr style={{ borderBottom: '1px solid #E2E8F0', textAlign: 'left', color: '#64748B' }}>
-                    <th style={{ padding: '8px' }}>Order</th>
-                    <th style={{ padding: '8px' }}>Phase</th>
-                    <th style={{ padding: '8px' }}>Lead Days</th>
-                    <th style={{ padding: '8px' }}>Default Resp.</th>
-                    <th style={{ padding: '8px' }}>Default Mode</th>
-                    <th style={{ padding: '8px' }}>Actions</th>
+                    <th style={{ padding: '8px 6px' }}>Order</th>
+                    <th style={{ padding: '8px 6px' }}>Phase</th>
+                    <th style={{ padding: '8px 6px' }}>Days</th>
+                    <th style={{ padding: '8px 6px' }}>Default Resp.</th>
+                    <th style={{ padding: '8px 6px' }}>Mode</th>
+                    <th style={{ padding: '8px 6px' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1407,29 +1408,29 @@ export default function POManagerPage() {
                     const isEditing = editingPhaseId === p.id;
                     return (
                       <tr key={p.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                        <td style={{ padding: '8px', width: 80 }}>
+                        <td style={{ padding: '8px 6px', width: 56 }}>
                           {isEditing ? (
-                            <input type="number" value={editPhaseForm.sort_order} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, sort_order: e.target.value })} style={{ ...inputStyle, width: 65 }} />
+                            <input type="number" value={editPhaseForm.sort_order} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, sort_order: e.target.value })} style={{ ...inputStyle, width: 50, padding: '5px 6px', fontSize: 12 }} />
                           ) : p.sort_order}
                         </td>
-                        <td style={{ padding: '8px' }}>
+                        <td style={{ padding: '8px 6px' }}>
                           {isEditing ? (
-                            <input type="text" value={editPhaseForm.name} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, name: e.target.value })} style={{ ...inputStyle, width: 160 }} />
+                            <input type="text" value={editPhaseForm.name} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, name: e.target.value })} style={{ ...inputStyle, width: '100%', minWidth: 95, padding: '5px 6px', fontSize: 12 }} />
                           ) : (
-                            <span style={{ padding: '3px 10px', borderRadius: 6, background: '#F1F5F9', color: '#0F172A', border: '1px solid #E2E8F0', fontWeight: 600 }}>{p.name}</span>
+                            <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: 6, background: '#F1F5F9', color: '#0F172A', border: '1px solid #E2E8F0', fontWeight: 600, whiteSpace: 'nowrap' }}>{p.name}</span>
                           )}
                         </td>
-                        <td style={{ padding: '8px', width: 100 }}>
+                        <td style={{ padding: '8px 6px', width: 68, whiteSpace: 'nowrap' }}>
                           {isEditing ? (
-                            <input type="number" min="0" value={editPhaseForm.default_lead_days} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, default_lead_days: e.target.value })} style={{ ...inputStyle, width: 70 }} />
-                          ) : `${p.default_lead_days} days`}
+                            <input type="number" min="0" value={editPhaseForm.default_lead_days} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, default_lead_days: e.target.value })} style={{ ...inputStyle, width: 54, padding: '5px 6px', fontSize: 12 }} />
+                          ) : `${p.default_lead_days}d`}
                         </td>
-                        <td style={{ padding: '8px', width: 160 }}>
+                        <td style={{ padding: '8px 6px' }}>
                           {isEditing ? (
-                            <input type="text" list="po-company-users" value={editPhaseForm.default_responsible_person} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, default_responsible_person: e.target.value })} placeholder="Resp. person" style={{ ...inputStyle, width: 140 }} />
+                            <input type="text" list="po-company-users" value={editPhaseForm.default_responsible_person} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, default_responsible_person: e.target.value })} placeholder="Resp." style={{ ...inputStyle, width: '100%', minWidth: 90, padding: '5px 6px', fontSize: 12 }} />
                           ) : (p.default_responsible_person || '—')}
                         </td>
-                        <td style={{ padding: '8px' }}>
+                        <td style={{ padding: '8px 6px', whiteSpace: 'nowrap' }}>
                           {isEditing ? (
                             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5 }}>
                               <input type="checkbox" checked={editPhaseForm.default_is_outsourced} onChange={(e) => setEditPhaseForm({ ...editPhaseForm, default_is_outsourced: e.target.checked })} />
@@ -1437,17 +1438,17 @@ export default function POManagerPage() {
                             </label>
                           ) : (p.default_is_outsourced ? 'Outsourced' : 'In-House')}
                         </td>
-                        <td style={{ padding: '8px', whiteSpace: 'nowrap' }}>
+                        <td style={{ padding: '8px 6px', whiteSpace: 'nowrap' }}>
                           {isEditing ? (
-                            <div style={{ display: 'flex', gap: 6 }}>
-                              <button type="button" onClick={() => handleSaveEditPhase(p.id)} style={{ padding: '4px 10px', borderRadius: 6, border: 'none', background: '#2563EB', color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Save</button>
-                              <button type="button" onClick={() => setEditingPhaseId(null)} style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', fontSize: 12, cursor: 'pointer' }}>Cancel</button>
+                            <div style={{ display: 'flex', gap: 4 }}>
+                              <button type="button" onClick={() => handleSaveEditPhase(p.id)} style={{ padding: '4px 8px', borderRadius: 6, border: 'none', background: '#2563EB', color: '#fff', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}>Save</button>
+                              <button type="button" onClick={() => setEditingPhaseId(null)} style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', fontSize: 11.5, cursor: 'pointer' }}>Cancel</button>
                             </div>
                           ) : (
-                            <div style={{ display: 'flex', gap: 6 }}>
-                              <button type="button" onClick={() => handleStartEditPhase(p)} style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Edit</button>
+                            <div style={{ display: 'flex', gap: 4 }}>
+                              <button type="button" onClick={() => handleStartEditPhase(p)} style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}>Edit</button>
                               {!p.is_terminal && (
-                                <button type="button" onClick={() => handleDeletePhase(p)} style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #FECACA', background: '#FEF2F2', color: '#B91C1C', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Delete</button>
+                                <button type="button" onClick={() => handleDeletePhase(p)} style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #FECACA', background: '#FEF2F2', color: '#B91C1C', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}>Delete</button>
                               )}
                             </div>
                           )}
@@ -1457,6 +1458,7 @@ export default function POManagerPage() {
                   })}
                 </tbody>
               </table>
+              </div>
               </div>
             </div>
           )}
