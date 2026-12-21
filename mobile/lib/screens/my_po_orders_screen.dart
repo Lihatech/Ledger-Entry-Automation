@@ -335,15 +335,69 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                       ],
                     ],
                     const SizedBox(height: 14),
-                    TextField(
-                      controller: qtyCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: InputDecoration(
-                        labelText: 'Parts Completed in ${item['phase_name']} (Optional)',
-                        hintText: 'Ordered: ${item['ordered_qty']} pcs',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      ),
+                    Builder(
+                      builder: (_) {
+                        final existing = (item['phase_completed_qty'] ?? 0) as int;
+                        final ordered = (item['ordered_qty'] ?? 0) as int;
+                        final remaining = (ordered - existing) > 0 ? (ordered - existing) : 0;
+                        final entered = int.tryParse(qtyCtrl.text.trim()) ?? 0;
+                        final newTotal = existing + entered;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'Completed: $existing/$ordered · Remaining: $remaining',
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
+                                ),
+                                if (remaining > 0)
+                                  TextButton(
+                                    onPressed: () {
+                                      setSheetState(() {
+                                        qtyCtrl.text = '$remaining';
+                                      });
+                                    },
+                                    style: TextButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    child: Text('Complete All ($remaining)', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            TextField(
+                              controller: qtyCtrl,
+                              keyboardType: TextInputType.number,
+                              onChanged: (_) => setSheetState(() {}),
+                              decoration: InputDecoration(
+                                labelText: remaining > 0
+                                    ? 'Parts Completed in ${item['phase_name']} (1 – $remaining)'
+                                    : 'All parts completed in ${item['phase_name']}',
+                                hintText: remaining > 0 ? 'Enter parts completed now (max $remaining)' : '0 remaining',
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              newTotal > ordered
+                                  ? 'Cannot exceed ordered qty ($ordered)'
+                                  : newTotal < ordered && entered > 0
+                                      ? 'Stays in ${item['phase_name']} ($newTotal/$ordered)'
+                                      : 'New total: $newTotal/$ordered',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: newTotal > ordered ? const Color(0xFFDC2626) : const Color(0xFF475569),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
                     const SizedBox(height: 12),
                     TextField(
@@ -368,10 +422,21 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                         onPressed: submitting || selectedPhaseId == null
                             ? null
                             : () async {
+                                final existing = (item['phase_completed_qty'] ?? 0) as int;
+                                final ordered = (item['ordered_qty'] ?? 0) as int;
+                                final remaining = (ordered - existing) > 0 ? (ordered - existing) : 0;
+                                final entered = int.tryParse(qtyCtrl.text.trim()) ?? 0;
+                                if (entered > remaining) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('Cannot add $entered pcs: only $remaining pcs remaining.')),
+                                  );
+                                  return;
+                                }
+                                final isPartial = entered > 0 && (existing + entered) < ordered;
                                 final nextResp = customRespCtrl.text.trim().isNotEmpty
                                     ? customRespCtrl.text.trim()
                                     : selectedUser.trim();
-                                if (!isTerminal && nextResp.isEmpty) {
+                                if (!isPartial && !isTerminal && nextResp.isEmpty) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(content: Text('Please select or enter the next responsible person.')),
                                   );
@@ -384,14 +449,18 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                                     nextPhaseId: selectedPhaseId!,
                                     nextResponsiblePerson: nextResp,
                                     notes: notesCtrl.text,
-                                    qtyDelta: int.tryParse(qtyCtrl.text.trim()),
+                                    qtyDelta: entered > 0 ? entered : null,
                                   );
                                   if (!mounted) return;
                                   Navigator.pop(ctx);
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('PO phase updated & synced to dashboard.'),
-                                      backgroundColor: Color(0xFF059669),
+                                    SnackBar(
+                                      content: Text(
+                                        isPartial
+                                            ? 'Saved ${existing + entered}/$ordered in ${item['phase_name']}.'
+                                            : 'PO phase updated & synced to dashboard.',
+                                      ),
+                                      backgroundColor: const Color(0xFF059669),
                                     ),
                                   );
                                   _loadData();
@@ -589,7 +658,7 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
-                                      'Qty: ${item['received_qty']}/${item['ordered_qty']} (${item['pending_qty']} pending)',
+                                      'Phase Qty: ${item['phase_completed_qty'] ?? 0}/${item['ordered_qty']} · Ready: ${item['received_qty']}/${item['ordered_qty']}',
                                       style: const TextStyle(fontSize: 12, color: Color(0xFF475569), fontWeight: FontWeight.w600),
                                     ),
                                     Text(

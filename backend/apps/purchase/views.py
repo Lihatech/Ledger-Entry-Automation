@@ -448,7 +448,9 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
 
         item.phase_completed_qty = new_qty
         update_fields = ['phase_completed_qty', 'updated_at']
-        if old_phase and old_phase.is_terminal:
+        last_route = item.phase_routes.order_by('-sequence', '-id').first()
+        is_last_route_phase = bool(last_route and old_phase and last_route.phase_id == old_phase.id)
+        if (old_phase and old_phase.is_terminal) or is_last_route_phase:
             item.received_qty = new_qty
             update_fields.append('received_qty')
         item.save(update_fields=update_fields)
@@ -1199,13 +1201,49 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             return Response({'error': 'Please select or enter the next responsible person.'}, status=status.HTTP_400_BAD_REQUEST)
 
         qty_delta = 0
-        if request.data.get('qty_delta'):
+        if request.data.get('qty_delta') not in (None, ''):
             try:
-                qty_delta = max(0, int(request.data.get('qty_delta')))
+                qty_delta = int(request.data.get('qty_delta'))
             except (TypeError, ValueError):
-                qty_delta = 0
+                return Response({'error': 'Invalid quantity.'}, status=status.HTTP_400_BAD_REQUEST)
+            if qty_delta < 0:
+                return Response({'error': 'Completed quantity cannot be negative.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        ordered = item.ordered_qty or 0
+        current = item.phase_completed_qty or 0
+        remaining = max(0, ordered - current)
+        if qty_delta > remaining:
+            return Response(
+                {'error': f'Cannot add {qty_delta} pcs: only {remaining} pcs remaining ({current}/{ordered} already completed).'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         old_phase = item.current_phase
+        if qty_delta > 0 and (current + qty_delta) < ordered:
+            item.phase_completed_qty = current + qty_delta
+            last_route = item.phase_routes.order_by('-sequence', '-id').first()
+            is_last_before_ready = self._is_dispatch_ready_phase(next_phase) or bool(
+                last_route and old_phase and last_route.phase_id == old_phase.id
+            )
+            update_fields = ['phase_completed_qty', 'updated_at']
+            if is_last_before_ready:
+                item.received_qty = item.phase_completed_qty
+                update_fields.append('received_qty')
+            item.save(update_fields=update_fields)
+
+            phase_label = old_phase.name if old_phase else 'Current phase'
+            POItemPhaseLog.objects.create(
+                po_item=item,
+                from_phase=old_phase,
+                to_phase=old_phase,
+                vendor_name=item.vendor.name if item.vendor else '',
+                responsible_person=item.responsible_person,
+                qty_received_delta=qty_delta,
+                remarks=notes or f'{phase_label} completed: {item.phase_completed_qty}/{ordered} pcs',
+                changed_by=request.user,
+            )
+            return Response(self.get_serializer(item).data)
+
         phase_changed = not old_phase or old_phase.id != next_phase.id
         item.current_phase = next_phase
         if phase_changed:
