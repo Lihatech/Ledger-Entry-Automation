@@ -1463,22 +1463,53 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             candidate_items = list(qs.filter(q_filter).distinct())
             cand_lower = {c.lower() for c in candidates}
             my_items = []
+            user_route_map = {}
             for it in candidate_items:
                 routes = list(it.phase_routes.all())
                 if not routes:
                     my_items.append(it)
                     continue
-                has_active_route = False
+                matched_route = None
+                matched_entered = it.ordered_qty or 0
                 for idx, r in enumerate(routes):
                     entered = (it.ordered_qty or 0) if idx == 0 else (routes[idx - 1].completed_qty or 0)
                     active = max(0, entered - (r.completed_qty or 0))
                     if (r.responsible_person or '').strip().lower() in cand_lower and active > 0:
-                        has_active_route = True
+                        matched_route = r
+                        matched_entered = entered
                         break
-                if has_active_route or (it.responsible_person or '').strip().lower() in cand_lower:
+                if matched_route:
                     my_items.append(it)
+                    user_route_map[it.id] = (matched_route, matched_entered)
+                elif (it.responsible_person or '').strip().lower() in cand_lower:
+                    curr_r = next((r for r in routes if r.phase_id == it.current_phase_id), None)
+                    if curr_r:
+                        c_idx = routes.index(curr_r)
+                        c_ent = (it.ordered_qty or 0) if c_idx == 0 else (routes[c_idx - 1].completed_qty or 0)
+                        if max(0, c_ent - (curr_r.completed_qty or 0)) > 0:
+                            my_items.append(it)
+                            user_route_map[it.id] = (curr_r, c_ent)
+                    else:
+                        my_items.append(it)
         else:
             my_items = []
+            user_route_map = {}
+
+        items_data = self.get_serializer(my_items, many=True).data
+        for d in items_data:
+            ur_info = user_route_map.get(d['id'])
+            if ur_info:
+                ur, entered_for_user = ur_info
+                v_names = [v.name for v in ur.vendors.all()]
+                if not v_names and ur.vendor:
+                    v_names = [ur.vendor.name]
+                d['current_phase'] = ur.phase_id
+                d['phase_name'] = ur.phase.name
+                d['phase_completed_qty'] = ur.completed_qty or 0
+                d['ordered_qty'] = entered_for_user
+                d['vendor'] = ur.vendor_id
+                d['vendor_name'] = ', '.join(v_names) if v_names else 'In-House'
+                d['responsible_person'] = ur.responsible_person
 
         User = get_user_model()
         users_data = [
@@ -1496,8 +1527,8 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
         ).data
 
         return Response({
-            'count': len(my_items),
-            'items': self.get_serializer(my_items, many=True).data,
+            'count': len(items_data),
+            'items': items_data,
             'phases': phases_data,
             'users': users_data,
         })
