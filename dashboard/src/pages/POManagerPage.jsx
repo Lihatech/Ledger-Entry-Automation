@@ -487,6 +487,24 @@ export default function POManagerPage() {
     }
   };
 
+  const handleMarkDelivered = async (item) => {
+    const deliveredPhase = phases.find((p) => p.is_terminal);
+    if (!deliveredPhase) {
+      setFeedback({ type: 'error', text: 'No terminal "Delivered" phase configured.' });
+      return;
+    }
+    try {
+      await updatePOItem(item.id, {
+        current_phase: deliveredPhase.id,
+        received_qty: item.ordered_qty,
+      });
+      setFeedback({ type: 'success', text: `PO ${item.po_number} marked as ${deliveredPhase.name} and closed.` });
+      await loadAll();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.response?.data?.error || 'Failed to mark order as delivered.' });
+    }
+  };
+
   const openPhaseQtyModal = (item) => {
     setPhaseQtyModalItem(item);
     const currentCompleted = item.phase_completed_qty ?? 0;
@@ -1165,9 +1183,19 @@ export default function POManagerPage() {
                             <td style={{ padding: '8px', color: '#334155', fontWeight: 500 }}>{item.responsible_person || '—'}</td>
                             <td style={{ padding: '8px', whiteSpace: 'nowrap' }}>
                               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                                <button type="button" onClick={() => openPhaseQtyModal(item)} title={`Update ${item.phase_name} Completed Qty & Hand Over`} style={{ width: '100%', padding: '4px 8px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', color: '#0F172A', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}>
-                                  +Phase
-                                </button>
+                                {item.phase_is_terminal ? (
+                                  <span style={{ width: '100%', textAlign: 'center', padding: '4px 8px', borderRadius: 6, border: '1px solid #BBF7D0', background: '#F0FDF4', color: '#15803D', fontSize: 11.5, fontWeight: 700 }}>
+                                    Delivered ✓
+                                  </span>
+                                ) : (item.phase_name || '').toLowerCase().includes('ready for delivery') ? (
+                                  <button type="button" onClick={() => handleMarkDelivered(item)} title="Mark as Delivered and close PO" style={{ width: '100%', padding: '4px 8px', borderRadius: 6, border: '1px solid #BBF7D0', background: '#F0FDF4', color: '#15803D', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>
+                                    Mark Delivered
+                                  </button>
+                                ) : (
+                                  <button type="button" onClick={() => openPhaseQtyModal(item)} title={`Update ${item.phase_name} Completed Qty & Hand Over`} style={{ width: '100%', padding: '4px 8px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', color: '#0F172A', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}>
+                                    +Phase
+                                  </button>
+                                )}
                                 <div style={{ display: 'flex', gap: 5 }}>
                                   <button type="button" onClick={() => openReminderModal(item)} title="Send In-App Reminder" style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #FDE68A', background: '#FFFBEB', color: '#B45309', cursor: 'pointer' }}>
                                     <Bell size={12.5} />
