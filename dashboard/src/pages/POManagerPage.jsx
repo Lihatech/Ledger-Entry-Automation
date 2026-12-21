@@ -1816,7 +1816,16 @@ export default function POManagerPage() {
                           ))}
                         </select>
                       </div>
-                      {!phases.find((p) => String(p.id) === String(handoverNextPhase))?.is_terminal ? (
+                      {(() => {
+                        const np = phases.find((p) => String(p.id) === String(handoverNextPhase));
+                        const isReady = Boolean(
+                          np &&
+                            (np.is_terminal ||
+                              np.slug === 'ready-for-delivery' ||
+                              (np.name || '').toLowerCase().includes('ready for delivery'))
+                        );
+                        return !isReady;
+                      })() ? (
                         <>
                           <div>
                             <label style={{ fontSize: 11.5, fontWeight: 600, display: 'block', marginBottom: 3 }}>Next Responsible Person *</label>
