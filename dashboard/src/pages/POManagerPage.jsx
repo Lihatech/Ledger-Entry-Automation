@@ -1914,8 +1914,13 @@ export default function POManagerPage() {
               <div key={log.id} style={{ padding: '10px 12px', borderRadius: 8, background: '#F8FAFC', border: '1px solid #E2E8F0', marginBottom: 8, fontSize: 12.5 }}>
                 <div style={{ fontWeight: 700, color: '#0F172A' }}>
                   {log.from_phase_name ? `${log.from_phase_name} → ` : ''}{log.to_phase_name || 'Updated'}
-                  {log.qty_received_delta > 0 ? ` (+${log.qty_received_delta} stock)` : ''}
+                  {log.qty_received_delta > 0 ? ` (+${log.qty_received_delta} pcs)` : ''}
                 </div>
+                {log.remarks && (
+                  <div style={{ color: '#334155', marginTop: 3, fontWeight: 500 }}>
+                    {log.remarks}
+                  </div>
+                )}
                 <div style={{ color: '#475569', marginTop: 2 }}>
                   {log.vendor_name ? `Vendor: ${log.vendor_name} · ` : ''}
                   {log.responsible_person ? `Resp: ${log.responsible_person} · ` : ''}
