@@ -1,0 +1,113 @@
+name: Build Isolated Demo Mobile Release
+
+on:
+  push:
+    branches:
+      - codex/demo-mobile-release
+    paths:
+      - mobile/**
+      - .github/workflows/build-demo-mobile-release.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: isolated-demo-mobile-release
+  cancel-in-progress: false
+
+jobs:
+  demo-apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      DEMO_API_BASE_URL: https://ledger-entry-automation-production-46724130.up.railway.app/api
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.6'
+          channel: stable
+          cache: true
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+
+      - name: Configure existing release signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64"
+          echo "$KEYSTORE_BASE64" | base64 --decode > mobile/android/app/release-keystore.jks
+          {
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyPassword=$KEY_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "storeFile=release-keystore.jks"
+          } > mobile/android/key.properties
+
+      - name: Select isolated demo version
+        id: version
+        run: |
+          echo "code=$((200000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+
+      - name: Build signed demo APK
+        working-directory: mobile
+        env:
+          DEMO_VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          flutter pub get
+          flutter build apk --release \
+            --build-number "$DEMO_VERSION_CODE" \
+            --dart-define=API_BASE_URL="$DEMO_API_BASE_URL"
+
+      - name: Prepare demo APK and integrity manifest
+        env:
+          DEMO_VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          mkdir -p dist
+          cp mobile/build/app/outputs/flutter-apk/app-release.apk dist/Inspection_Hub_Demo.apk
+          python - <<'PY'
+          import hashlib, json, os, pathlib, re
+          apk = pathlib.Path("dist/Inspection_Hub_Demo.apk")
+          version = re.search(r"^version:\s*([^+\s]+)\+", pathlib.Path("mobile/pubspec.yaml").read_text(), re.M).group(1)
+          manifest = {
+              "versionCode": int(os.environ["DEMO_VERSION_CODE"]),
+              "versionName": version,
+              "sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
+              "apiBaseUrl": os.environ["DEMO_API_BASE_URL"],
+              "sourceCommit": os.environ["GITHUB_SHA"],
+              "releaseNotes": "Latest Inspection Hub demo update. Dedicated demo backend with two operators, two machines, complete inspections and run charts.",
+              "mandatory": False,
+          }
+          pathlib.Path("dist/demo-release.json").write_text(json.dumps(manifest, indent=2))
+          PY
+
+      - name: Publish isolated demo prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DEMO_VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          gh release create "demo-mobile-$DEMO_VERSION_CODE" \
+            dist/Inspection_Hub_Demo.apk dist/demo-release.json \
+            --target "$GITHUB_SHA" \
+            --title "Inspection Hub Demo - build $DEMO_VERSION_CODE" \
+            --notes "Signed demo APK targeting $DEMO_API_BASE_URL. Isolated from real dev release storage." \
+            --prerelease \
+            --latest=false
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Inspection_Hub_Demo
+          path: dist/*
+          retention-days: 14
+          if-no-files-found: error
+
