@@ -1481,7 +1481,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 if matched_route:
                     my_items.append(it)
                     user_route_map[it.id] = (matched_route, matched_entered)
-                elif (it.responsible_person or '').strip().lower() in cand_lower:
+                elif (it.responsible_person or '').strip().lower() in cand_lower and not self._is_dispatch_ready_phase(it.current_phase):
                     curr_r = next((r for r in routes if r.phase_id == it.current_phase_id), None)
                     if curr_r:
                         c_idx = routes.index(curr_r)
@@ -1629,6 +1629,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             item.is_outsourced = bool(next_route_step.vendor)
         if self._is_dispatch_ready_phase(next_phase):
             item.received_qty = item.ordered_qty
+            item.responsible_person = ''
         item.save()
 
         POItemPhaseLog.objects.create(
