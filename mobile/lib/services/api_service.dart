@@ -1329,7 +1329,10 @@ class ApiService {
   }
 
   // 10. Complete Session
-  static Future<bool> completeSession(String sessionId) async {
+  static Future<bool> completeSession(
+    String sessionId, {
+    void Function(String)? onError,
+  }) async {
     final response = await authenticatedRequest(
       (headers) => http.post(
         Uri.parse('$baseUrl/inspections/$sessionId/complete/'),
@@ -1337,7 +1340,15 @@ class ApiService {
       ),
     );
 
-    return response.statusCode == 200;
+    if (response.statusCode == 200) return true;
+    try {
+      final decoded = jsonDecode(response.body);
+      final msg = (decoded is Map ? (decoded['error'] ?? decoded['detail']) : null)?.toString();
+      if (msg != null && msg.isNotEmpty) {
+        onError?.call(msg);
+      }
+    } catch (_) {}
+    return false;
   }
 
   // 11. Finalize First Piece Session (Inspector Workflow)

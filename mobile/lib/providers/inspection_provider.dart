@@ -554,24 +554,37 @@ class InspectionProvider with ChangeNotifier {
       _activeOperationKey = _sessions.keys.first;
     }
 
-    // Restore recorded measurements for the globally reported session.
-    final String? globalSessionId = setupStatus['session_id']?.toString();
-    if (globalSessionId != null && _active != null) {
-      try {
-        final doc = await ApiService.getSessionDetail(globalSessionId);
-        if (doc != null) {
-          if (doc['measurements'] is List) {
+    // Restore recorded measurements ONLY from the active operation's own session
+    // (never copy 1st-piece measurements from setupStatus['session_id'] into an hourly slot).
+    if (_active != null) {
+      final activeSid = _active!.sessionId;
+      if (activeSid == null) {
+        _active!.recordedResults.clear();
+        _active!.pendingBatchValues.clear();
+      } else {
+        try {
+          final doc = await ApiService.getSessionDetail(activeSid);
+          if (doc != null && doc['measurements'] is List) {
             _active!.recordedResults.clear();
+            final targetType = _active!.inspectionType;
+            final targetSlot = _active!.hourlySlot;
             for (var m in doc['measurements'] as List) {
+              if (m is! Map) continue;
+              final mType = (m['inspection_type'] ?? targetType).toString();
+              if (mType != targetType) continue;
+              if (targetType == 'hourly') {
+                final mSlot = (m['hourly_slot'] as num?)?.toInt() ?? targetSlot;
+                if (mSlot != targetSlot) continue;
+              }
               final code = m['parameter_code'];
               if (code != null) {
-                _active!.recordedResults[code.toString()] = m;
+                _active!.recordedResults[code.toString()] = Map<String, dynamic>.from(m);
               }
             }
           }
+        } catch (e) {
+          debugPrint('Error restoring recorded measurements: $e');
         }
-      } catch (e) {
-        debugPrint('Error restoring recorded measurements: $e');
       }
     }
 
@@ -885,13 +898,21 @@ class InspectionProvider with ChangeNotifier {
   // ── Complete session ──────────────────────────────────────────────────────
   Future<bool> completeSession() async {
     final op = _active;
-    if (op == null || op.sessionId == null) return false;
+    if (op == null || op.sessionId == null) {
+      errorMessage = 'No active inspection session found. Please reopen this slot.';
+      notifyListeners();
+      return false;
+    }
 
+    errorMessage = null;
     isLoading = true;
     notifyListeners();
 
     final currentSlot = op.hourlySlot;
-    final success = await ApiService.completeSession(op.sessionId!);
+    final success = await ApiService.completeSession(
+      op.sessionId!,
+      onError: (msg) => errorMessage = msg,
+    );
     if (success) {
       // Clear only this operation's session ID — other ops remain intact.
       op.sessionId = null;
