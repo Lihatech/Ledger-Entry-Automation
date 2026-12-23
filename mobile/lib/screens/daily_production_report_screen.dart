@@ -36,13 +36,11 @@ class _DailyProductionReportScreenState
   bool _isCheckingExisting = false;
   String? _validationError;
 
-  // Station Context (Machine, Company, Part, Operation)
+  // Station Context (Machine, Part, Operation)
   Map<String, dynamic>? _selectedMachine;
   Map<String, dynamic>? _selectedPart;
   Map<String, dynamic>? _selectedTemplate;
-  String? _selectedCompany;
   List<dynamic> _allMachines = [];
-  List<dynamic> _inventoryReceipts = [];
   List<dynamic> _stationParts = [];
   List<dynamic> _stationTemplates = [];
   bool _isLoadingParts = false;
@@ -95,13 +93,8 @@ class _DailyProductionReportScreenState
     final provider = Provider.of<InspectionProvider>(context, listen: false);
 
     try {
-      final results = await Future.wait<List<dynamic>>([
-        ApiService.getMachines(),
-        ApiService.getInventoryReceipts().catchError((_) => <dynamic>[]),
-      ]);
-      final machines = results[0];
+      final machines = await ApiService.getMachines();
       _allMachines = machines;
-      _inventoryReceipts = results[1];
 
       // 1. Resolve Active Machine
       Map<String, dynamic>? activeMachine = provider.selectedMachine;
@@ -127,22 +120,6 @@ class _DailyProductionReportScreenState
                 parts.any((p) => p['id'] == activePart!['id'])
             ? parts.firstWhere((p) => p['id'] == activePart!['id'])
             : null;
-
-        // Recover Company from matching inventory receipt when possible
-        if (_selectedCompany == null && _selectedPart != null) {
-          final partName =
-              (_selectedPart?['part_name'] ?? '').toString().trim().toLowerCase();
-          for (final receipt in _eligibleReceiptsForMachine(mId)) {
-            final receiptPart =
-                (receipt['part_name'] ?? '').toString().trim().toLowerCase();
-            final receiptCompany =
-                (receipt['company_name'] ?? '').toString().trim();
-            if (receiptCompany.isNotEmpty && receiptPart == partName) {
-              _selectedCompany = receiptCompany;
-              break;
-            }
-          }
-        }
 
         // 3. Resolve Active Template (Operation) for this part
         if (_selectedPart != null && _selectedPart!['part_number'] != null) {
@@ -181,45 +158,6 @@ class _DailyProductionReportScreenState
     }
   }
 
-  List<dynamic> _eligibleReceiptsForMachine(int? machineId) {
-    if (machineId == null) return const [];
-    return _inventoryReceipts.where((receipt) {
-      final remaining =
-          ((receipt['received_quantity'] as num?)?.toInt() ?? 0) -
-          ((receipt['dispatched_quantity'] as num?)?.toInt() ?? 0);
-      if (remaining <= 0) return false;
-      final steps = receipt['machine_sequence_steps'];
-      if (steps is! List || steps.isEmpty) return true;
-      return steps.any(
-        (step) => step is Map && '${step['machine_id']}' == '$machineId',
-      );
-    }).toList();
-  }
-
-  List<String> _companiesForMachine(int? machineId) {
-    final companies = _eligibleReceiptsForMachine(machineId)
-        .map((receipt) => (receipt['company_name'] ?? '').toString().trim())
-        .where((company) => company.isNotEmpty)
-        .toSet()
-        .toList()
-      ..sort();
-    return companies;
-  }
-
-  List<dynamic> _partsForCompanyAndMachine(int? machineId, String? company) {
-    if (company == null || company.trim().isEmpty) return const [];
-    final eligible = _eligibleReceiptsForMachine(machineId);
-    return _stationParts.where((part) {
-      final partName = (part['part_name'] ?? '').toString().trim().toLowerCase();
-      return eligible.any(
-        (receipt) =>
-            (receipt['company_name'] ?? '').toString().trim() == company &&
-            (receipt['part_name'] ?? '').toString().trim().toLowerCase() ==
-                partName,
-      );
-    }).toList();
-  }
-
   Future<void> _onStationMachineChanged(int? machineId) async {
     if (machineId == null) return;
     final selected = _allMachines.firstWhere(
@@ -227,36 +165,17 @@ class _DailyProductionReportScreenState
     );
     setState(() {
       _selectedMachine = selected;
-      _selectedCompany = null;
       _selectedPart = null;
       _selectedTemplate = null;
       _stationParts = [];
       _stationTemplates = [];
       _isLoadingParts = true;
     });
-    final results = await Future.wait<List<dynamic>>([
-      ApiService.getPartsByMachine(machineId),
-      if (_inventoryReceipts.isEmpty)
-        ApiService.getInventoryReceipts().catchError((_) => <dynamic>[])
-      else
-        Future.value(_inventoryReceipts),
-    ]);
+    final parts = await ApiService.getPartsByMachine(machineId);
     if (!mounted) return;
     setState(() {
-      _stationParts = results[0];
-      _inventoryReceipts = results[1];
+      _stationParts = parts;
       _isLoadingParts = false;
-    });
-    _calculateTarget();
-  }
-
-  void _onStationCompanyChanged(String? company) {
-    if (company == null) return;
-    setState(() {
-      _selectedCompany = company;
-      _selectedPart = null;
-      _selectedTemplate = null;
-      _stationTemplates = [];
     });
     _calculateTarget();
   }
@@ -471,7 +390,6 @@ class _DailyProductionReportScreenState
       'machine': machineId,
       'part': partId,
       'operation': operation,
-      if (_selectedCompany != null) 'inventory_company_name': _selectedCompany,
       'shift': shift,
       'production_target': int.tryParse(_targetController.text.trim()) ?? 0,
       'jobs_completed': int.tryParse(_completedController.text.trim()) ?? 0,
@@ -576,18 +494,11 @@ class _DailyProductionReportScreenState
   }
 
   Widget _buildStationSetupGate() {
-    final machineId = _selectedMachine?['id'] as int?;
-    final companies = _companiesForMachine(machineId);
-    final activeCompany = companies.contains(_selectedCompany)
-        ? _selectedCompany
-        : null;
-    final companyParts = _partsForCompanyAndMachine(machineId, activeCompany);
-    final int? activePartId = companyParts.any((p) => p['id'] == _selectedPart?['id'])
+    final int? activePartId = _stationParts.any((p) => p['id'] == _selectedPart?['id'])
         ? (_selectedPart?['id'] as int?)
         : null;
     final hasStation =
         _selectedMachine != null &&
-        activeCompany != null &&
         activePartId != null &&
         _selectedTemplate != null;
 
@@ -645,49 +556,23 @@ class _DailyProductionReportScreenState
             onChanged: _onStationMachineChanged,
           ),
           const SizedBox(height: 16),
-          _stationFieldLabel('Company'),
-          DropdownButtonFormField<String>(
-            key: ValueKey('edit_company_${machineId}_$activeCompany'),
-            initialValue: activeCompany,
-            isExpanded: true,
-            decoration: fieldDecoration,
-            hint: Text(
-              _selectedMachine == null
-                  ? 'Select machine first'
-                  : companies.isEmpty
-                  ? 'No active company stock for this machine'
-                  : 'Select company',
-            ),
-            items: companies.map<DropdownMenuItem<String>>((company) {
-              return DropdownMenuItem<String>(
-                value: company,
-                child: Text(company, overflow: TextOverflow.ellipsis),
-              );
-            }).toList(),
-            onChanged: _selectedMachine == null || companies.isEmpty
-                ? null
-                : _onStationCompanyChanged,
-          ),
-          const SizedBox(height: 16),
           _stationFieldLabel('Part'),
           if (_isLoadingParts)
             const LinearProgressIndicator(minHeight: 3)
           else
             DropdownButtonFormField<int>(
-              key: ValueKey('edit_part_${activeCompany}_$activePartId'),
+              key: ValueKey('edit_part_$activePartId'),
               initialValue: activePartId,
               isExpanded: true,
               decoration: fieldDecoration,
               hint: Text(
                 _selectedMachine == null
                     ? 'Select machine first'
-                    : activeCompany == null
-                    ? 'Select company first'
-                    : companyParts.isEmpty
-                    ? 'No parts sent by this company'
+                    : _stationParts.isEmpty
+                    ? 'No parts configured for this machine'
                     : 'Select part',
               ),
-              items: companyParts.map<DropdownMenuItem<int>>((part) {
+              items: _stationParts.map<DropdownMenuItem<int>>((part) {
                 return DropdownMenuItem<int>(
                   value: part['id'] as int,
                   child: Text(
@@ -696,7 +581,7 @@ class _DailyProductionReportScreenState
                   ),
                 );
               }).toList(),
-              onChanged: activeCompany == null ? null : _onStationPartChanged,
+              onChanged: _selectedMachine == null ? null : _onStationPartChanged,
             ),
           const SizedBox(height: 16),
           _stationFieldLabel('Operation'),
