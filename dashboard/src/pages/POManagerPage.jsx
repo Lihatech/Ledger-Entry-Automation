@@ -34,7 +34,8 @@ import PPCOverview from '../components/purchase/PPCOverview';
 import PPCAnalytics from '../components/purchase/PPCAnalytics';
 import PPCSearchSummary from '../components/purchase/PPCSearchSummary';
 import PPCOrdersTable from '../components/purchase/PPCOrdersTable';
-import PPCPunctuality from '../components/purchase/PPCPunctuality';
+import PPCPerformance from '../components/purchase/PPCPerformance';
+import PPCCompletionCards from '../components/purchase/PPCCompletionCards';
 import { matchesDeliveryFilter, getPhaseCompletion, getPhaseRisk, getPhaseTiming, getCurrentPhaseRoute, isReadyForDelivery } from '../utils/ppcData';
 import {
   checkPOFeasibility,
@@ -47,6 +48,7 @@ import {
   exportPOExcel,
   getPOClients,
   getPOItems,
+  getPOItem,
   getPOAIInsights,
   getPOPhases,
   getPOSummary,
@@ -159,6 +161,7 @@ export default function POManagerPage() {
   const [handoverVendor, setHandoverVendor] = useState('');
   const [historyItem, setHistoryItem] = useState(null);
   const [detailItemId, setDetailItemId] = useState(null);
+  const [historicalDetailItem, setHistoricalDetailItem] = useState(null);
   const [reminderItem, setReminderItem] = useState(null);
   const [reminderRecipientId, setReminderRecipientId] = useState('');
   const [reminderMessage, setReminderMessage] = useState('');
@@ -320,9 +323,20 @@ export default function POManagerPage() {
   }, [activeTab]);
 
   const detailItem = useMemo(
-    () => items.find((i) => i.id === detailItemId) || null,
-    [items, detailItemId]
+    () => items.find((i) => i.id === detailItemId) || (historicalDetailItem?.id === detailItemId ? historicalDetailItem : null),
+    [items, detailItemId, historicalDetailItem]
   );
+
+  const openPerformancePO = async (id) => {
+    if (items.some((item) => item.id === id)) { setDetailItemId(id); return; }
+    try {
+      const response = await getPOItem(id);
+      setHistoricalDetailItem(response.data);
+      setDetailItemId(id);
+    } catch {
+      setFeedback({ type: 'error', text: 'This PO is no longer available. The retained history remains visible in the chart records.' });
+    }
+  };
 
   const scopedTrackerItems = useMemo(() => items.filter((item) =>
     matchesDeliveryFilter(item, urgencyFilter, phases)
@@ -976,7 +990,12 @@ export default function POManagerPage() {
             showToggle={false}
           />}
 
-          {activeTab === 'orders' && <PPCAnalytics items={scopedTrackerItems} phases={phases} view={trackerGroupBy} updatedAt={lastUpdatedAt} onOpenItem={setDetailItemId} punctuality={<PPCPunctuality view={trackerGroupBy} contextClient={clientFilter} contextPerson={respFilter} embedded />} />}
+          {activeTab === 'orders' && <PPCCompletionCards
+            items={items} view={trackerGroupBy} lookup={search.trim()} client={clientFilter} vendor={vendorFilter}
+            responsible={respFilter} urgentOnly={urgentOnly} outsourced={outsourcedOnly} onOpenItem={openPerformancePO}
+          />}
+
+          {activeTab === 'orders' && <PPCAnalytics defaultExpanded={false} items={scopedTrackerItems} phases={phases} view={trackerGroupBy} updatedAt={lastUpdatedAt} onOpenItem={setDetailItemId} performance={<PPCPerformance items={scopedTrackerItems} phases={phases} view={trackerGroupBy} contextClient={clientFilter} contextPerson={respFilter} lookup={search.trim()} workLoading={loading || loadedSearch !== search.trim()} onOpenItem={openPerformancePO} />} />}
 
           {activeTab === 'entries' && <section className="ppc-orders-workspace">
             <PPCOrdersTable

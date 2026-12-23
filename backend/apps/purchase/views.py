@@ -863,6 +863,56 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
         return Response(result)
 
     @action(detail=False, methods=['get'])
+    def completion_cards(self, request):
+        from .completion_cards import completion_cards
+        from .models import POPunctualityCommitment
+        try:
+            start = date.fromisoformat(request.query_params['start']) if request.query_params.get('start') else None
+            end = date.fromisoformat(request.query_params['end']) if request.query_params.get('end') else None
+        except ValueError:
+            return Response({'detail': 'Use YYYY-MM-DD dates.'}, status=status.HTTP_400_BAD_REQUEST)
+        if start and end and start > end:
+            return Response({'detail': 'From date must be on or before To date.'}, status=status.HTTP_400_BAD_REQUEST)
+        excluded = Q(po_number__startswith='DEMO-') | Q(notes__contains='[PPC-DASHBOARD-DEMO]')
+        matched_ids = set(self.get_queryset().exclude(excluded).values_list('pk', flat=True))
+        orders = list(PurchaseOrderItem.objects.exclude(excluded).select_related('client', 'current_phase', 'vendor')
+            .prefetch_related('phase_routes__phase', 'phase_routes__vendor', 'phase_routes__vendors'))
+        due_dates = dict(POPunctualityCommitment.objects.filter(scope='customer', po_item_id__in=[item.pk for item in orders])
+            .order_by('-created_at').values_list('po_item_id', 'due_date'))
+        return Response(completion_cards(orders, matched_ids, timezone.localdate(), due_dates, start=start, end=end))
+
+    @action(detail=False, methods=['get'])
+    def performance(self, request):
+        from .models import POPunctualityCommitment
+        from .performance import completed_performance
+        today = timezone.localdate()
+        month = today.replace(day=1)
+        for _ in range(5):
+            month = (month - timedelta(days=1)).replace(day=1)
+        try:
+            start = date.fromisoformat(request.query_params.get('start', month.isoformat()))
+            end = date.fromisoformat(request.query_params.get('end', today.isoformat()))
+            minimum = int(request.query_params.get('minimum', '5'))
+            client = request.query_params.get('client')
+            client = int(client) if client else None
+            if start > end or (end - start).days > 1096 or not 1 <= minimum <= 100:
+                raise ValueError
+        except (ValueError, TypeError):
+            return Response({'error': 'Choose a valid date range up to 3 years and a minimum sample size from 1 to 100.'}, status=400)
+        database = settings.DATABASES['default']
+        local = settings.DEBUG and database.get('HOST') in ('localhost', '127.0.0.1', '::1') and database.get('NAME', '').startswith('ledger_store_po_local') and str(database.get('PORT') or '5432') == '5432'
+        sources = Q(source='recorded')
+        if local:
+            sources |= Q(source='demo', key__startswith='local-history-') | Q(source='demo', po_item__notes__startswith='[LOCAL-PPC-FIXTURE]')
+        records = POPunctualityCommitment.objects.filter(sources).select_related('po_item')
+        orders = PurchaseOrderItem.objects.select_related('client', 'current_phase').prefetch_related('phase_routes').exclude(Q(po_number__startswith='DEMO-') | Q(notes__contains='[PPC-DASHBOARD-DEMO]'))
+        if client is not None:
+            records = records.filter(client_key=client)
+            orders = orders.filter(client_id=client)
+        return Response(completed_performance(list(records), list(orders), start, end, today, minimum,
+            lookup=request.query_params.get('lookup', '')[:120], person=request.query_params.get('person', '')[:120]))
+
+    @action(detail=False, methods=['get'])
     def summary(self, request):
         today = timezone.localdate()
         all_items = list(
