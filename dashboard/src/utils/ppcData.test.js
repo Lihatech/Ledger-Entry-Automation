@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPPCAnalytics, getPhaseAllowance, getPhaseAllocations, summarizeDeliveryOverview, getPhaseRisk, getPhaseTiming, getOrderTone, groupSearchResults, filterOrderEntries, compareOrderPriority } from './ppcData.js';
+import { buildPPCAnalytics, getPhaseAllowance, getPhaseAllocations, summarizeDeliveryOverview, getPhaseRisk, getPhaseTiming, getOrderTone, groupSearchResults, filterOrderEntries, compareOrderPriority, getCurrentPhaseRoute } from './ppcData.js';
 
 const item = (id, fields = {}) => ({ id, client_name: 'Customer A', current_phase: 1, phase_name: 'CNC', ordered_qty: 10, days_in_phase: 2, ...fields });
 
@@ -201,4 +201,21 @@ test('Orders table combines phase, timing and urgent filters without altering so
   const result = filterOrderEntries(rows, { status: 'open', phase: '2', timing: 'warning', urgent: true });
   assert.deepEqual(result.map((row) => row.id), [1]);
   assert.equal(rows.length, 4);
+});
+
+
+test('sequential vendor substeps retain distinct quantities, owners and current vendor', () => {
+  const order = item(1, { ordered_qty: 100, vendor: 20, responsible_person: 'Second Owner', phase_completed_qty: 5,
+    phase_routes: [
+      { id: 11, phase: 1, phase_name: 'Casting', step_label: '1.1', completed_qty: 40, vendor: 10, vendor_names: ['First Foundry'], responsible_person: 'First Owner', is_outsourced: true },
+      { id: 12, phase: 1, phase_name: 'Casting', step_label: '1.2', completed_qty: 5, vendor: 20, vendor_names: ['Second Foundry'], responsible_person: 'Second Owner', is_outsourced: true, lead_days: 7 },
+    ] });
+  assert.equal(getCurrentPhaseRoute(order).id, 12);
+  const allocations = getPhaseAllocations(order);
+  assert.deepEqual(allocations.filter((entry) => !entry.ready).map((entry) => [entry.routeId, entry.qty]), [[11, 60], [12, 35]]);
+  assert.equal(allocations.reduce((sum, entry) => sum + entry.qty, 0), 100);
+  const data = buildPPCAnalytics([order]);
+  assert.equal(data.people.find((row) => row.name === 'First Owner').total, 60);
+  assert.equal(data.people.find((row) => row.name === 'Second Owner').total, 35);
+  assert.equal(data.vendors[0].name, 'Second Foundry');
 });

@@ -8,7 +8,7 @@ from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from .models import ClientParty, POPunctualityCommitment, POPhaseRoute, ProductionPhase, PurchaseOrderItem
+from .models import ClientParty, POPunctualityCommitment, POPhaseRoute, ProductionPhase, PurchaseOrderItem, Vendor
 from .punctuality import summarize
 
 
@@ -233,3 +233,41 @@ class PunctualityCaptureTests(TestCase):
         with patch('apps.purchase.views.settings', local_settings):
             response = self.api.get('/api/purchase/items/punctuality/', params)
         self.assertEqual(response.data['customer']['due'], 1)
+
+
+    def test_sequential_vendor_steps_keep_separate_punctuality_batches(self):
+        vendors = [Vendor.objects.create(name=f'History Vendor {index}') for index in range(2)]
+        response = self.api.post('/api/purchase/items/', {
+            'po_number': 'SUBSTEP-HISTORY', 'client': self.party.pk, 'drawing_number': 'SUB-1', 'item_name': 'Casting',
+            'ordered_qty': 100, 'delivery_date': (self.today + timedelta(days=20)).isoformat(),
+            'route_steps': [{'phase': self.first.pk, 'vendors': [vendor.pk for vendor in vendors], 'lead_days': 5, 'responsible_person': self.user.username}],
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        pk = response.data['id']
+        first, second = response.data['phase_routes']
+        moved = self.api.post(f'/api/purchase/items/{pk}/handover_phase/', {
+            'source_route_id': first['id'], 'next_route_id': second['id'], 'next_phase_id': self.first.pk,
+            'next_responsible_person': self.user.username, 'qty_delta': 40,
+        }, format='json')
+        self.assertEqual(moved.status_code, 200, moved.data)
+        completed = self.api.post(f'/api/purchase/items/{pk}/update_phase_qty/', {
+            'source_route_id': second['id'], 'phase_id': self.first.pk, 'qty_delta': 10,
+        }, format='json')
+        self.assertEqual(completed.status_code, 200, completed.data)
+        first_record = POPunctualityCommitment.objects.get(key=f'phase-{pk}-route-{first["id"]}-baseline')
+        second_record = POPunctualityCommitment.objects.get(key=f'phase-{pk}-route-{second["id"]}-arrival-40')
+        self.assertEqual(first_record.completed_qty, 40)
+        self.assertEqual(second_record.required_qty, 40)
+        self.assertEqual(second_record.completed_qty, 10)
+        self.assertEqual(second_record.due_date, self.today + timedelta(days=5))
+
+    def test_custom_first_route_duration_including_same_day_is_preserved(self):
+        for days in (0, 9):
+            response = self.api.post('/api/purchase/items/', {
+                'po_number': f'LEAD-{days}', 'client': self.party.pk, 'drawing_number': 'LEAD', 'item_name': 'Casting',
+                'ordered_qty': 10, 'delivery_date': (self.today + timedelta(days=20)).isoformat(),
+                'route_steps': [{'phase': self.first.pk, 'lead_days': days, 'responsible_person': self.user.username}],
+            }, format='json')
+            self.assertEqual(response.status_code, 201, response.data)
+            self.assertEqual(response.data['phase_deadline'], (self.today + timedelta(days=days)).isoformat())
+            self.assertEqual(response.data['phase_timing']['allocated_days'], days)

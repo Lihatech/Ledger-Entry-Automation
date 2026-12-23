@@ -2,13 +2,24 @@
 from django.utils import timezone
 
 
+def current_phase_route(item, routes):
+    candidates = [route for route in routes if route.phase_id == item.current_phase_id]
+    if not candidates:
+        return None
+    def score(route):
+        owner = route.responsible_person.strip().casefold() == item.responsible_person.strip().casefold()
+        vendor = route.vendor_id == item.vendor_id
+        return (owner and vendor, owner, vendor, route.completed_qty == item.phase_completed_qty)
+    return max(candidates, key=score)
+
+
 def phase_timing(item, today=None):
     today = today or timezone.localdate()
     entered = timezone.localtime(item.phase_entered_at).date() if item.phase_entered_at else None
     deadline = item.phase_deadline
     completed = item.phase_completed_qty or 0
     if item.pk:
-        route = next((r for r in item.phase_routes.all() if r.phase_id == item.current_phase_id), None)
+        route = current_phase_route(item, list(item.phase_routes.all()))
         if route:
             completed = route.completed_qty
     target = item.ordered_qty or 0

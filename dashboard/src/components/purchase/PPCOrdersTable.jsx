@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Bell, ChevronLeft, ChevronRight, Loader2, Pencil, History, Plus } from 'lucide-react';
-import { compareOrderPriority, filterOrderEntries, getDeliveryStatus, getOrderTone, getPhaseCompletion, getPhaseTiming, isReadyForDelivery } from '../../utils/ppcData';
+import { compareOrderPriority, filterOrderEntries, getDeliveryStatus, getOrderTone, getPhaseCompletion, getPhaseTiming, getCurrentPhaseRoute, isReadyForDelivery } from '../../utils/ppcData';
 
 const dateLabel = (value) => value ? new Date(`${value}T12:00:00`).toLocaleDateString('en-GB') : 'Not set';
-const ownerOf = (item) => (item.phase_routes || []).find((step) => step.phase === item.current_phase)?.responsible_person?.trim() || item.responsible_person?.trim() || 'Unassigned';
+const ownerOf = (item) => getCurrentPhaseRoute(item)?.responsible_person?.trim() || item.responsible_person?.trim() || 'Unassigned';
 
 export default function PPCOrdersTable({ items, phases, loading, filterKey, onOpenItem, onEdit, onReminder, onPhaseQty, onHistory, urgentOnly = false, onUrgentChange }) {
   const [status, setStatus] = useState('open');
@@ -41,7 +41,7 @@ export default function PPCOrdersTable({ items, phases, loading, filterKey, onOp
         const phaseTime = getPhaseTiming(item);
         const delivery = getDeliveryStatus(item);
         const completion = getPhaseCompletion(item);
-        const route = (item.phase_routes || []).find((step) => step.phase === item.current_phase);
+        const route = getCurrentPhaseRoute(item);
         const vendor = route?.vendor_names?.join(', ') || route?.vendor_name || item.vendor_name || 'In-house';
         const totalPct = item.ordered_qty > 0 ? Math.max(0, Math.min(100, item.received_qty / item.ordered_qty * 100)) : 0;
         const phasePct = item.ordered_qty > 0 ? Math.max(0, Math.min(100, completion.completed / item.ordered_qty * 100)) : 0;

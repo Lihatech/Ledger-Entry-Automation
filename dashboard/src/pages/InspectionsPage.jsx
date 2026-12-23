@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Header from '../components/layout/Header';
 import Breadcrumbs from '../components/layout/Breadcrumbs';
@@ -6,10 +6,14 @@ import Badge from '../components/common/Badge';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import { getSessions } from '../api/inspections';
 import api from '../api/axios';
+import { useWebSocket } from '../context/WebSocketContext';
 import { formatDateTime, shortId } from '../utils/formatters';
 
 export default function InspectionsPage() {
   const navigate = useNavigate();
+  const ws = useWebSocket();
+  const wsEvents = ws?.events ?? [];
+  const lastEventIdRef = useRef(0);
   const [sessions, setSessions] = useState([]);
   const [machines, setMachines] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -69,6 +73,16 @@ export default function InspectionsPage() {
   }, [startDate, endDate, statusFilter, machineFilter, partFilter, shiftFilter, typeFilter, oocFilter]);
 
   useEffect(() => { fetchSessions(); }, [fetchSessions]);
+
+  useEffect(() => {
+    if (!wsEvents.length) return;
+    const unseen = wsEvents.filter((e) => (e._eventId ?? 0) > lastEventIdRef.current);
+    if (!unseen.length) return;
+    lastEventIdRef.current = unseen[0]._eventId ?? lastEventIdRef.current;
+    if (unseen.some((e) => ['measurement_recorded', 'session_started', 'session_completed', 'rejection_alert', 'supervisor_action'].includes(e.event))) {
+      fetchSessions();
+    }
+  }, [wsEvents, fetchSessions]);
 
   const handleShortcut = (type) => {
     const today = new Date();

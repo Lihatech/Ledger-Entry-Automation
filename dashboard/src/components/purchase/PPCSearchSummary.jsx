@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowUpRight, ChevronDown, ChevronUp, Clock3 } from 'lucide-react';
-import { compareOrderPriority, getDeliveryStatus, getPhaseAllocations, getPhaseCompletion, getPhaseRisk, getPhaseTiming, groupSearchResults, isReadyForDelivery } from '../../utils/ppcData';
+import { compareOrderPriority, getDeliveryStatus, getPhaseAllocations, getPhaseCompletion, getPhaseRisk, getPhaseTiming, getCurrentPhaseRoute, groupSearchResults, isReadyForDelivery } from '../../utils/ppcData';
 
 const normalize = (value) => (value || '').replace(/[\s-]+/g, '').toLowerCase();
 
@@ -19,7 +19,7 @@ export default function PPCSearchSummary({ query, items, phases, loading, error,
   const { active, delivered, isPersonSearch } = groupSearchResults(query ? items : [...items].sort(compareOrderPriority), query);
   const selectedId = selected === undefined ? active[0]?.id : selected;
   const renderItem = (item) => {
-        const route = (item.phase_routes || []).find((step) => step.phase === item.current_phase);
+        const route = getCurrentPhaseRoute(item);
         const owner = route?.responsible_person?.trim() || item.responsible_person?.trim() || 'Unassigned';
         const vendor = route?.vendor_names?.join(', ') || route?.vendor_name || item.vendor_name || 'In-house';
         const delivery = getDeliveryStatus(item);
@@ -27,7 +27,7 @@ export default function PPCSearchSummary({ query, items, phases, loading, error,
         const timing = getPhaseTiming(item);
         const completion = getPhaseCompletion(item);
         const allocations = getPhaseAllocations(item, phases);
-        const currentIndex = (item.phase_routes || []).findIndex((step) => step.phase === item.current_phase);
+        const currentIndex = (item.phase_routes || []).findIndex((step) => step.id === route?.id);
         const next = currentIndex >= 0 ? item.phase_routes[currentIndex + 1] : null;
         const matchedAssignments = query ? (item.phase_routes || []).filter((step) => normalize(step.responsible_person).includes(normalize(query))) : [];
         const directMatch = Boolean(query) && normalize(item.responsible_person).includes(normalize(query));
@@ -43,7 +43,7 @@ export default function PPCSearchSummary({ query, items, phases, loading, error,
           </button>
           {isOpen && <div className="ppc-search-job-content" id={`ppc-job-summary-${item.id}`}>
             {matchedAssignments.length > 0 && <div className="ppc-search-matched-assignments"><span className="ppc-search-label">Matching responsibilities</span>{matchedAssignments.map((step) => {
-              const activeQty = allocations.find((entry) => entry.id === step.phase)?.qty || 0;
+              const activeQty = allocations.find((entry) => entry.routeId != null ? entry.routeId === step.id : entry.id === step.phase)?.qty || 0;
               const state = item.phase_is_terminal || step.completed_qty >= item.ordered_qty ? 'Complete' : activeQty > 0 ? `${activeQty} pcs active` : step.entered_qty === 0 ? 'Waiting' : 'No active quantity';
               return <span className="ppc-search-allocation" key={step.id || step.phase}><strong>{step.responsible_person}</strong> · {step.phase_name} · {state}</span>;
             })}</div>}
@@ -59,8 +59,8 @@ export default function PPCSearchSummary({ query, items, phases, loading, error,
               <div><span className="ppc-search-label">Customer CDD</span><strong>{item.delivery_date ? dateLabel(item.delivery_date) : 'Not set'}</strong><small>{delivery.label}</small></div>
             </div>
             {allocations.length > 1 && <div className="ppc-search-job-splits"><span className="ppc-search-label">Quantity split</span>{allocations.map((allocation) => {
-              const step = (item.phase_routes || []).find((entry) => entry.phase === allocation.id);
-              return <span className="ppc-search-allocation" key={allocation.id}><strong>{allocation.name}</strong> {allocation.qty} pcs{step?.responsible_person ? ` · ${step.responsible_person}` : ''}</span>;
+              const step = (item.phase_routes || []).find((entry) => allocation.routeId != null ? entry.id === allocation.routeId : entry.phase === allocation.id);
+              return <span className="ppc-search-allocation" key={allocation.routeId ?? allocation.id}><strong>{allocation.name}</strong> {allocation.qty} pcs{step?.responsible_person ? ` · ${step.responsible_person}` : ''}</span>;
             })}</div>}
             <div className="ppc-search-job-footer"><span><Clock3 size={12} aria-hidden="true" />{timing.allocated_days == null ? 'Phase duration not planned' : `${timing.allocated_days} calendar days allocated`}</span><button type="button" className="ppc-source-link" onClick={() => onOpenItem(item.id)}>Open full details <ArrowUpRight size={13} aria-hidden="true" /></button></div>
           </div>}

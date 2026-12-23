@@ -35,7 +35,7 @@ import PPCAnalytics from '../components/purchase/PPCAnalytics';
 import PPCSearchSummary from '../components/purchase/PPCSearchSummary';
 import PPCOrdersTable from '../components/purchase/PPCOrdersTable';
 import PPCPunctuality from '../components/purchase/PPCPunctuality';
-import { matchesDeliveryFilter, getPhaseCompletion, getPhaseRisk, getPhaseTiming, isReadyForDelivery } from '../utils/ppcData';
+import { matchesDeliveryFilter, getPhaseCompletion, getPhaseRisk, getPhaseTiming, getCurrentPhaseRoute, isReadyForDelivery } from '../utils/ppcData';
 import {
   checkPOFeasibility,
   createPOClient,
@@ -436,7 +436,7 @@ export default function POManagerPage() {
         return {
           phase: p.id,
           name: p.name,
-          lead_days: p.default_lead_days ?? 3,
+          lead_days: saved?.lead_days ?? p.default_lead_days ?? 3,
           selected: hasRoutes ? Boolean(saved) : p.id === item.current_phase,
           vendors: savedVendors,
           responsible_person: saved?.responsible_person ?? p.default_responsible_person ?? '',
@@ -463,6 +463,7 @@ export default function POManagerPage() {
             phase: s.phase,
             vendor: vendorIds[0] || null,
             vendors: vendorIds,
+            lead_days: s.lead_days !== '' && s.lead_days !== null && s.lead_days !== undefined ? Number(s.lead_days) : null,
             responsible_person: (s.responsible_person || '').trim(),
           };
         });
@@ -570,7 +571,7 @@ export default function POManagerPage() {
     let suggestedNext = null;
     let suggestedRouteStep = null;
     if (routes.length > 0) {
-      const rIdx = routes.findIndex((r) => r.phase === targetPhaseId);
+      const rIdx = routes.findIndex((r) => targetRoute ? r.id === targetRoute.id : r.phase === targetPhaseId);
       if (rIdx >= 0 && rIdx + 1 < routes.length) {
         suggestedRouteStep = routes[rIdx + 1];
         suggestedNext = phases.find((p) => p.id === suggestedRouteStep.phase) || null;
@@ -635,10 +636,16 @@ export default function POManagerPage() {
       const payload = {
         qty_delta: delta,
         remarks: phaseQtyRemarks.trim(),
-        ...(phaseQtyTargetRoute ? { phase_id: phaseQtyTargetRoute.phase } : {}),
+        ...(phaseQtyTargetRoute ? { phase_id: phaseQtyTargetRoute.phase, source_route_id: phaseQtyTargetRoute.id } : {}),
       };
       if (handoverEnabled && handoverNextPhase) {
         payload.next_phase_id = Number(handoverNextPhase);
+        if (phaseQtyTargetRoute) {
+          const steps = phaseQtyModalItem.phase_routes || [];
+          const index = steps.findIndex((step) => step.id === phaseQtyTargetRoute.id);
+          const nextStep = steps[index + 1];
+          if (index >= 0 && nextStep?.phase === Number(handoverNextPhase)) payload.next_route_id = nextStep.id;
+        }
         payload.next_responsible_person = handoverNextResp.trim();
         payload.vendor = handoverVendor ? Number(handoverVendor) : null;
       }
@@ -976,7 +983,7 @@ export default function POManagerPage() {
               items={items} phases={phases} loading={loading}
               filterKey={JSON.stringify([search, clientFilter, vendorFilter, respFilter, urgentOnly, outsourcedOnly])}
               onOpenItem={setDetailItemId} onEdit={openEditOrder} onReminder={openReminderModal}
-              onPhaseQty={(item) => openPhaseQtyModal(item, (item.phase_routes || []).find((step) => step.phase === item.current_phase) || null)}
+              onPhaseQty={(item) => openPhaseQtyModal(item, getCurrentPhaseRoute(item) || null)}
               onHistory={setHistoryItem}
               urgentOnly={urgentOnly} onUrgentChange={setUrgentOnly}
             />
@@ -1468,7 +1475,7 @@ export default function POManagerPage() {
                       onDragEnd={() => setDragRouteIdx(null)}
                       style={{
                         display: 'grid',
-                        gridTemplateColumns: '20px 1.1fr 1fr 1fr',
+                        gridTemplateColumns: '20px 1.1fr 78px 1fr 1fr',
                         gap: 8,
                         alignItems: 'center',
                         padding: '6px 8px',
@@ -1492,8 +1499,24 @@ export default function POManagerPage() {
                             setOrderRouteSteps(next);
                           }}
                         />
-                        {step.name} <span style={{ fontSize: 11, color: '#64748B', fontWeight: 500 }}>({step.lead_days}d)</span>
+                        {step.name}
                       </label>
+                      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                        <input
+                          type="number"
+                          min="0"
+                          disabled={!step.selected}
+                          value={step.lead_days}
+                          onChange={(e) => {
+                            const next = [...orderRouteSteps];
+                            next[idx] = { ...next[idx], lead_days: e.target.value };
+                            setOrderRouteSteps(next);
+                          }}
+                          title="Phase days"
+                          style={{ ...inputStyle, padding: '6px 22px 6px 8px', fontSize: 12 }}
+                        />
+                        <span style={{ position: 'absolute', right: 8, fontSize: 11, color: '#64748B', pointerEvents: 'none' }}>d</span>
+                      </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                         <select
                           disabled={!step.selected}
@@ -1638,6 +1661,86 @@ export default function POManagerPage() {
                     </div>
                   ))}
                 </div>
+                {(() => {
+                  const selectedSteps = orderRouteSteps.filter((s) => s.selected);
+                  if (selectedSteps.length === 0) return null;
+                  const totalDays = selectedSteps.reduce((sum, s) => sum + (Math.max(0, Number(s.lead_days) || 0)), 0);
+                  const base = new Date();
+                  base.setHours(0, 0, 0, 0);
+                  const tentative = new Date(base);
+                  tentative.setDate(tentative.getDate() + totalDays);
+                  const yyyy = tentative.getFullYear();
+                  const mm = String(tentative.getMonth() + 1).padStart(2, '0');
+                  const dd = String(tentative.getDate()).padStart(2, '0');
+                  const tentativeIso = `${yyyy}-${mm}-${dd}`;
+                  const tentativeDisplay = `${dd}/${mm}/${yyyy}`;
+
+                  const reqIso = orderForm.delivery_date || '';
+                  let diffDays = null;
+                  let reqDisplay = '';
+                  if (reqIso) {
+                    const [ry, rm, rd] = reqIso.split('-').map(Number);
+                    const reqDate = new Date(ry, (rm || 1) - 1, rd || 1);
+                    diffDays = Math.round((tentative - reqDate) / 86400000);
+                    reqDisplay = `${String(rd).padStart(2, '0')}/${String(rm).padStart(2, '0')}/${ry}`;
+                  }
+                  const isDelayed = diffDays !== null && diffDays > 0;
+
+                  return (
+                    <div
+                      style={{
+                        marginTop: 12,
+                        padding: '10px 12px',
+                        borderRadius: 8,
+                        background: isDelayed ? '#FEF2F2' : '#ECFDF5',
+                        border: `1px solid ${isDelayed ? '#FECACA' : '#A7F3D0'}`,
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 10,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div style={{ fontSize: 12.5, color: isDelayed ? '#991B1B' : '#065F46', lineHeight: 1.45 }}>
+                        <div>
+                          <strong>Total Phase Days: {totalDays}d</strong> · Tentative Delivery: <strong>{tentativeDisplay}</strong>
+                        </div>
+                        {isDelayed ? (
+                          <div style={{ fontSize: 11.5, marginTop: 2 }}>
+                            Possible Delay: Tentative date is <strong>{diffDays} day{diffDays === 1 ? '' : 's'} after</strong> the requested delivery date ({reqDisplay}).
+                          </div>
+                        ) : reqDisplay ? (
+                          <div style={{ fontSize: 11.5, marginTop: 2 }}>
+                            On track — {Math.abs(diffDays)} day{Math.abs(diffDays) === 1 ? '' : 's'} before/on requested delivery date ({reqDisplay}).
+                          </div>
+                        ) : null}
+                      </div>
+                      {isDelayed && (
+                        <button
+                          type="button"
+                          onClick={() => setOrderForm((prev) => ({ ...prev, delivery_date: tentativeIso }))}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            padding: '6px 12px',
+                            borderRadius: 8,
+                            border: '1px solid #FCA5A5',
+                            background: '#FEE2E2',
+                            color: '#B91C1C',
+                            fontSize: 12,
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            whiteSpace: 'nowrap',
+                            boxShadow: '0 1px 2px rgba(15,23,42,0.06)',
+                          }}
+                        >
+                          Use Tentative Date ({tentativeDisplay})
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 18 }}>
@@ -1922,7 +2025,7 @@ export default function POManagerPage() {
                               color: isCurrent ? '#1D4ED8' : '#334155',
                               border: `1px solid ${isCurrent ? '#BFDBFE' : '#E2E8F0'}`,
                             }}>
-                              {r.phase_name}
+                              {r.step_label ? `${r.step_label} ` : ''}{r.phase_name}{r.step_label && r.vendor_name ? ` (${r.vendor_name})` : ''}
                             </span>
                             {idx < item.phase_routes.length - 1 && <span style={{ color: '#94A3B8', fontSize: 11 }}>→</span>}
                           </React.Fragment>
@@ -1955,7 +2058,9 @@ export default function POManagerPage() {
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 5 }}>
                           <div>
-                            <span style={{ fontSize: 13, fontWeight: 700, color: '#0F172A' }}>{r.phase_name}</span>
+                            <span style={{ fontSize: 13, fontWeight: 700, color: '#0F172A' }}>
+                              {r.step_label ? `${r.step_label} ` : ''}{r.phase_name}
+                            </span>
                             <span style={{ fontSize: 11.5, color: '#64748B', marginLeft: 8 }}>
                               {r.vendor_name || 'In-House'} · Resp: <strong>{r.responsible_person || '—'}</strong>
                             </span>

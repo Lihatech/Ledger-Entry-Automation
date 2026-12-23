@@ -45,6 +45,7 @@ const DevelopmentModulePage = lazy(() => import('./pages/DevelopmentModulePage')
 const DrawingsPage = lazy(() => import('./pages/DrawingsPage'));
 const ControlPlansPage = lazy(() => import('./pages/ControlPlansPage'));
 const MarketingModulePage = lazy(() => import('./pages/MarketingModulePage'));
+const MarketingAddPOPage = lazy(() => import('./pages/MarketingAddPOPage'));
 const MessagesPage = lazy(() => import('./pages/MessagesPage'));
 const DocumentControlPage = lazy(() => import('./pages/DocumentControlPage'));
 const DocumentControlDocumentsPage = lazy(() => import('./pages/DocumentControlDocumentsPage'));
@@ -91,8 +92,10 @@ function ProtectedLayout({ children, pendingCount }) {
     </div>
   );
 
+  const effectivePlantId = user?.plant_id || PLANT_ID;
+
   return (
-    <WebSocketProvider plantId={PLANT_ID}>
+    <WebSocketProvider plantId={effectivePlantId}>
       <MessagingProvider>
         {layout}
       </MessagingProvider>
@@ -350,6 +353,14 @@ export default function App() {
         element={
           <ProtectedLayout pendingCount={pendingCount}>
             <MarketingModulePage />
+          </ProtectedLayout>
+        }
+      />
+      <Route
+        path="/marketing/add-po"
+        element={
+          <ProtectedLayout pendingCount={pendingCount}>
+            <MarketingAddPOPage />
           </ProtectedLayout>
         }
       />

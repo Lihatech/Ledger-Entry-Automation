@@ -32,17 +32,34 @@ class POPhaseRouteSerializer(serializers.ModelSerializer):
     vendor_names = serializers.SerializerMethodField()
     entered_qty = serializers.SerializerMethodField()
     active_qty = serializers.SerializerMethodField()
+    step_label = serializers.SerializerMethodField()
 
     class Meta:
         model = POPhaseRoute
         fields = [
-            'id', 'phase', 'phase_name', 'phase_lead_days', 'sequence',
+            'id', 'phase', 'phase_name', 'phase_lead_days', 'lead_days',
+            'sequence', 'sub_sequence', 'step_label',
             'is_outsourced', 'vendor', 'vendor_name', 'vendors', 'vendor_names',
             'responsible_person', 'completed_qty', 'entered_qty', 'active_qty',
         ]
 
     def _ordered_routes(self, obj):
         return list(obj.po_item.phase_routes.all())
+
+    def get_step_label(self, obj):
+        routes = self._ordered_routes(obj)
+        phase_group = 0
+        seen_phases = []
+        for r in routes:
+            if not seen_phases or seen_phases[-1] != r.phase_id:
+                seen_phases.append(r.phase_id)
+                if r.phase_id == obj.phase_id:
+                    phase_group = len(seen_phases)
+        same_phase = [r for r in routes if r.phase_id == obj.phase_id]
+        if len(same_phase) <= 1:
+            return ''
+        sub_idx = next((i + 1 for i, r in enumerate(same_phase) if r.id == obj.id), obj.sub_sequence or 1)
+        return f'{phase_group}.{sub_idx}'
 
     def get_entered_qty(self, obj):
         routes = self._ordered_routes(obj)
@@ -128,9 +145,16 @@ class PurchaseOrderItemSerializer(serializers.ModelSerializer):
 
     def get_vendor_name(self, obj):
         if obj.current_phase_id:
-            route = obj.phase_routes.filter(phase_id=obj.current_phase_id).first()
-            if route:
-                names = [v.name for v in route.vendors.all()]
+            routes = list(obj.phase_routes.filter(phase_id=obj.current_phase_id))
+            if routes:
+                names = []
+                for route in routes:
+                    r_names = [v.name for v in route.vendors.all()]
+                    if not r_names and route.vendor:
+                        r_names = [route.vendor.name]
+                    for n in r_names:
+                        if n not in names:
+                            names.append(n)
                 if names:
                     return ', '.join(names)
         return obj.vendor.name if obj.vendor else None

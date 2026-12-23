@@ -10,15 +10,17 @@ from .models import POPunctualityCommitment, PurchaseOrderItem
 
 
 def snapshot(item):
-    routes = list(item.phase_routes.select_related('phase').order_by('sequence', 'id'))
+    from .phase_timing import current_phase_route
+    routes = list(item.phase_routes.select_related('phase').order_by('sequence', 'sub_sequence', 'id'))
+    current_route = current_phase_route(item, routes)
     steps = {}
     entered = item.ordered_qty
     for route in routes:
-        steps[route.phase_id] = {'phase': route.phase, 'entered': entered, 'completed': route.completed_qty, 'owner': route.responsible_person}
+        steps[f'route-{route.pk}'] = {'phase': route.phase, 'entered': entered, 'completed': route.completed_qty, 'owner': route.responsible_person, 'route_id': route.pk, 'lead_days': route.lead_days}
         entered = route.completed_qty
     if not routes and not item.current_phase.is_terminal and item.current_phase.slug != 'ready-for-delivery':
         steps[item.current_phase_id] = {'phase': item.current_phase, 'entered': item.ordered_qty, 'completed': item.phase_completed_qty, 'owner': item.responsible_person}
-    return {'item': item, 'has_routes': bool(routes), 'steps': steps, 'phase_id': item.current_phase_id, 'deadline': item.phase_deadline, 'delivery': item.delivery_date, 'terminal': item.current_phase.is_terminal}
+    return {'item': item, 'has_routes': bool(routes), 'steps': steps, 'phase_id': item.current_phase_id, 'route_id': current_route.pk if current_route else None, 'deadline': item.phase_deadline, 'delivery': item.delivery_date, 'terminal': item.current_phase.is_terminal}
 
 
 def _create(item, scope, key, qty, due, at, phase=None, owner='', source='recorded'):
@@ -44,9 +46,10 @@ def _source(item, due, at):
 
 
 def _due(state, step, at):
-    if step['phase'].pk == state['phase_id'] and state['deadline']:
+    if step['phase'].pk == state['phase_id'] and step.get('route_id') == state.get('route_id') and state['deadline']:
         return state['deadline']
-    return timezone.localtime(at).date() + timedelta(days=max(1, step['phase'].default_lead_days))
+    days = step.get('lead_days')
+    return timezone.localtime(at).date() + timedelta(days=max(0, days if days is not None else step['phase'].default_lead_days))
 
 
 def enroll(state, at):
@@ -55,7 +58,7 @@ def enroll(state, at):
         _create(item, 'customer', f'customer-{item.pk}', item.ordered_qty, state['delivery'], at, source=_source(item, state['delivery'], at))
     for phase_id, step in state['steps'].items():
         active = max(0, step['entered'] - step['completed'])
-        exists = item.punctuality_commitments.filter(scope='phase', phase_key=phase_id).exists()
+        exists = item.punctuality_commitments.filter(scope='phase', phase_key=step['phase'].pk, key__startswith=f'phase-{item.pk}-{phase_id}-').exists()
         if active and not exists:
             due = _due(state, step, at)
             _create(item, 'phase', f'phase-{item.pk}-{phase_id}-baseline', active, due, at, step['phase'], step['owner'], _source(item, due, at))
@@ -79,7 +82,7 @@ def capture(before, after, at):
         if not new:
             continue
         delta = new['completed'] - old['completed']
-        records = item.punctuality_commitments.select_for_update().filter(scope='phase', phase_key=phase_id)
+        records = item.punctuality_commitments.select_for_update().filter(scope='phase', phase_key=old['phase'].pk, key__startswith=f'phase-{item.pk}-{phase_id}-')
         if delta > 0:
             for record in records.order_by('entered_at', 'id'):
                 quantity = min(delta, record.required_qty - record.completed_qty)
@@ -104,7 +107,7 @@ def capture(before, after, at):
         for phase_id, step in after['steps'].items():
             previous = before['steps'].get(phase_id, {}).get('entered', 0)
             if phase_id not in before['steps']:
-                previous = sum(item.punctuality_commitments.filter(scope='phase', phase_key=phase_id).values_list('required_qty', flat=True))
+                previous = sum(item.punctuality_commitments.filter(scope='phase', phase_key=step['phase'].pk, key__startswith=f'phase-{item.pk}-{phase_id}-').values_list('required_qty', flat=True))
             arrived = step['entered'] - previous
             if arrived > 0:
                 due = _due(after, step, at)

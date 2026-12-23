@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { BarChart3, ChevronDown, ChevronUp } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
-import { buildPPCAnalytics, getPhaseAllowance, getPhaseTiming, getPhaseRisk } from '../../utils/ppcData';
+import { buildPPCAnalytics, getPhaseAllowance, getPhaseTiming, getCurrentPhaseRoute, getPhaseRisk } from '../../utils/ppcData';
 
 const SERIES = [
   ['overdue', 'CDD overdue', '#dc2626'],
@@ -180,7 +180,7 @@ function ChartOrders({ group, records, phases, kind, onOpenItem, onClose }) {
         const timing = getPhaseTiming(item);
         const allowance = getPhaseAllowance(item, phases);
         const risk = getPhaseRisk(item);
-        const route = (item.phase_routes || []).find((step) => step.phase === item.current_phase);
+        const route = getCurrentPhaseRoute(item);
         const oldest = kind === 'vendors' && Number.isFinite(item.days_in_phase) && item.days_in_phase === group.maxDays;
         return <tr key={item.id} className={oldest ? 'ppc-chart-oldest' : undefined}>
           <td><button type="button" className="ppc-source-link" onClick={() => onOpenItem?.(item.id)}>{item.po_number}{item.line_number ? ` #${item.line_number}` : ''}</button><small>{item.drawing_number} · {item.item_name}</small>{oldest && <span className="ppc-status-badge ppc-status-soon">Oldest job</span>}</td>

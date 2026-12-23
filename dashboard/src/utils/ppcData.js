@@ -1,3 +1,16 @@
+export function getCurrentPhaseRoute(item) {
+  const candidates = (item.phase_routes || []).filter((step) => step.phase === item.current_phase);
+  const explicit = candidates.find((step) => step.id === item.route_id);
+  if (explicit) return explicit;
+  const owner = (value) => (value || '').trim().toLowerCase();
+  const score = (step) => {
+    const sameOwner = owner(step.responsible_person) === owner(item.responsible_person);
+    const sameVendor = (step.vendor ?? null) === (item.vendor ?? null);
+    return Number(sameOwner && sameVendor) * 8 + Number(sameOwner) * 4 + Number(sameVendor) * 2 + Number(step.completed_qty === item.phase_completed_qty);
+  };
+  return [...candidates].sort((a, b) => score(b) - score(a))[0];
+}
+
 export function summarizeCustomerOrders(items) {
   const open = items.filter((item) => !item.phase_is_terminal);
   return {
@@ -52,7 +65,7 @@ export function getPhaseRisk(item) {
 }
 
 export function getPhaseCompletion(item) {
-  const route = (item.phase_routes || []).find((step) => step.phase === item.current_phase);
+  const route = getCurrentPhaseRoute(item);
   return {
     completed: route?.completed_qty ?? item.phase_completed_qty ?? 0,
     available: route?.entered_qty ?? item.ordered_qty ?? 0,
@@ -91,7 +104,7 @@ export function getPhaseAllocations(item, phases = []) {
     let entered = ordered;
     for (const step of routes) {
       const completed = Math.min(entered, Math.max(0, step.completed_qty || 0));
-      if (entered > completed) allocations.push({ id: step.phase, name: step.phase_name, qty: entered - completed });
+      if (entered > completed) allocations.push({ id: step.phase, name: step.step_label ? `${step.step_label} ${step.phase_name}` : step.phase_name, qty: entered - completed, ...(step.id != null ? { routeId: step.id } : {}) });
       entered = completed;
     }
     if (entered > 0) allocations.push(ready(entered));
@@ -136,9 +149,9 @@ export function getPhaseAllowance(item, phases = []) {
     return allowance >= 0 ? allowance : null;
   }
   const phase = phases.find((entry) => entry.id === item.current_phase);
-  const route = (item.phase_routes || []).find((entry) => entry.phase === item.current_phase);
-  const lead = phase?.default_lead_days ?? route?.phase_lead_days;
-  return Number.isFinite(lead) && lead > 0 ? lead : null;
+  const route = getCurrentPhaseRoute(item);
+  const lead = route?.lead_days ?? phase?.default_lead_days ?? route?.phase_lead_days;
+  return Number.isFinite(lead) && (lead > 0 || (route?.lead_days === 0)) ? lead : null;
 }
 
 export function buildPPCAnalytics(items, phases = []) {
@@ -190,7 +203,7 @@ export function buildPPCAnalytics(items, phases = []) {
     for (const allocation of getPhaseAllocations(item, phases)) {
       if (allocation.id === 'unrecorded') { unrecordedPieces += allocation.qty; continue; }
       if (allocation.ready) continue;
-      const route = routes.find((step) => step.phase === allocation.id);
+      const route = routes.find((step) => allocation.routeId != null ? step.id === allocation.routeId : step.phase === allocation.id);
       const owner = (route ? route.responsible_person : item.responsible_person)?.trim();
       activeSteps += 1;
       if (owner) assignedSteps += 1;
@@ -217,7 +230,7 @@ export function buildPPCAnalytics(items, phases = []) {
         entry.orderIds.push(item.id);
       }
     }
-    const currentRoute = routes.find((entry) => entry.phase === item.current_phase);
+    const currentRoute = getCurrentPhaseRoute(item);
     const outsourced = currentRoute
       ? currentRoute.is_outsourced || currentRoute.vendor || currentRoute.vendors?.length
       : item.is_outsourced;
