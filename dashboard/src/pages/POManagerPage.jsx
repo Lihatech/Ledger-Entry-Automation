@@ -1430,13 +1430,12 @@ export default function POManagerPage() {
                 <input type="text" value={orderForm.tally_voucher_no} onChange={(e) => setOrderForm({ ...orderForm, tally_voucher_no: e.target.value })} style={inputStyle} />
               </div>
 
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 600 }}>{editingItem ? 'Current Phase Deadline' : 'First Phase Deadline (optional)'}</label>
-                <input type="date" value={orderForm.phase_deadline} onChange={(e) => setOrderForm({ ...orderForm, phase_deadline: e.target.value })} style={inputStyle} />
-              </div>
-
               {editingItem && (
                 <>
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 600 }}>Current Phase Deadline</label>
+                    <input type="date" value={orderForm.phase_deadline} onChange={(e) => setOrderForm({ ...orderForm, phase_deadline: e.target.value })} style={inputStyle} />
+                  </div>
                   <div>
                     <label style={{ fontSize: 12, fontWeight: 600 }}>Total Qty Ready (Dispatch)</label>
                     <input type="number" min="0" value={orderForm.received_qty} onChange={(e) => setOrderForm({ ...orderForm, received_qty: e.target.value })} style={inputStyle} />

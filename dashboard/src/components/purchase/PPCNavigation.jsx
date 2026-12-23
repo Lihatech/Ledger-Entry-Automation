@@ -1,4 +1,4 @@
-import { ClipboardList, LayoutDashboard, Download, MoreHorizontal, Plus, Sparkles, Upload, Users } from 'lucide-react';
+import { ClipboardList, LayoutDashboard, Download, MoreHorizontal, Sparkles, Upload, Users } from 'lucide-react';
 import './PPCNavigation.css';
 import PPCDisclosure from './PPCDisclosure';
 
@@ -9,7 +9,7 @@ const TABS = [
   { id: 'clients', label: 'Clients & Vendors', icon: Users },
 ];
 
-export default function PPCNavigation({ activeTab, onTabChange, onImport, onExport, onNewOrder, children }) {
+export default function PPCNavigation({ activeTab, onTabChange, onImport, onExport, children }) {
   return (
     <>
     <section className="ppc-toolbar" aria-label="PPC controls">
@@ -32,9 +32,6 @@ export default function PPCNavigation({ activeTab, onTabChange, onImport, onExpo
             <button type="button" data-close-disclosure onClick={onImport}><Upload size={16} aria-hidden="true" /> Import sheet</button>
             <button type="button" data-close-disclosure onClick={onExport}><Download size={16} aria-hidden="true" /> Export Excel</button>
           </PPCDisclosure>
-          <button type="button" className="ppc-toolbar-action ppc-toolbar-primary" onClick={onNewOrder}>
-            <Plus size={16} aria-hidden="true" /> New PO
-          </button>
         </div>
       </div>
     </section>
