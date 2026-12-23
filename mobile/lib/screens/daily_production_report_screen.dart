@@ -300,9 +300,9 @@ class _DailyProductionReportScreenState
   String _effectiveShift() {
     final provider = Provider.of<InspectionProvider>(context, listen: false);
     final auth = Provider.of<AuthProvider>(context, listen: false);
-    return provider.sessionId != null && provider.shift.isNotEmpty
-        ? provider.shift
-        : (auth.assignedShift != 'ALL' ? auth.assignedShift : provider.shift);
+    return auth.assignedShift != 'ALL'
+        ? auth.assignedShift
+        : provider.shift;
   }
 
   String _effectiveOperation() {
@@ -808,9 +808,7 @@ class _DailyProductionReportScreenState
             _selectedTemplate!['name'].toString().trim().isNotEmpty)
         ? _selectedTemplate!['name'].toString().trim()
         : (_selectedTemplate?['part_operation_name'] ?? '—');
-    final shift = provider.sessionId != null && provider.shift.isNotEmpty
-        ? provider.shift
-        : (auth.assignedShift != 'ALL' ? auth.assignedShift : provider.shift);
+    final shift = _effectiveShift();
     final operatorName = auth.fullName ?? auth.username ?? 'Operator User';
 
     final isTargetMet = _achievementPercentage >= 100;
