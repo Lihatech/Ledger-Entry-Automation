@@ -210,15 +210,16 @@ class POPhaseRoute(models.Model):
     po_item = models.ForeignKey(PurchaseOrderItem, on_delete=models.CASCADE, related_name='phase_routes')
     phase = models.ForeignKey(ProductionPhase, on_delete=models.PROTECT, related_name='po_routes')
     sequence = models.PositiveIntegerField(default=1)
+    sub_sequence = models.PositiveIntegerField(default=1)
     is_outsourced = models.BooleanField(default=False)
     vendor = models.ForeignKey(Vendor, on_delete=models.SET_NULL, null=True, blank=True)
     vendors = models.ManyToManyField(Vendor, blank=True, related_name='multi_phase_routes')
     responsible_person = models.CharField(max_length=120, blank=True, default='')
+    lead_days = models.PositiveIntegerField(null=True, blank=True)
     completed_qty = models.PositiveIntegerField(default=0)
 
     class Meta:
-        ordering = ['sequence', 'id']
-        unique_together = [('po_item', 'phase')]
+        ordering = ['sequence', 'sub_sequence', 'id']
 
     def __str__(self):
         return f"PO {self.po_item.po_number} · {self.sequence}. {self.phase.name}"

@@ -64,7 +64,7 @@ export function canOpenPath(user, path) {
     ['/store/po-manager', ['purchase.po.view']],
     ['/inventory', ['inventory.view']],
     ['/maintenance', ['maintenance.view']],
-    ['/marketing', ['marketing.view']],
+    ['/marketing', ['marketing.view', 'purchase.po.view', 'purchase.po.manage']],
     ['/tasks', ['tasks.view']],
     ['/messages', ['messages.use']],
     ['/document-control/approvals', ['document.approve']],

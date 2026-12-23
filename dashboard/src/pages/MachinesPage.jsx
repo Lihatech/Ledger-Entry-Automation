@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Header from '../components/layout/Header';
 import Breadcrumbs from '../components/layout/Breadcrumbs';
 import LoadingSpinner from '../components/common/LoadingSpinner';
@@ -19,6 +19,7 @@ export default function MachinesPage() {
 
   const ws = useWebSocket();
   const wsEvents = ws?.events ?? [];
+  const lastEventIdRef = useRef(0);
 
   // Fetch machines and active live sessions
   const fetchData = useCallback(async () => {
@@ -42,34 +43,51 @@ export default function MachinesPage() {
     fetchData();
   }, [fetchData]);
 
-  // Re-fetch active sessions when a session status change arrives via WebSockets
+  // Re-fetch & update active sessions on all unseen WebSocket events
   useEffect(() => {
-    const latestEvent = wsEvents[0]?.event;
-    if (['session_completed', 'session_started', 'rejection_alert'].includes(latestEvent)) {
+    if (!wsEvents.length) return;
+    const unseen = wsEvents.filter((e) => (e._eventId ?? 0) > lastEventIdRef.current).reverse();
+    if (!unseen.length) return;
+    lastEventIdRef.current = unseen[unseen.length - 1]._eventId ?? lastEventIdRef.current;
+
+    let shouldRefetch = false;
+    const measEvents = [];
+    for (const evt of unseen) {
+      if (['session_completed', 'session_started', 'rejection_alert', 'supervisor_action'].includes(evt.event)) {
+        shouldRefetch = true;
+      } else if (evt.event === 'measurement_recorded' && evt.session_id) {
+        measEvents.push(evt);
+      }
+    }
+
+    if (shouldRefetch) {
       fetchData();
     }
-  }, [wsEvents[0]?._receivedAt, fetchData]);
-
-  // Update progress live on WebSocket measurement events
-  useEffect(() => {
-    const latest = wsEvents[0];
-    if (latest?.event === 'measurement_recorded' && latest.session_id) {
+    if (measEvents.length > 0) {
       setActiveSessions((prev) =>
         prev.map((s) => {
-          if (s.session_id === latest.session_id) {
-            return {
-              ...s,
-              progress: latest.progress ?? s.progress,
-              has_ooc: s.has_ooc || latest.status === 'out_of_spec',
-              has_critical_fail: s.has_critical_fail || latest.is_critical,
-              lastUpdated: latest._receivedAt,
-            };
+          let updated = s;
+          for (const latest of measEvents) {
+            const sameGroup = Boolean(
+              latest.report_group_id &&
+              s.report_group_id &&
+              latest.report_group_id === s.report_group_id
+            );
+            if (s.session_id === latest.session_id || sameGroup) {
+              updated = {
+                ...updated,
+                progress: s.session_id === latest.session_id ? (latest.progress ?? updated.progress) : updated.progress,
+                has_ooc: updated.has_ooc || latest.status === 'out_of_spec',
+                has_critical_fail: updated.has_critical_fail || latest.is_critical,
+                lastUpdated: latest._receivedAt,
+              };
+            }
           }
-          return s;
+          return updated;
         })
       );
     }
-  }, [wsEvents[0]?._receivedAt]);
+  }, [wsEvents, fetchData]);
 
   // Compare using local date (IST) : not raw UTC string slice
   const todayLocal = new Date().toLocaleDateString('en-CA'); // "YYYY-MM-DD" in local TZ

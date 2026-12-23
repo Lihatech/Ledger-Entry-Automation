@@ -1627,6 +1627,8 @@ class ApiService {
     int itemId, {
     required int nextPhaseId,
     required String nextResponsiblePerson,
+    int? sourceRouteId,
+    int? nextRouteId,
     String? notes,
     int? qtyDelta,
   }) async {
@@ -1637,6 +1639,8 @@ class ApiService {
         body: jsonEncode({
           'next_phase_id': nextPhaseId,
           'next_responsible_person': nextResponsiblePerson,
+          if (sourceRouteId != null) 'source_route_id': sourceRouteId,
+          if (nextRouteId != null) 'next_route_id': nextRouteId,
           if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
           if (qtyDelta != null && qtyDelta > 0) 'qty_delta': qtyDelta,
         }),

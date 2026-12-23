@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Header from '../components/layout/Header';
 import Breadcrumbs from '../components/layout/Breadcrumbs';
 import api, { BASE_URL } from '../api/axios';
 import { useCompany } from '../context/CompanyContext';
+import { useWebSocket } from '../context/WebSocketContext';
 import {
   BarChart3,
   Calendar,
@@ -34,6 +35,9 @@ const getTodayLocalDate = () => {
 
 export default function DailyProductionReportsPage() {
   const { companyName, companyCode } = useCompany();
+  const ws = useWebSocket();
+  const wsEvents = ws?.events ?? [];
+  const lastEventIdRef = useRef(0);
   const [reports, setReports] = useState([]);
   const [machines, setMachines] = useState([]);
   const [parts, setParts] = useState([]);
@@ -92,6 +96,16 @@ export default function DailyProductionReportsPage() {
   useEffect(() => {
     fetchReports();
   }, [fetchReports]);
+
+  useEffect(() => {
+    if (!wsEvents.length) return;
+    const unseen = wsEvents.filter((e) => (e._eventId ?? 0) > lastEventIdRef.current);
+    if (!unseen.length) return;
+    lastEventIdRef.current = unseen[0]._eventId ?? lastEventIdRef.current;
+    if (unseen.some((e) => ['measurement_recorded', 'session_started', 'session_completed', 'rejection_alert', 'supervisor_action'].includes(e.event))) {
+      fetchReports();
+    }
+  }, [wsEvents, fetchReports]);
 
   // Export Excel CSV
   const handleExportExcel = async () => {

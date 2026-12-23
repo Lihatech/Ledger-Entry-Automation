@@ -51,31 +51,29 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
     return raw;
   }
 
-  Color _parseHexColor(String? hex, {Color fallback = const Color(0xFF2563EB)}) {
-    if (hex == null || hex.isEmpty) return fallback;
-    final clean = hex.replaceAll('#', '');
-    if (clean.length == 6) {
-      return Color(int.parse('FF$clean', radix: 16));
-    }
-    return fallback;
-  }
-
   void _openHandoverSheet(Map<String, dynamic> item) {
     final currentPhaseId = item['current_phase'] as int?;
+    final currentRouteId = item['route_id'] as int?;
     final routes = ((item['phase_routes'] as List?) ?? [])
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
 
     int? selectedPhaseId;
+    int? nextRouteId;
+    String nextStepLabel = '';
     String autoResp = '';
     String autoVendor = '';
 
     if (routes.isNotEmpty) {
-      final rIdx = routes.indexWhere((r) => r['phase'] == currentPhaseId);
+      final rIdx = currentRouteId != null
+          ? routes.indexWhere((r) => r['id'] == currentRouteId)
+          : routes.indexWhere((r) => r['phase'] == currentPhaseId);
       if (rIdx >= 0 && rIdx + 1 < routes.length) {
         final nextStep = routes[rIdx + 1];
         selectedPhaseId = nextStep['phase'] as int?;
+        nextRouteId = nextStep['id'] as int?;
+        nextStepLabel = (nextStep['step_label'] ?? '').toString().trim();
         autoResp = (nextStep['responsible_person'] ?? '').toString().trim();
         autoVendor = (nextStep['vendor_name'] ?? '').toString().trim();
       } else if (rIdx == routes.length - 1) {
@@ -207,7 +205,7 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Next Phase: ${selPhase['name'] ?? 'Select phase'}',
+                                  'Next Phase: ${nextStepLabel.isNotEmpty ? '$nextStepLabel ' : ''}${selPhase['name'] ?? 'Select phase'}',
                                   style: const TextStyle(
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w700,
@@ -448,6 +446,8 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                                     item['id'] as int,
                                     nextPhaseId: selectedPhaseId!,
                                     nextResponsiblePerson: nextResp,
+                                    sourceRouteId: currentRouteId,
+                                    nextRouteId: nextRouteId,
                                     notes: notesCtrl.text,
                                     qtyDelta: entered > 0 ? entered : null,
                                   );
@@ -598,18 +598,35 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                         )
                       else
                         ..._items.map((item) {
-                          final phaseColor = _parseHexColor(item['phase_color']?.toString());
                           final daysRem = (item['days_remaining'] as num?)?.toInt() ?? 0;
                           final isOverdue = daysRem < 0;
                           final isUrgent = item['is_urgent'] == true;
+                          final isRedTier = isOverdue || isUrgent || daysRem <= 0;
+                          final isAmberTier = !isRedTier && daysRem <= 3;
+
+                          final cardBg = isRedTier
+                              ? const Color(0xFFFEF2F2)
+                              : isAmberTier
+                                  ? const Color(0xFFFFFBEB)
+                                  : const Color(0xFFF0FDF4);
+                          final cardBorder = isRedTier
+                              ? const Color(0xFFFECACA)
+                              : isAmberTier
+                                  ? const Color(0xFFFDE68A)
+                                  : const Color(0xFFBBF7D0);
+                          final dueColor = isRedTier
+                              ? const Color(0xFFB91C1C)
+                              : isAmberTier
+                                  ? const Color(0xFFB45309)
+                                  : const Color(0xFF047857);
 
                           return Container(
                             margin: const EdgeInsets.only(bottom: 12),
                             padding: const EdgeInsets.all(15),
                             decoration: BoxDecoration(
-                              color: Colors.white,
+                              color: cardBg,
                               borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: isOverdue ? const Color(0xFFFCA5A5) : const Color(0xFFE2E8F0)),
+                              border: Border.all(color: cardBorder),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -638,12 +655,13 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                                       decoration: BoxDecoration(
-                                        color: phaseColor.withValues(alpha: 0.12),
+                                        color: Colors.white,
+                                        border: Border.all(color: const Color(0xFFCBD5E1)),
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                       child: Text(
-                                        item['phase_name']?.toString() ?? '',
-                                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: phaseColor),
+                                        '${(item['step_label'] ?? '').toString().isNotEmpty ? '${item['step_label']} ' : ''}${item['phase_name'] ?? ''}',
+                                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
                                       ),
                                     ),
                                   ],
@@ -653,37 +671,55 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                                   '${item['drawing_number']} — ${item['item_name']}',
                                   style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
                                 ),
+                                if ((item['vendor_name'] ?? '').toString().isNotEmpty && item['vendor_name'] != 'In-House') ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Supplier: ${item['vendor_name']}',
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF1D4ED8)),
+                                  ),
+                                ],
                                 const SizedBox(height: 8),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      'Phase Qty: ${item['phase_completed_qty'] ?? 0}/${item['ordered_qty']} · Ready: ${item['received_qty']}/${item['ordered_qty']}',
-                                      style: const TextStyle(fontSize: 12, color: Color(0xFF475569), fontWeight: FontWeight.w600),
-                                    ),
-                                    Text(
-                                      'Due: ${_formatDate(item['delivery_date']?.toString())} (${isOverdue ? '${daysRem.abs()}d late' : '${daysRem}d left'})',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: isOverdue ? const Color(0xFFB91C1C) : const Color(0xFF047857),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: Wrap(
+                                    alignment: WrapAlignment.spaceBetween,
+                                    spacing: 10,
+                                    runSpacing: 4,
+                                    children: [
+                                      Text(
+                                        'Phase Qty: ${item['phase_completed_qty'] ?? 0}/${item['ordered_qty']} · Ready: ${item['received_qty']}/${item['ordered_qty']}',
+                                        style: const TextStyle(fontSize: 12, color: Color(0xFF475569), fontWeight: FontWeight.w600),
                                       ),
-                                    ),
-                                  ],
+                                      Text(
+                                        'Due: ${_formatDate(item['delivery_date']?.toString())} (${isOverdue ? '${daysRem.abs()}d late' : '${daysRem}d left'})',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: dueColor,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                                 const SizedBox(height: 12),
                                 SizedBox(
                                   width: double.infinity,
                                   child: ElevatedButton.icon(
                                     icon: const Icon(Icons.arrow_forward_rounded, size: 17),
-                                    label: const Text('Complete Phase & Hand Over'),
+                                    label: Text(
+                                      ((item['ordered_qty'] as num?)?.toInt() ?? 0) <= ((item['phase_completed_qty'] as num?)?.toInt() ?? 0)
+                                          ? 'Waiting for Previous Supplier'
+                                          : 'Complete Phase & Hand Over',
+                                    ),
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: const Color(0xFF0F172A),
                                       foregroundColor: Colors.white,
                                       padding: const EdgeInsets.symmetric(vertical: 10),
                                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
                                     ),
-                                    onPressed: () => _openHandoverSheet(item),
+                                    onPressed: ((item['ordered_qty'] as num?)?.toInt() ?? 0) <= ((item['phase_completed_qty'] as num?)?.toInt() ?? 0)
+                                        ? null
+                                        : () => _openHandoverSheet(item),
                                   ),
                                 ),
                               ],
