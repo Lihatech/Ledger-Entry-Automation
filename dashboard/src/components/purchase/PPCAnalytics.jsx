@@ -73,8 +73,8 @@ function ColumnChart({ data, dataKey, label, color, unit = 'items' }) {
   );
 }
 
-export default function PPCAnalytics({ items, phases, view, updatedAt, onOpenItem, punctuality }) {
-  const [expanded, setExpanded] = useState(true);
+export default function PPCAnalytics({ items, phases, updatedAt, onOpenItem, performance, defaultExpanded = true }) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [selection, setSelection] = useState({ aging: null, vendors: null });
   const selectGroup = (kind, entry) => {
     const row = entry?.payload || entry;
@@ -101,27 +101,8 @@ export default function PPCAnalytics({ items, phases, view, updatedAt, onOpenIte
         <ColumnChart data={data.weeks} dataKey="items" label="Open order lines due" color="#2563eb" />
       </ChartPanel>
     ),
-    aging: (
-      <ChartPanel key="aging" title="Current phase age vs planned allowance" subtitle="Average elapsed vs planned days. Click either bar to see its PO lines." data={data.phaseComparison} columns={[["name", "Current phase"], ["avgComparableDays", "Average current age (days)"], ["avgAllowedDays", "Average allowance (days)"], ["plannedCount", "Compared lines"], ["count", "All lines"], ["overdue", "Phase overdue"]]} emptyMessage="No current-phase records with a known age and planned allowance." onSelect={(row) => selectGroup('aging', row)} selectedName={selection.aging}>
-        <div className="ppc-rechart" style={{ height: Math.max(250, Math.min(data.phaseComparison.length, 8) * 38 + 65) }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={data.phaseComparison.slice(0, 8)} layout="vertical" accessibilityLayer margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" horizontal={false} />
-              <XAxis type="number" tick={TICK} />
-              <YAxis type="category" dataKey="name" width={120} tick={TICK} tickFormatter={shorten} />
-              <Tooltip formatter={(value, name) => [`${value} days`, name]} cursor={{ fill: '#f1f5f9' }} />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar dataKey="avgAllowedDays" name="Planned allowance" fill="#93c5fd" maxBarSize={13} cursor="pointer" onClick={(entry) => selectGroup('aging', entry)} />
-              <Bar dataKey="avgComparableDays" name="Current phase age" fill="#7c3aed" maxBarSize={13} cursor="pointer" onClick={(entry) => selectGroup('aging', entry)} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-        {drilldown('aging', data.phaseComparison)}
-        <p className="ppc-analytics-note">This is ongoing phase age, not completed process lead time. {data.unplannedPhases} lines lack a planned allowance.</p>
-      </ChartPanel>
-    ),
     vendors: (
-      <ChartPanel key="vendors" title="Outsourced-order follow-up" subtitle="Oldest current-phase age by vendor. Click a bar to see the PO lines and oldest job." data={data.vendors} columns={[["name", "Vendor / group"], ["items", "Open lines"], ["maxDays", "Oldest phase age (days)"], ["phaseOverdue", "Phase-overdue lines"], ["cddOverdue", "CDD-overdue lines"], ["owners", "Responsible persons"]]} emptyMessage="No open outsourced-phase items in these records." onSelect={(row) => selectGroup('vendors', row)} selectedName={selection.vendors}>
+      <ChartPanel key="vendors" title="Outsourced-order follow-up" subtitle="Oldest current-phase age by vendor. Click a bar to see the PO lines and oldest job." data={data.vendors} columns={[["name", "Vendor / group"], ["items", "Open lines"], ["maxDays", "Oldest phase age (days)"], ["phaseOverdue", "Phase-overdue lines"], ["cddOverdue", "CDD-overdue lines"], ["owners", "Responsible persons"]]} emptyMessage="No open outsourced-phase items in these records." onSelect={(row) => selectGroup('vendors', row)} selectedName={selection.vendors} wide>
         {vendorDates.length ? (
           <div className="ppc-rechart" style={{ height: Math.max(230, Math.min(vendorDates.length, 8) * 32 + 55) }}>
             <ResponsiveContainer width="100%" height="100%">
@@ -140,18 +121,12 @@ export default function PPCAnalytics({ items, phases, view, updatedAt, onOpenIte
         <p className="ppc-analytics-note">Days in an outsourced phase are not confirmed days outside the shop. Multi-vendor assignments stay grouped; full counts and owners are in the table.</p>
       </ChartPanel>
     ),
-    people: (
-      <ChartPanel key="people" title="Active work by responsible person" subtitle="Internal work allocation: active pieces grouped by customer CDD. Top 8 people. Quantities do not measure machine capacity." data={data.people} columns={STATUS_COLUMNS}>
-        <StatusChart data={data.people} unit="pcs" />
-        <p className="ppc-analytics-note">Ready stock and pieces without a recorded next phase are excluded.</p>
-      </ChartPanel>
-    ),
   };
-  const order = view === 'responsible' ? ['people', 'aging', 'customers', 'schedule', 'vendors'] : ['customers', 'schedule', 'aging', 'vendors'];
+  const order = ['customers', 'schedule', 'vendors'];
   return (
     <section className="ppc-analytics" aria-label="PPC delivery and execution graphs">
       <div className="ppc-analytics-heading">
-        <div><h2><BarChart3 size={17} aria-hidden="true" /> PPC Delivery &amp; Execution</h2><p>As of {dateLabel} · {data.openCount} open line items · Selected filters</p></div>
+        <div><h2><BarChart3 size={17} aria-hidden="true" /> Detailed graphs</h2><p>As of {dateLabel} · {data.openCount} open line items · Selected filters</p></div>
         <button type="button" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded} aria-controls="ppc-analytics-charts">{expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}{expanded ? 'Hide graphs' : 'Show graphs'}</button>
       </div>
       {expanded && <>
@@ -160,7 +135,7 @@ export default function PPCAnalytics({ items, phases, view, updatedAt, onOpenIte
           <span><strong>{data.openCount - data.missingRoutes}/{data.openCount}</strong> lines with routing</span>
           <span><strong>{data.assignedSteps}/{data.activeSteps}</strong> active steps assigned</span>
         </div>
-        {punctuality}
+        {performance}
         <div className="ppc-current-work-heading">Current work &amp; delivery outlook</div>
         <div id="ppc-analytics-charts" className="ppc-analytics-grid">{order.map((key) => panels[key])}</div>
 

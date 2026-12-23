@@ -36,3 +36,7 @@ export const exportPOExcel = (params = {}) =>
   api.get('/api/purchase/items/export_excel/', { params, responseType: 'blob' });
 
 export const getPOPunctuality = (params = {}) => api.get('/api/purchase/items/punctuality/', { params });
+
+export const getPOPerformance = (params = {}) => api.get('/api/purchase/items/performance/', { params });
+export const getPOItem = (id) => api.get(`/api/purchase/items/${id}/`);
+export const getPOCompletionCards = (params = {}) => api.get('/api/purchase/items/completion_cards/', { params });
