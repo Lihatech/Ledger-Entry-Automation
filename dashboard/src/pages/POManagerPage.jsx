@@ -28,6 +28,7 @@ import {
   Zap,
 } from 'lucide-react';
 import Header from '../components/layout/Header';
+import { useWebSocket } from '../context/WebSocketContext';
 import PPCNavigation from '../components/purchase/PPCNavigation';
 import PPCDisclosure from '../components/purchase/PPCDisclosure';
 import PPCOverview from '../components/purchase/PPCOverview';
@@ -98,6 +99,9 @@ export default function POManagerPage() {
   const fileInputRef = useRef(null);
   const loadRequestRef = useRef(0);
   const searchTimerRef = useRef(null);
+  const ws = useWebSocket();
+  const wsEvents = ws?.events ?? [];
+  const lastWsEventIdRef = useRef(0);
 
   const [activeTab, setActiveTab] = useState('orders'); // orders | planner | clients | phases
   const [loading, setLoading] = useState(true);
@@ -291,6 +295,42 @@ export default function POManagerPage() {
     historyItem,
     editingPhaseId,
   ]);
+
+  // Real-time WebSocket updates for PO progress bars & phase handovers
+  useEffect(() => {
+    if (!wsEvents.length) return;
+    const unseen = wsEvents
+      .filter((e) => (e._eventId ?? 0) > lastWsEventIdRef.current)
+      .reverse();
+    if (!unseen.length) return;
+    lastWsEventIdRef.current = unseen[unseen.length - 1]._eventId ?? lastWsEventIdRef.current;
+
+    const poUpdates = unseen.filter((e) => e.event === 'po_updated' && e.item);
+    if (!poUpdates.length) return;
+
+    setItems((prev) => {
+      const next = [...prev];
+      for (const evt of poUpdates) {
+        const updatedItem = evt.item;
+        const idx = next.findIndex((i) => i.id === updatedItem.id);
+        if (idx >= 0) {
+          next[idx] = updatedItem;
+        } else if (!updatedItem.po_number?.startsWith('DEMO-')) {
+          next.unshift(updatedItem);
+        }
+      }
+      return next;
+    });
+
+    setHistoricalDetailItem((prev) => {
+      if (!prev) return prev;
+      const match = poUpdates.find((e) => e.item.id === prev.id);
+      return match ? match.item : prev;
+    });
+
+    setLastUpdatedAt(new Date().toISOString());
+    loadAll(null, true);
+  }, [wsEvents]);
 
   const loadAIInsights = async (refresh = false) => {
     setLoadingInsights(true);
