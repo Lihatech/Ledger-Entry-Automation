@@ -253,17 +253,39 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             vendor_objs = self._extract_step_vendors(step)
             primary_vendor = vendor_objs[0] if vendor_objs else None
             resp = str(step.get('responsible_person') or phase_obj.default_responsible_person or '').strip()[:120]
-            route = POPhaseRoute.objects.create(
-                po_item=item,
-                phase=phase_obj,
-                sequence=seq,
-                is_outsourced=bool(vendor_objs),
-                vendor=primary_vendor,
-                responsible_person=resp,
-            )
+            raw_days = step.get('lead_days')
+            lead_days = None
+            if raw_days not in (None, ''):
+                try:
+                    lead_days = max(0, int(raw_days))
+                except (TypeError, ValueError):
+                    lead_days = None
             if vendor_objs:
-                route.vendors.set(vendor_objs)
-            seq += 1
+                for sub_idx, v_obj in enumerate(vendor_objs, start=1):
+                    route = POPhaseRoute.objects.create(
+                        po_item=item,
+                        phase=phase_obj,
+                        sequence=seq,
+                        sub_sequence=sub_idx,
+                        is_outsourced=True,
+                        vendor=v_obj,
+                        responsible_person=resp,
+                        lead_days=lead_days,
+                    )
+                    route.vendors.set([v_obj])
+                    seq += 1
+            else:
+                POPhaseRoute.objects.create(
+                    po_item=item,
+                    phase=phase_obj,
+                    sequence=seq,
+                    sub_sequence=1,
+                    is_outsourced=False,
+                    vendor=None,
+                    responsible_person=resp,
+                    lead_days=lead_days,
+                )
+                seq += 1
 
     def perform_create(self, serializer):
         drg = serializer.validated_data.get('drawing_number', '')
@@ -289,6 +311,13 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 extra['responsible_person'] = str(
                     first_step.get('responsible_person') or first_phase.default_responsible_person or ''
                 ).strip()[:120]
+                if first_step.get('lead_days') not in (None, ''):
+                    try:
+                        ld = max(0, int(first_step.get('lead_days')))
+                        if ld > 0:
+                            extra['phase_deadline'] = timezone.localdate() + timedelta(days=ld)
+                    except (TypeError, ValueError):
+                        pass
 
             step_phase_ids = [s.get('phase') for s in route_steps if isinstance(s, dict) and s.get('phase')]
             step_phases = list(ProductionPhase.objects.filter(id__in=step_phase_ids))
@@ -388,15 +417,20 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
         )
         return Response(self.get_serializer(item).data)
 
-    def _route_step_bounds(self, item, phase_id=None, candidates=None):
+    def _route_step_bounds(self, item, route_id=None, phase_id=None, candidates=None):
         """Return (routes, idx, step, entered_qty, active_qty) for the target phase route."""
-        routes = list(item.phase_routes.select_related('phase', 'vendor').order_by('sequence', 'id'))
+        routes = list(item.phase_routes.select_related('phase', 'vendor').order_by('sequence', 'sub_sequence', 'id'))
         ordered = item.ordered_qty or 0
         if not routes:
             return routes, -1, None, ordered, max(0, ordered - (item.phase_completed_qty or 0))
 
         target_idx = -1
-        if phase_id:
+        if route_id:
+            for idx, r in enumerate(routes):
+                if str(r.id) == str(route_id):
+                    target_idx = idx
+                    break
+        if target_idx == -1 and phase_id:
             for idx, r in enumerate(routes):
                 if str(r.phase_id) == str(phase_id):
                     target_idx = idx
@@ -514,7 +548,11 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             if not self._is_dispatch_ready_phase(next_phase) and not next_resp:
                 return Response({'error': 'Please enter the next responsible person.'}, status=status.HTTP_400_BAD_REQUEST)
 
-            phase_changed = not item.current_phase or item.current_phase.id != next_phase.id
+            phase_changed = (
+            not item.current_phase
+            or item.current_phase.id != next_phase.id
+            or (source_step and next_route_step and source_step.id != next_route_step.id)
+        )
             item.current_phase = next_phase
             route_step = item.phase_routes.filter(phase=next_phase).first()
             if phase_changed:
@@ -1462,47 +1500,68 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 q_filter |= Q(responsible_person__iexact=name) | Q(phase_routes__responsible_person__iexact=name)
             candidate_items = list(qs.filter(q_filter).distinct())
             cand_lower = {c.lower() for c in candidates}
-            my_items = []
-            user_route_map = {}
+            entry_specs = []
             for it in candidate_items:
                 routes = list(it.phase_routes.all())
                 if not routes:
-                    my_items.append(it)
+                    entry_specs.append((it, None, it.ordered_qty or 0, ''))
                     continue
-                matched_route = None
-                matched_entered = it.ordered_qty or 0
+
+                # Compute phase group number & active status per phase_id
+                phase_group_map = {}
+                seen_phases = []
+                phase_counts = {}
+                active_by_phase = {}
+                route_bounds = []
                 for idx, r in enumerate(routes):
+                    if not seen_phases or seen_phases[-1] != r.phase_id:
+                        seen_phases.append(r.phase_id)
+                        phase_group_map[r.phase_id] = len(seen_phases)
+                    phase_counts[r.phase_id] = phase_counts.get(r.phase_id, 0) + 1
                     entered = (it.ordered_qty or 0) if idx == 0 else (routes[idx - 1].completed_qty or 0)
                     active = max(0, entered - (r.completed_qty or 0))
-                    if (r.responsible_person or '').strip().lower() in cand_lower and active > 0:
-                        matched_route = r
-                        matched_entered = entered
-                        break
-                if matched_route:
-                    my_items.append(it)
-                    user_route_map[it.id] = (matched_route, matched_entered)
-                elif (it.responsible_person or '').strip().lower() in cand_lower and not self._is_dispatch_ready_phase(it.current_phase):
+                    if active > 0:
+                        active_by_phase[r.phase_id] = True
+                    route_bounds.append((r, entered, active))
+
+                matched_any = False
+                sub_counters = {}
+                for r, entered, active in route_bounds:
+                    sub_counters[r.phase_id] = sub_counters.get(r.phase_id, 0) + 1
+                    is_mine = (r.responsible_person or '').strip().lower() in cand_lower
+                    if not is_mine:
+                        continue
+                    is_multi_sub = phase_counts.get(r.phase_id, 1) > 1
+                    if active > 0 or (is_multi_sub and active_by_phase.get(r.phase_id)):
+                        label = f"{phase_group_map[r.phase_id]}.{sub_counters[r.phase_id]}" if is_multi_sub else ''
+                        entry_specs.append((it, r, entered, label))
+                        matched_any = True
+
+                if not matched_any and (it.responsible_person or '').strip().lower() in cand_lower and not self._is_dispatch_ready_phase(it.current_phase):
                     curr_r = next((r for r in routes if r.phase_id == it.current_phase_id), None)
                     if curr_r:
                         c_idx = routes.index(curr_r)
                         c_ent = (it.ordered_qty or 0) if c_idx == 0 else (routes[c_idx - 1].completed_qty or 0)
                         if max(0, c_ent - (curr_r.completed_qty or 0)) > 0:
-                            my_items.append(it)
-                            user_route_map[it.id] = (curr_r, c_ent)
+                            entry_specs.append((it, curr_r, c_ent, ''))
                     else:
-                        my_items.append(it)
+                        entry_specs.append((it, None, it.ordered_qty or 0, ''))
         else:
-            my_items = []
-            user_route_map = {}
+            entry_specs = []
 
-        items_data = self.get_serializer(my_items, many=True).data
-        for d in items_data:
-            ur_info = user_route_map.get(d['id'])
-            if ur_info:
-                ur, entered_for_user = ur_info
+        serialized_by_id = {
+            d['id']: d
+            for d in self.get_serializer([spec[0] for spec in entry_specs], many=True).data
+        }
+        items_data = []
+        for it, ur, entered_for_user, step_label in entry_specs:
+            d = dict(serialized_by_id[it.id])
+            if ur:
                 v_names = [v.name for v in ur.vendors.all()]
                 if not v_names and ur.vendor:
                     v_names = [ur.vendor.name]
+                d['route_id'] = ur.id
+                d['step_label'] = step_label
                 d['current_phase'] = ur.phase_id
                 d['phase_name'] = ur.phase.name
                 d['phase_completed_qty'] = ur.completed_qty or 0
@@ -1510,6 +1569,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 d['vendor'] = ur.vendor_id
                 d['vendor_name'] = ', '.join(v_names) if v_names else 'In-House'
                 d['responsible_person'] = ur.responsible_person
+            items_data.append(d)
 
         User = get_user_model()
         users_data = [
@@ -1538,6 +1598,8 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
         """Allow the responsible user to move partial or full batches to the next phase & notify next person."""
         item = self.get_object()
         next_phase_id = request.data.get('next_phase_id')
+        source_route_id = request.data.get('source_route_id')
+        next_route_id = request.data.get('next_route_id')
         source_phase_id = request.data.get('source_phase_id') or request.data.get('phase_id')
         next_resp = str(request.data.get('next_responsible_person') or '').strip()
         notes = str(request.data.get('notes') or '').strip()
@@ -1565,7 +1627,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
         }
         user_cands = {c for c in user_cands if c}
         routes, step_idx, source_step, entered_qty, active_qty = self._route_step_bounds(
-            item, phase_id=source_phase_id, candidates=None if source_phase_id else user_cands
+            item, route_id=source_route_id, phase_id=source_phase_id, candidates=None if (source_route_id or source_phase_id) else user_cands
         )
 
         ordered = item.ordered_qty or 0
@@ -1579,7 +1641,13 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             )
 
         old_phase = source_step.phase if source_step else item.current_phase
-        next_route_step = item.phase_routes.filter(phase=next_phase).first()
+        next_route_step = None
+        if next_route_id:
+            next_route_step = item.phase_routes.filter(id=next_route_id).first()
+        if not next_route_step and source_step and step_idx + 1 < len(routes) and routes[step_idx + 1].phase_id == next_phase.id:
+            next_route_step = routes[step_idx + 1]
+        if not next_route_step:
+            next_route_step = item.phase_routes.filter(phase=next_phase).first()
 
         if source_step and qty_delta > 0:
             source_step.completed_qty = current + qty_delta
@@ -1616,7 +1684,11 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             self._notify_phase_recipient(item, request.user, next_resp, next_phase, qty_delta)
             return Response(self.get_serializer(item).data)
 
-        phase_changed = not item.current_phase or item.current_phase.id != next_phase.id
+        phase_changed = (
+            not item.current_phase
+            or item.current_phase.id != next_phase.id
+            or (source_step and next_route_step and source_step.id != next_route_step.id)
+        )
         item.current_phase = next_phase
         if phase_changed:
             item.phase_entered_at = timezone.now()

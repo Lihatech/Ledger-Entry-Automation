@@ -236,9 +236,39 @@ class POManagerTests(TestCase):
         self.assertEqual(res.data['vendor_name'], 'Route Vendor, Route Vendor 2')
         self.assertEqual(res.data['responsible_person'], 'satish')
         self.assertTrue(res.data['requires_painting'])
-        self.assertEqual(len(res.data['phase_routes']), 2)
-        self.assertEqual(res.data['phase_routes'][0]['vendor_names'], ['Route Vendor', 'Route Vendor 2'])
-        self.assertEqual(res.data['phase_routes'][1]['responsible_person'], 'rakesh')
+        self.assertEqual(len(res.data['phase_routes']), 3)
+        self.assertEqual(res.data['phase_routes'][0]['step_label'], '1.1')
+        self.assertEqual(res.data['phase_routes'][0]['vendor_names'], ['Route Vendor'])
+        self.assertEqual(res.data['phase_routes'][1]['step_label'], '1.2')
+        self.assertEqual(res.data['phase_routes'][1]['vendor_names'], ['Route Vendor 2'])
+        self.assertEqual(res.data['phase_routes'][2]['responsible_person'], 'rakesh')
+
+        # Single responsible person sees both 1.1 and 1.2 entries in mobile my_orders
+        satish = User.objects.create_user(username='satish', password='Password123!', role='operator')
+        self.client.force_authenticate(user=satish)
+        my_res = self.client.get('/api/purchase/items/my_orders/')
+        self.assertEqual(my_res.status_code, 200)
+        satish_entries = [i for i in my_res.data['items'] if i['po_number'] == '999001']
+        self.assertEqual(len(satish_entries), 2)
+        self.assertEqual([e['step_label'] for e in satish_entries], ['1.1', '1.2'])
+        self.assertEqual([e['ordered_qty'] for e in satish_entries], [15, 0])
+
+        # Completing 1.1 moves parts to 1.2 (still Casting Manufacturing, Route Vendor 2)
+        r1_id = res.data['phase_routes'][0]['id']
+        r2_id = res.data['phase_routes'][1]['id']
+        po_id = res.data['id']
+        ho_res = self.client.post(f'/api/purchase/items/{po_id}/handover_phase/', {
+            'source_route_id': r1_id,
+            'next_route_id': r2_id,
+            'next_phase_id': casting.id,
+            'next_responsible_person': 'satish',
+            'qty_delta': 6,
+        }, format='json')
+        self.assertEqual(ho_res.status_code, 200)
+        my_res2 = self.client.get('/api/purchase/items/my_orders/')
+        satish_entries2 = [i for i in my_res2.data['items'] if i['po_number'] == '999001']
+        self.assertEqual([e['ordered_qty'] for e in satish_entries2], [15, 6])
+        self.assertEqual([e['phase_completed_qty'] for e in satish_entries2], [6, 0])
 
     def test_partial_batch_forwarding_parallel_phases(self):
         party = ClientParty.objects.create(name='Batch Client')

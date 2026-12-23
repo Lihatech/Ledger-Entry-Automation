@@ -9,6 +9,7 @@ export function WebSocketProvider({ children, plantId }) {
   const wsRef = useRef(null);
   const reconnectTimer = useRef(null);
   const connectRef = useRef(null);
+  const eventSeqRef = useRef(0);
 
   const connect = useCallback(() => {
     if (!plantId) return;
@@ -30,8 +31,10 @@ export function WebSocketProvider({ children, plantId }) {
       try {
         const data = JSON.parse(e.data);
         if (data.type === 'connected') return; // skip ack
+        eventSeqRef.current += 1;
+        const seq = eventSeqRef.current;
         setEvents((prev) => [
-          { ...data, _receivedAt: new Date().toISOString() },
+          { ...data, _eventId: seq, _receivedAt: new Date().toISOString() },
           ...prev.slice(0, 49), // keep last 50 events
         ]);
       } catch { /* ignore parse errors */ }

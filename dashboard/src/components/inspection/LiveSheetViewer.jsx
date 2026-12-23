@@ -49,9 +49,11 @@ export default function LiveSheetViewer({ sessionId, onClose }) {
   const [approving, setApproving]             = useState(false);
   const [supervisorRemark, setSupervisorRemark] = useState('');
   const updateTimeoutRef = useRef(null);
+  const lastEventIdRef = useRef(0);
 
   const ws = useWebSocket();
   const wsEvents = ws?.events ?? [];
+  const wsConnected = Boolean(ws?.connected);
 
   const fetchSession = async () => {
     try {
@@ -65,8 +67,19 @@ export default function LiveSheetViewer({ sessionId, onClose }) {
   };
 
   useEffect(() => {
+    lastEventIdRef.current = wsEvents[0]?._eventId ?? 0;
     fetchSession();
   }, [sessionId]);
+
+  useEffect(() => {
+    if (wsConnected) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        fetchSession();
+      }
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [wsConnected, sessionId]);
 
   const handleApproveSetup = async () => {
     setApproving(true);
@@ -96,89 +109,109 @@ export default function LiveSheetViewer({ sessionId, onClose }) {
 
   useEffect(() => {
     if (!wsEvents.length || !session) return;
-    const latest = wsEvents[0];
+    const unseen = wsEvents
+      .filter((e) => (e._eventId ?? 0) > lastEventIdRef.current)
+      .reverse();
+    if (!unseen.length) return;
+    lastEventIdRef.current = unseen[unseen.length - 1]._eventId ?? lastEventIdRef.current;
 
-    // Only First Piece and hourly sessions belong to the combined report.
-    // Final/approval events must never be interpreted as First Piece data.
-    const isCombinedInspection =
-      latest.inspection_type === 'first_piece' ||
-      latest.inspection_type === 'hourly';
-    
-    const sameReportGroup = Boolean(
-      isCombinedInspection &&
-      latest.report_group_id &&
-      session.report_group_id &&
-      latest.report_group_id === session.report_group_id
-    );
+    const measurementUpdates = [];
+    let shouldRefetch = false;
+    let latestUpdatedCode = null;
 
-    if (
-      latest.event === 'measurement_recorded' &&
-      isCombinedInspection &&
-      (latest.session_id === sessionId || latest.parent_session_id === sessionId || sameReportGroup)
-    ) {
+    for (const evt of unseen) {
+      const isCombinedInspection =
+        evt.inspection_type === 'first_piece' ||
+        evt.inspection_type === 'hourly';
+
+      const sameReportGroup = Boolean(
+        evt.report_group_id &&
+        session.report_group_id &&
+        evt.report_group_id === session.report_group_id
+      );
+
+      const matchesSession =
+        evt.session_id === sessionId ||
+        evt.parent_session_id === sessionId ||
+        sameReportGroup;
+
+      if (evt.event === 'measurement_recorded' && isCombinedInspection && matchesSession) {
+        measurementUpdates.push(evt);
+        latestUpdatedCode = evt.parameter_code;
+      } else if (
+        (evt.event === 'supervisor_action' || evt.event === 'session_completed') &&
+        matchesSession
+      ) {
+        shouldRefetch = true;
+      }
+    }
+
+    if (measurementUpdates.length > 0) {
       setSession((prev) => {
         if (!prev) return prev;
         const updatedMeasurements = [...(prev.measurements || [])];
-        // WebSocket events carry the canonical owner/session classification.
-        // Do not infer hourly data from trial_number: hourly sessions use
-        // trial_number=0 and belong to hourly_slot 1..N.
-        const inspType = latest.inspection_type;
-        const trialNo = inspType === 'first_piece' ? (latest.trial_number || 1) : 0;
-        const slot = inspType === 'hourly' ? (latest.hourly_slot || 1) : 0;
+        let nextProgress = prev.progress;
 
-        const existingIdx = updatedMeasurements.findIndex(
-          (m) => m.parameter_code === latest.parameter_code &&
-                 (m.inspection_type || 'first_piece') === inspType &&
-                 (inspType === 'hourly' ? (m.hourly_slot || 1) === slot : (m.trial_number || 1) === trialNo)
-        );
+        for (const latest of measurementUpdates) {
+          const inspType = latest.inspection_type;
+          const trialNo = inspType === 'first_piece' ? (latest.trial_number || 1) : 0;
+          const slot = inspType === 'hourly' ? (latest.hourly_slot || 1) : 0;
 
-        const newMeasurement = {
-          parameter_code:  latest.parameter_code,
-          parameter_name:  latest.parameter_name,
-          nominal:         latest.nominal,
-          lower_limit:     latest.lower_limit,
-          upper_limit:     latest.upper_limit,
-          unit:            latest.unit,
-          measured_value:  latest.measured_value,
-          status:          latest.status,
-          is_critical:     latest.is_critical,
-          voice_raw_text:  latest.voice_raw_text,
-          method:          latest.method,
-          inspection_type: inspType,
-          trial_number:    trialNo,
-          hourly_slot:     slot,
-          recorded_at:     latest._receivedAt || new Date().toISOString(),
-        };
+          const existingIdx = updatedMeasurements.findIndex(
+            (m) => m.parameter_code === latest.parameter_code &&
+                   (m.inspection_type || 'first_piece') === inspType &&
+                   (inspType === 'hourly' ? (m.hourly_slot || 1) === slot : (m.trial_number || 1) === trialNo)
+          );
 
-        if (existingIdx >= 0) {
-          updatedMeasurements[existingIdx] = newMeasurement;
-        } else {
-          updatedMeasurements.push(newMeasurement);
+          const newMeasurement = {
+            parameter_code:  latest.parameter_code,
+            parameter_name:  latest.parameter_name,
+            nominal:         latest.nominal,
+            lower_limit:     latest.lower_limit,
+            upper_limit:     latest.upper_limit,
+            unit:            latest.unit,
+            measured_value:  latest.measured_value,
+            status:          latest.status,
+            is_critical:     latest.is_critical,
+            voice_raw_text:  latest.voice_raw_text,
+            method:          latest.method,
+            inspection_type: inspType,
+            trial_number:    trialNo,
+            hourly_slot:     slot,
+            recorded_at:     latest._receivedAt || new Date().toISOString(),
+          };
+
+          if (existingIdx >= 0) {
+            updatedMeasurements[existingIdx] = newMeasurement;
+          } else {
+            updatedMeasurements.push(newMeasurement);
+          }
+
+          if (latest.session_id === sessionId && latest.progress !== undefined) {
+            nextProgress = latest.progress;
+          }
         }
 
         return {
           ...prev,
           measurements: updatedMeasurements,
-          // A same-group companion event can update the combined columns,
-          // but its progress belongs to that companion session. Keep the
-          // displayed session's progress tied to its own events.
-          progress: latest.session_id === sessionId
-            ? (latest.progress ?? prev.progress)
-            : prev.progress,
+          progress: nextProgress,
         };
       });
 
-      setLastUpdatedCode(latest.parameter_code);
-      if (updateTimeoutRef.current) clearTimeout(updateTimeoutRef.current);
-      updateTimeoutRef.current = setTimeout(() => {
-        setLastUpdatedCode(null);
-      }, 3000);
+      if (latestUpdatedCode) {
+        setLastUpdatedCode(latestUpdatedCode);
+        if (updateTimeoutRef.current) clearTimeout(updateTimeoutRef.current);
+        updateTimeoutRef.current = setTimeout(() => {
+          setLastUpdatedCode(null);
+        }, 3000);
+      }
     }
 
-    if (latest.event === 'supervisor_action' && latest.session_id === sessionId) {
+    if (shouldRefetch) {
       fetchSession();
     }
-  }, [wsEvents[0]?._receivedAt, sessionId]);
+  }, [wsEvents, sessionId, session?.report_group_id]);
 
   if (loading) {
     return (
