@@ -319,6 +319,30 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 )
                 seq += 1
 
+    def _broadcast_po_updated(self, item, action='updated'):
+        """Push real-time PO update to all connected dashboard WebSocket clients."""
+        try:
+            from asgiref.sync import async_to_sync
+            from channels.layers import get_channel_layer
+            from apps.machines.models import Plant
+
+            channel_layer = get_channel_layer()
+            if not channel_layer:
+                return
+            plant_ids = set(Plant.objects.values_list('id', flat=True))
+            plant_ids.add(1)
+            payload = {
+                'type': 'inspection.event',
+                'event': 'po_updated',
+                'action': action,
+                'po_item_id': item.id,
+                'item': self.get_serializer(item).data,
+            }
+            for pid in plant_ids:
+                async_to_sync(channel_layer.group_send)(f'plant_{pid}', payload)
+        except Exception:
+            pass
+
     @track_serializer_change
     def perform_create(self, serializer):
         drg = serializer.validated_data.get('drawing_number', '')
@@ -381,6 +405,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             remarks='Order created',
             changed_by=self.request.user,
         )
+        self._broadcast_po_updated(item, action='created')
 
     @track_serializer_change
     def perform_update(self, serializer):
@@ -421,6 +446,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 remarks='Updated order status / assignment',
                 changed_by=self.request.user,
             )
+        self._broadcast_po_updated(item, action='updated')
 
     @action(detail=True, methods=['post'])
     def receive_stock(self, request, pk=None):
@@ -627,6 +653,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 changed_by=request.user,
             )
             self._notify_phase_recipient(item, request.user, item.responsible_person, next_phase, delta or new_qty)
+            self._broadcast_po_updated(item, action='phase_updated')
             return Response(self.get_serializer(item).data)
 
         update_fields = ['updated_at']
@@ -664,6 +691,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 remarks=remarks or f'{phase_label} completed: {new_qty}/{ordered} pcs',
                 changed_by=request.user,
             )
+        self._broadcast_po_updated(item, action='phase_updated')
         return Response(self.get_serializer(item).data)
 
     @action(detail=True, methods=['post'])
@@ -1828,6 +1856,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 changed_by=request.user,
             )
             self._notify_phase_recipient(item, request.user, next_resp, next_phase, qty_delta)
+            self._broadcast_po_updated(item, action='handover')
             return Response(self.get_serializer(item).data)
 
         phase_changed = (
@@ -1861,6 +1890,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             changed_by=request.user,
         )
         self._notify_phase_recipient(item, request.user, next_resp, next_phase, qty_delta or None)
+        self._broadcast_po_updated(item, action='handover')
         return Response(self.get_serializer(item).data)
 
     @action(detail=False, methods=['get'])
