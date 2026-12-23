@@ -118,3 +118,22 @@ class CompletionCardsTests(TestCase):
             self.assertEqual(row['overdue_pending_pos'], 1)
             self.assertEqual(row['due_today_pending_pos'], 1)
             self.assertEqual(row['pending_due_pos'], 2)
+
+    def test_po_list_reuses_prefetched_route_and_vendor_data(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from .models import Vendor
+        vendor = Vendor.objects.create(name='Route vendor')
+        for index in range(12):
+            item = self.item(f'PERFORMANCE-{index}')
+            for sequence in (1, 2, 3):
+                route = POPhaseRoute.objects.create(po_item=item, phase=self.active,
+                    sequence=sequence, sub_sequence=sequence, responsible_person='Rakesh', vendor=vendor)
+                route.vendors.add(vendor)
+        with CaptureQueriesContext(connection) as queries:
+            response = self.api.get('/api/purchase/items/')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(response.data), 12)
+        self.assertEqual(response.data[0]['vendor_name'], vendor.name)
+        self.assertEqual(len(response.data[0]['phase_routes']), 3)
+        self.assertLessEqual(len(queries), 12, '\n'.join(query['sql'] for query in queries))
