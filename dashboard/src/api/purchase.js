@@ -34,3 +34,5 @@ export const importPOExcel = (formData) =>
 
 export const exportPOExcel = (params = {}) =>
   api.get('/api/purchase/items/export_excel/', { params, responseType: 'blob' });
+
+export const getPOPunctuality = (params = {}) => api.get('/api/purchase/items/punctuality/', { params });

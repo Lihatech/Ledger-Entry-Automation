@@ -286,3 +286,67 @@ class POManagerTests(TestCase):
         self.assertEqual(my_next.data['items'][0]['phase_name'], 'Casting Manufacturing')
         self.assertEqual(my_next.data['items'][0]['ordered_qty'], 50)
         self.assertEqual(my_next.data['items'][0]['phase_completed_qty'], 0)
+
+
+    def test_po_number_lookup_returns_all_lines_and_delivered_items_without_matching_other_fields(self):
+        party = ClientParty.objects.create(name='Lookup Customer')
+        phase = ProductionPhase.objects.get(slug='casting-manufacturing')
+        delivered = ProductionPhase.objects.get(is_terminal=True, name='Delivered')
+        common = {'client': party, 'item_name': 'Housing', 'ordered_qty': 100,
+                  'delivery_date': date.today() + timedelta(days=7), 'responsible_person': 'Lookup Owner'}
+        first = PurchaseOrderItem.objects.create(po_number='PO-LOOK-123', line_number='1', drawing_number='DRW-1', current_phase=phase, **common)
+        second = PurchaseOrderItem.objects.create(po_number='PO-LOOK-123', line_number='2', drawing_number='DRW-2', current_phase=delivered, **common)
+        PurchaseOrderItem.objects.create(po_number='UNRELATED', line_number='1', drawing_number='PO-LOOK-123', current_phase=phase, **common)
+        response = self.client.get('/api/purchase/items/', {'po_number': '  po-look-123  '})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual({row['id'] for row in response.data}, {first.pk, second.pk})
+        rows = {row['id']: row for row in response.data}
+        self.assertEqual(rows[first.pk]['responsible_person'], 'Lookup Owner')
+        self.assertEqual(rows[first.pk]['phase_name'], phase.name)
+        self.assertTrue(rows[second.pk]['phase_is_terminal'])
+        partial = self.client.get('/api/purchase/items/', {'po_number': 'LOOK-12'})
+        self.assertEqual({row['id'] for row in partial.data}, {first.pk, second.pk})
+        self.assertEqual(self.client.get('/api/purchase/items/', {'po_number': 'NOT-FOUND'}).data, [])
+
+
+    def test_unified_lookup_normalizes_identifiers_ranks_exact_matches_and_keeps_customer_filter(self):
+        party = ClientParty.objects.create(name='Unified Lookup Customer')
+        other = ClientParty.objects.create(name='Other Lookup Customer')
+        phase = ProductionPhase.objects.get(slug='casting-manufacturing')
+        common = {'client': party, 'item_name': 'Pump casing', 'ordered_qty': 120, 'current_phase': phase,
+                  'delivery_date': date.today() + timedelta(days=7), 'responsible_person': 'Lookup Owner'}
+        first = PurchaseOrderItem.objects.create(po_number='PO-26-7100', line_number='1', drawing_number='MT-4200-02', **common)
+        second = PurchaseOrderItem.objects.create(po_number='PO-26-7100', line_number='2', drawing_number='MT-4201-02', **common)
+        partial = PurchaseOrderItem.objects.create(po_number='AAA-PO267100-EXTRA', line_number='1', drawing_number='ZZ-22', **{**common, 'delivery_date': date.today()})
+        foreign = PurchaseOrderItem.objects.create(po_number='PO-26-7100', line_number='1', drawing_number='XX-123', **{**common, 'client': other})
+        response = self.client.get('/api/purchase/items/', {'lookup': '  po 26 7100  '})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual({row['id'] for row in response.data[:3]}, {first.pk, second.pk, foreign.pk})
+        self.assertEqual(response.data[-1]['id'], partial.pk)
+        suffix = self.client.get('/api/purchase/items/', {'lookup': '7100', 'client': party.pk})
+        self.assertEqual({row['id'] for row in suffix.data}, {first.pk, second.pk, partial.pk})
+        drawing = self.client.get('/api/purchase/items/', {'lookup': 'mt 4200-02'})
+        self.assertEqual([row['id'] for row in drawing.data], [first.pk])
+        part = self.client.get('/api/purchase/items/', {'lookup': 'PUMP   CASING', 'client': other.pk})
+        self.assertEqual([row['id'] for row in part.data], [foreign.pk])
+        self.assertEqual(self.client.get('/api/purchase/items/', {'lookup': '---'}).data, [])
+        self.assertEqual(self.client.get('/api/purchase/items/', {'lookup': 'no-such-part'}).data, [])
+
+
+    def test_unified_lookup_finds_current_and_routed_responsible_people_without_duplicates(self):
+        from .models import POPhaseRoute
+        party = ClientParty.objects.create(name='Person Search Customer')
+        first_phase = ProductionPhase.objects.get(slug='casting-manufacturing')
+        second_phase = ProductionPhase.objects.get(name='Painting')
+        common = {'client': party, 'item_name': 'Housing', 'drawing_number': 'OWN-1', 'ordered_qty': 100,
+                  'current_phase': first_phase, 'delivery_date': date.today() + timedelta(days=10)}
+        current = PurchaseOrderItem.objects.create(po_number='OWNER-CURRENT', responsible_person=' Rakesh Patil ', **common)
+        routed = PurchaseOrderItem.objects.create(po_number='OWNER-ROUTED', responsible_person='Someone Else', **common)
+        POPhaseRoute.objects.create(po_item=routed, phase=first_phase, sequence=1, responsible_person='Rakesh Patil', completed_qty=25)
+        POPhaseRoute.objects.create(po_item=routed, phase=second_phase, sequence=2, responsible_person='Rakesh Patil')
+        PurchaseOrderItem.objects.create(po_number='OWNER-OTHER', responsible_person='Other Person', **common)
+        for name in ['rakesh', 'RAKESH   PATIL', 'rakesh-patil']:
+            response = self.client.get('/api/purchase/items/', {'lookup': name})
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual([row['id'] for row in response.data], [current.pk, routed.pk])
+        self.assertEqual(self.client.get('/api/purchase/items/', {'lookup': 'Unassigned Person'}).data, [])

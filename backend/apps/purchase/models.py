@@ -146,13 +146,13 @@ class PurchaseOrderItem(models.Model):
         return (self.phase_deadline - timezone.localdate()).days
 
     @property
+    def phase_timing(self):
+        from .phase_timing import phase_timing
+        return phase_timing(self)
+
+    @property
     def is_phase_overdue(self):
-        if self.current_phase and self.current_phase.is_terminal:
-            return False
-        if self.phase_deadline:
-            return timezone.localdate() > self.phase_deadline
-        lead = self.current_phase.default_lead_days if self.current_phase else 0
-        return lead > 0 and self.days_in_phase > lead
+        return self.phase_timing['status'] == 'overdue'
 
     @property
     def urgency_bucket(self):
@@ -222,3 +222,49 @@ class POPhaseRoute(models.Model):
 
     def __str__(self):
         return f"PO {self.po_item.po_number} · {self.sequence}. {self.phase.name}"
+
+
+class POPunctualityCommitment(models.Model):
+    """An immutable deadline and append-only quantity-completion audit."""
+    key = models.CharField(max_length=180, unique=True)
+    scope = models.CharField(max_length=10, choices=[('customer', 'Customer'), ('phase', 'Phase batch')], db_index=True)
+    source = models.CharField(max_length=10, choices=[('recorded', 'Recorded'), ('baseline', 'Legacy baseline'), ('demo', 'Demo')], default='recorded', db_index=True)
+    po_item = models.ForeignKey(PurchaseOrderItem, null=True, blank=True, on_delete=models.SET_NULL, related_name='punctuality_commitments')
+    client_key = models.PositiveIntegerField(null=True, blank=True, db_index=True)
+    client_name = models.CharField(max_length=150)
+    phase_key = models.PositiveIntegerField(null=True, blank=True, db_index=True)
+    phase_name = models.CharField(max_length=80, blank=True)
+    po_number = models.CharField(max_length=60)
+    line_number = models.CharField(max_length=20, blank=True)
+    drawing_number = models.CharField(max_length=100, blank=True)
+    responsible_person = models.CharField(max_length=120, blank=True)
+    entered_at = models.DateTimeField()
+    due_date = models.DateField(db_index=True)
+    required_qty = models.PositiveIntegerField()
+    completed_qty = models.PositiveIntegerField(default=0)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    events = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['due_date', 'id']
+        constraints = [
+            models.CheckConstraint(condition=models.Q(required_qty__gt=0), name='po_punctuality_positive_qty'),
+            models.CheckConstraint(condition=models.Q(completed_qty__lte=models.F('required_qty')), name='po_punctuality_qty_bounds'),
+        ]
+        indexes = [models.Index(fields=['source', 'scope', 'due_date'], name='po_punctuality_report_idx')]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            original = type(self).objects.filter(pk=self.pk).values('due_date', 'required_qty').first()
+            if original and (original['due_date'] != self.due_date or original['required_qty'] != self.required_qty):
+                from django.core.exceptions import ValidationError
+                raise ValidationError('The original deadline and committed quantity are immutable.')
+        super().save(*args, **kwargs)
+
+
+class POPhaseTimingNotice(models.Model):
+    """Persistent deduplication across worker restarts and multiple processes."""
+    key = models.CharField(max_length=200, unique=True)
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    created_at = models.DateTimeField(auto_now_add=True)

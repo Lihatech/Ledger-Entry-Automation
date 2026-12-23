@@ -125,6 +125,8 @@ class ReminderWorkerThread(threading.Thread):
             try:
                 check_overdue_sessions()
                 check_calibration_email_notifications()
+                from apps.purchase.phase_notifications import run_phase_notification_check
+                run_phase_notification_check()
             except Exception as err:
                 logger.error(f"Error in worker loop: {err}")
             time.sleep(self.interval_seconds)

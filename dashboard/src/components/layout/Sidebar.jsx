@@ -21,6 +21,7 @@ import {
   TrendingUp,
   BarChart3,
   Package,
+  ClipboardList,
   Store,
   MessageSquare,
   FolderOpen,
@@ -86,6 +87,13 @@ const MODULES = [
     label: 'Purchase',
     icon: ShoppingCart,
     to: '/purchase',
+    items: [],
+  },
+  {
+    key: 'ppc',
+    label: 'PPC',
+    icon: ClipboardList,
+    to: '/ppc',
     items: [],
   },
   {

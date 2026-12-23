@@ -104,7 +104,7 @@ function RootRedirect() {
   const { user, loading } = useAuth();
   if (loading) return <LoadingSpinner message="Redirecting..." />;
   if (!user) return <Navigate to="/login" replace />;
-  for (const path of ['/users', '/production', '/quality-analyzer', '/tasks', '/messages']) {
+  for (const path of ['/users', '/production', '/quality-analyzer', '/tasks', '/messages', '/ppc']) {
     if (canOpenPath(user, path)) return <Navigate to={path} replace />;
   }
   return <Navigate to="/profile" replace />;
@@ -287,6 +287,10 @@ export default function App() {
       />
       <Route
         path="/store/po-manager"
+        element={<Navigate to="/ppc" replace />}
+      />
+      <Route
+        path="/ppc"
         element={
           <ProtectedLayout pendingCount={pendingCount}>
             <POManagerPage />

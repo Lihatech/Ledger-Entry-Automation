@@ -101,6 +101,7 @@ class PurchaseOrderItemSerializer(serializers.ModelSerializer):
     days_in_phase = serializers.IntegerField(read_only=True)
     phase_days_remaining = serializers.IntegerField(read_only=True)
     is_phase_overdue = serializers.BooleanField(read_only=True)
+    phase_timing = serializers.JSONField(read_only=True)
     urgency_bucket = serializers.CharField(read_only=True)
     logs = POItemPhaseLogSerializer(many=True, read_only=True)
     phase_routes = POPhaseRouteSerializer(many=True, read_only=True)
@@ -118,7 +119,7 @@ class PurchaseOrderItemSerializer(serializers.ModelSerializer):
             'delivery_date', 'days_remaining', 'urgency_bucket',
             'requires_painting', 'current_phase', 'phase_name', 'phase_color',
             'phase_is_terminal', 'phase_entered_at', 'phase_deadline',
-            'days_in_phase', 'phase_days_remaining', 'is_phase_overdue',
+            'days_in_phase', 'phase_days_remaining', 'is_phase_overdue', 'phase_timing',
             'last_reminder_sent_at', 'is_outsourced', 'vendor', 'vendor_name',
             'responsible_person', 'tally_voucher_no', 'notes',
             'created_at', 'updated_at', 'logs', 'phase_routes',

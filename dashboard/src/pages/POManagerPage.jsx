@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowLeft,
   Bell,
   Calendar,
   CheckCircle2,
@@ -28,11 +27,16 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
 import Header from '../components/layout/Header';
-import Breadcrumbs from '../components/layout/Breadcrumbs';
+import PPCNavigation from '../components/purchase/PPCNavigation';
+import PPCDisclosure from '../components/purchase/PPCDisclosure';
+import PPCOverview from '../components/purchase/PPCOverview';
+import PPCAnalytics from '../components/purchase/PPCAnalytics';
+import PPCSearchSummary from '../components/purchase/PPCSearchSummary';
+import PPCOrdersTable from '../components/purchase/PPCOrdersTable';
+import PPCPunctuality from '../components/purchase/PPCPunctuality';
+import { matchesDeliveryFilter, getPhaseCompletion, getPhaseRisk, getPhaseTiming, isReadyForDelivery } from '../utils/ppcData';
 import {
-  bulkUpdatePOItems,
   checkPOFeasibility,
   createPOClient,
   createPOItem,
@@ -89,12 +93,14 @@ const inputStyle = {
 };
 
 export default function POManagerPage() {
-  const navigate = useNavigate();
   const fileInputRef = useRef(null);
+  const loadRequestRef = useRef(0);
+  const searchTimerRef = useRef(null);
 
   const [activeTab, setActiveTab] = useState('orders'); // orders | planner | clients | phases
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState([]);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState(null);
   const [summary, setSummary] = useState(null);
   const [clients, setClients] = useState([]);
   const [vendors, setVendors] = useState([]);
@@ -103,21 +109,16 @@ export default function POManagerPage() {
 
   // Filters
   const [search, setSearch] = useState('');
+  const [loadedSearch, setLoadedSearch] = useState('');
+  const [searchError, setSearchError] = useState('');
   const [clientFilter, setClientFilter] = useState('');
-  const [phaseFilter, setPhaseFilter] = useState('');
   const [vendorFilter, setVendorFilter] = useState('');
   const [respFilter, setRespFilter] = useState('');
   const [urgencyFilter, setUrgencyFilter] = useState('');
+  const [overviewEntriesExpanded, setOverviewEntriesExpanded] = useState(true);
   const [urgentOnly, setUrgentOnly] = useState(false);
   const [outsourcedOnly, setOutsourcedOnly] = useState('');
   const [trackerGroupBy, setTrackerGroupBy] = useState('customer'); // customer | responsible
-  const [rygFilter, setRygFilter] = useState(''); // '' | red | yellow | green
-
-  // Selection for bulk update
-  const [selectedIds, setSelectedIds] = useState(new Set());
-  const [bulkPhaseId, setBulkPhaseId] = useState('');
-  const [bulkVendorId, setBulkVendorId] = useState('');
-  const [bulkResp, setBulkResp] = useState('');
 
   // Modals
   const [showOrderModal, setShowOrderModal] = useState(false);
@@ -195,15 +196,15 @@ export default function POManagerPage() {
   });
 
   const loadAll = async (overrideParams = null, silent = false) => {
+    const requestId = ++loadRequestRef.current;
+    setSearchError('');
     if (!silent) setLoading(true);
     try {
       const params = overrideParams || {
-        ...(search.trim() ? { search: search.trim() } : {}),
+        ...(search.trim() ? { lookup: search.trim() } : {}),
         ...(clientFilter ? { client: clientFilter } : {}),
-        ...(phaseFilter ? { phase: phaseFilter } : {}),
         ...(vendorFilter ? { vendor: vendorFilter } : {}),
         ...(respFilter ? { responsible: respFilter } : {}),
-        ...(urgencyFilter ? { urgency: urgencyFilter } : {}),
         ...(urgentOnly ? { urgent: 'true' } : {}),
         ...(outsourcedOnly ? { outsourced: outsourcedOnly } : {}),
       };
@@ -215,10 +216,18 @@ export default function POManagerPage() {
         getPOPhases(),
         api.get('/api/users/').catch(() => ({ data: [] })),
       ]);
-      setItems(Array.isArray(itemsRes.data) ? itemsRes.data : []);
-      setSummary(sumRes.data || null);
-      setClients(Array.isArray(cliRes.data) ? cliRes.data : []);
-      setVendors(Array.isArray(venRes.data) ? venRes.data : []);
+      if (requestId !== loadRequestRef.current) return;
+      setLoadedSearch(params.lookup || params.search || '');
+      setItems(Array.isArray(itemsRes.data) ? itemsRes.data.filter((item) => !item.po_number?.startsWith('DEMO-') && !item.notes?.includes('[PPC-DASHBOARD-DEMO]')) : []);
+      setLastUpdatedAt(new Date().toISOString());
+      setSummary(sumRes.data ? {
+        ...sumRes.data,
+        client_summary: (sumRes.data.client_summary || []).filter((row) => !row.name?.startsWith('DEMO - ')),
+        vendor_summary: (sumRes.data.vendor_summary || []).filter((row) => !row.name?.startsWith('DEMO - ')),
+        responsible_list: (sumRes.data.responsible_list || []).filter((name) => !name.startsWith('DEMO ')),
+      } : null);
+      setClients(Array.isArray(cliRes.data) ? cliRes.data.filter((row) => !row.name?.startsWith('DEMO - ')) : []);
+      setVendors(Array.isArray(venRes.data) ? venRes.data.filter((row) => !row.name?.startsWith('DEMO - ')) : []);
       const uList = Array.isArray(usrRes.data) ? usrRes.data : usrRes.data?.results || [];
       setUsersList(uList.filter((u) => u.is_active !== false));
       const phList = Array.isArray(phRes.data) ? phRes.data : [];
@@ -232,17 +241,20 @@ export default function POManagerPage() {
           : prev
       );
     } catch (err) {
+      if (requestId !== loadRequestRef.current) return;
+      setSearchError('Could not load search results. Please try again.');
       if (!silent) {
         setFeedback({ type: 'error', text: err?.response?.data?.error || 'Failed to load PO Manager data.' });
       }
     } finally {
-      if (!silent) setLoading(false);
+      if (requestId === loadRequestRef.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadAll();
-  }, [clientFilter, phaseFilter, vendorFilter, respFilter, urgencyFilter, urgentOnly, outsourcedOnly]);
+    searchTimerRef.current = setTimeout(() => loadAll(), search.trim() ? 300 : 0);
+    return () => clearTimeout(searchTimerRef.current);
+  }, [search, clientFilter, vendorFilter, respFilter, urgentOnly, outsourcedOnly]);
 
   useEffect(() => {
     const hasOpenModal =
@@ -265,7 +277,6 @@ export default function POManagerPage() {
   }, [
     search,
     clientFilter,
-    phaseFilter,
     vendorFilter,
     respFilter,
     urgencyFilter,
@@ -313,96 +324,25 @@ export default function POManagerPage() {
     [items, detailItemId]
   );
 
-  const getItemRYG = (item) => {
-    if (item.phase_is_terminal) return 'green';
-    const dRem = item.days_remaining ?? 999;
-    const pRem = item.phase_days_remaining;
-    if (dRem < 0 || dRem <= 2 || item.is_phase_overdue || (pRem !== null && pRem !== undefined && pRem <= 0)) {
-      return 'red';
-    }
-    if (dRem <= 5 || (pRem !== null && pRem !== undefined && pRem <= 2)) {
-      return 'yellow';
-    }
-    return 'green';
-  };
-
-  const getLagScore = (item) => {
-    const ryg = getItemRYG(item);
-    const base = ryg === 'red' ? 100000 : ryg === 'yellow' ? 10000 : 0;
-    const cddLag = -(item.days_remaining ?? 999) * 10;
-    const phaseLag = -(item.phase_days_remaining ?? 0);
-    return base + cddLag + phaseLag;
-  };
-
-  const rygCounts = useMemo(() => {
-    let red = 0;
-    let yellow = 0;
-    let green = 0;
-    items.forEach((i) => {
-      const r = getItemRYG(i);
-      if (r === 'red') red += 1;
-      else if (r === 'yellow') yellow += 1;
-      else green += 1;
-    });
-    return { red, yellow, green };
-  }, [items]);
-
-  const filteredTrackerItems = useMemo(() => {
-    if (!rygFilter) return items;
-    return items.filter((i) => getItemRYG(i) === rygFilter);
-  }, [items, rygFilter]);
-
-  const groupedByClient = useMemo(() => {
-    const map = new Map();
-    filteredTrackerItems.forEach((item) => {
-      const key = item.client_name || 'Unassigned Client';
-      if (!map.has(key)) map.set(key, []);
-      map.get(key).push(item);
-    });
-    const entries = Array.from(map.entries()).map(([name, list]) => {
-      const sorted = [...list].sort((a, b) => getLagScore(b) - getLagScore(a));
-      const redCount = sorted.filter((i) => getItemRYG(i) === 'red').length;
-      const yellowCount = sorted.filter((i) => getItemRYG(i) === 'yellow').length;
-      const greenCount = sorted.length - redCount - yellowCount;
-      return { name, items: sorted, redCount, yellowCount, greenCount };
-    });
-    return entries.sort((a, b) => (b.redCount - a.redCount) || (b.yellowCount - a.yellowCount) || (b.items.length - a.items.length));
-  }, [filteredTrackerItems]);
-
-  const groupedByResponsible = useMemo(() => {
-    const map = new Map();
-    filteredTrackerItems.forEach((item) => {
-      const key = (item.responsible_person || '').trim() || 'Unassigned';
-      if (!map.has(key)) map.set(key, []);
-      map.get(key).push(item);
-    });
-    const entries = Array.from(map.entries()).map(([name, list]) => {
-      const sorted = [...list].sort((a, b) => getLagScore(b) - getLagScore(a));
-      const redCount = sorted.filter((i) => getItemRYG(i) === 'red').length;
-      const yellowCount = sorted.filter((i) => getItemRYG(i) === 'yellow').length;
-      const greenCount = sorted.length - redCount - yellowCount;
-      const maxHeld = Math.max(0, ...sorted.map((i) => i.days_in_phase ?? 0));
-      return { name, items: sorted, redCount, yellowCount, greenCount, maxHeld };
-    });
-    return entries.sort((a, b) => (b.redCount - a.redCount) || (b.maxHeld - a.maxHeld) || (b.items.length - a.items.length));
-  }, [filteredTrackerItems]);
+  const scopedTrackerItems = useMemo(() => items.filter((item) =>
+    matchesDeliveryFilter(item, urgencyFilter, phases)
+  ), [items, urgencyFilter, phases]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
+    clearTimeout(searchTimerRef.current);
+    setOverviewEntriesExpanded(true);
     loadAll();
   };
 
   const clearFilters = () => {
     setSearch('');
     setClientFilter('');
-    setPhaseFilter('');
     setVendorFilter('');
     setRespFilter('');
     setUrgencyFilter('');
     setUrgentOnly(false);
     setOutsourcedOnly('');
-    setRygFilter('');
-    setSelectedIds(new Set());
     loadAll({});
   };
 
@@ -554,7 +494,7 @@ export default function POManagerPage() {
           delivery_date: orderForm.delivery_date,
           requires_painting: Boolean(orderForm.requires_painting),
           current_phase: Number(orderForm.current_phase),
-          ...(orderForm.phase_deadline ? { phase_deadline: orderForm.phase_deadline } : {}),
+          phase_deadline: orderForm.phase_deadline || null,
           is_outsourced: Boolean(orderForm.is_outsourced),
           vendor: vendorId ? Number(vendorId) : null,
           responsible_person: orderForm.responsible_person.trim(),
@@ -577,6 +517,7 @@ export default function POManagerPage() {
           tally_voucher_no: orderForm.tally_voucher_no.trim(),
           notes: orderForm.notes.trim(),
           route_steps: selectedRoute,
+          ...(orderForm.phase_deadline ? { phase_deadline: orderForm.phase_deadline } : {}),
         };
         await createPOItem(payload);
         setFeedback({ type: 'success', text: `Added PO ${payload.po_number} to PO Manager.` });
@@ -776,26 +717,6 @@ export default function POManagerPage() {
     }
   };
 
-  const handleBulkApply = async () => {
-    if (selectedIds.size === 0) return;
-    try {
-      await bulkUpdatePOItems({
-        ids: Array.from(selectedIds),
-        ...(bulkPhaseId ? { current_phase: Number(bulkPhaseId) } : {}),
-        ...(bulkVendorId ? { vendor: bulkVendorId === 'NONE' ? null : Number(bulkVendorId) } : {}),
-        ...(bulkResp.trim() ? { responsible_person: bulkResp.trim() } : {}),
-      });
-      setSelectedIds(new Set());
-      setBulkPhaseId('');
-      setBulkVendorId('');
-      setBulkResp('');
-      setFeedback({ type: 'success', text: 'Bulk update applied.' });
-      await loadAll();
-    } catch {
-      setFeedback({ type: 'error', text: 'Bulk update failed.' });
-    }
-  };
-
   const handleImportFile = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -917,67 +838,81 @@ export default function POManagerPage() {
     }
   };
 
-  const kpis = summary?.kpis || {};
   const responsibleList = summary?.responsible_list || [];
-
-  const toggleSelect = (id) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const toggleSelectAll = () => {
-    if (selectedIds.size === items.length && items.length > 0) setSelectedIds(new Set());
-    else setSelectedIds(new Set(items.map((i) => i.id)));
-  };
 
   return (
     <>
       <Header
-        title="PO Manager"
-        subtitle="Track client Purchase Orders, in-house & outsourced phases, stock receipts, and delivery capacity"
+        title="PPC"
+        subtitle="Production planning & control"
       />
 
-      <div className="page-content bg-gradient-animated" style={{ padding: '24px' }}>
-        <div style={{ maxWidth: '1440px', margin: '0 auto' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
-            <Breadcrumbs items={[{ label: 'Store', path: '/store' }, { label: 'PO Manager' }]} />
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={() => navigate('/store')}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 12px', borderRadius: 8, border: '1px solid #CBD5E1', background: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
-              >
-                <ArrowLeft size={15} /> Back to Store
-              </button>
-              <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={handleImportFile} />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 12px', borderRadius: 8, border: '1px solid #CBD5E1', background: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
-              >
-                <Upload size={15} /> Import Sheet / Excel
-              </button>
-              <button
-                type="button"
-                onClick={handleExport}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 12px', borderRadius: 8, border: '1px solid #CBD5E1', background: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
-              >
-                <Download size={15} /> Export Excel
-              </button>
-              <button
-                type="button"
-                onClick={openNewOrder}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, border: 'none', background: '#2563EB', color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
-              >
-                <Plus size={15} /> New PO Order
-              </button>
-            </div>
-          </div>
+      <div className="page-content bg-gradient-animated ppc-page-content">
+          <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={handleImportFile} />
+          <PPCNavigation
+            activeTab={activeTab}
+            onTabChange={setActiveTab}
+            onImport={() => fileInputRef.current?.click()}
+            onExport={handleExport}
+            onNewOrder={openNewOrder}
+          >
+            {(activeTab === 'orders' || activeTab === 'entries') && (
+              <div className="ppc-filter-row">
+              <form onSubmit={handleSearchSubmit} className="ppc-toolbar-filters">
+                <div style={{ position: 'relative', flex: '1 1 180px', minWidth: 160 }}>
+                  <Search size={15} color="#94A3B8" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }} />
+                  <input
+                    type="text"
+                    aria-label="Search PO, drawing number, part or responsible person"
+                    maxLength={120}
+                    value={search}
+                    onChange={(e) => { setSearch(e.target.value); setOverviewEntriesExpanded(true); }}
+                    placeholder="Search PO, drawing, part or person…"
+                    style={{ ...inputStyle, paddingLeft: 32 }}
+                  />
+                </div>
+                <select aria-label="Filter by customer" value={clientFilter} onChange={(e) => setClientFilter(e.target.value)} style={{ ...inputStyle, width: 140 }}>
+                  <option value="">All customers</option>
+                  {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+                <PPCDisclosure label="Filters" icon={Sliders} count={Number(Boolean(vendorFilter)) + Number(Boolean(respFilter))} align="left">
+                  <label>Vendor
+                    <select aria-label="Filter by vendor" value={vendorFilter} onChange={(event) => setVendorFilter(event.target.value)}>
+                      <option value="">All vendors</option>
+                      {vendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.name}</option>)}
+                    </select>
+                  </label>
+                  <label>Responsible person
+                    <select aria-label="Filter by responsible person" value={respFilter} onChange={(event) => setRespFilter(event.target.value)}>
+                      <option value="">All responsible persons</option>
+                      {responsibleList.map((person) => <option key={person} value={person}>{person}</option>)}
+                    </select>
+                  </label>
+                </PPCDisclosure>
+                <button type="submit" className="ppc-search-submit" aria-label="Search orders" title="Search orders"><Search size={17} aria-hidden="true" /></button>
+                {(search || clientFilter || vendorFilter || respFilter || urgencyFilter || urgentOnly) && <button type="button" className="ppc-clear-filters" onClick={clearFilters} aria-label="Clear filters" title="Clear filters"><X size={16} aria-hidden="true" /></button>}
+              </form>
+                <div className="ppc-view-switch" style={{ display: activeTab === 'orders' ? 'flex' : 'none' }} role="group" aria-label="Order dashboard view">
+                {[
+                  { id: 'customer', label: 'Customer' },
+                  { id: 'responsible', label: 'Responsible Person' },
+                ].map(({ id, label }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`ppc-view-option${trackerGroupBy === id ? ' active' : ''}`}
+                    aria-pressed={trackerGroupBy === id}
+                    onClick={() => setTrackerGroupBy(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              </div>
+            )}
+          </PPCNavigation>
 
+        <div className="ppc-body-content">
           {feedback && (
             <div
               style={{
@@ -1001,479 +936,51 @@ export default function POManagerPage() {
             </div>
           )}
 
-          {/* KPI Urgency Strip */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: '12px', marginBottom: '14px' }}>
-            {[
-              {
-                label: 'Open PO Items',
-                value: kpis.total_open ?? 0,
-                sub: `${kpis.total_pending_qty ?? 0} pcs pending`,
-                color: '#0F172A',
-                iconBg: '#EFF6FF',
-                iconColor: '#2563EB',
-                bg: '#FFFFFF',
-                icon: Package,
-                onClick: () => { setUrgencyFilter(''); setUrgentOnly(false); setOutsourcedOnly(''); setRygFilter(''); },
-                active: !urgencyFilter && !urgentOnly && !outsourcedOnly && !rygFilter,
-              },
-              {
-                label: 'Overdue',
-                value: kpis.overdue ?? 0,
-                sub: 'Past delivery date',
-                color: '#B91C1C',
-                iconBg: '#FEE2E2',
-                iconColor: '#DC2626',
-                bg: 'linear-gradient(135deg, #FFFFFF 0%, #FEF2F2 100%)',
-                icon: AlertTriangle,
-                onClick: () => { setUrgentOnly(false); setOutsourcedOnly(''); setUrgencyFilter(urgencyFilter === 'overdue' ? '' : 'overdue'); },
-                active: urgencyFilter === 'overdue',
-              },
-              {
-                label: 'Due ≤ 7 Days',
-                value: kpis.due_7 ?? 0,
-                sub: 'Immediate priority',
-                color: '#C2410C',
-                iconBg: '#FFEDD5',
-                iconColor: '#EA580C',
-                bg: 'linear-gradient(135deg, #FFFFFF 0%, #FFF7ED 100%)',
-                icon: Clock,
-                onClick: () => { setUrgentOnly(false); setOutsourcedOnly(''); setUrgencyFilter(urgencyFilter === 'due_7' ? '' : 'due_7'); },
-                active: urgencyFilter === 'due_7',
-              },
-              {
-                label: 'Urgent (U)',
-                value: kpis.urgent ?? 0,
-                sub: 'Marked urgent',
-                color: '#6D28D9',
-                iconBg: '#EDE9FE',
-                iconColor: '#7C3AED',
-                bg: 'linear-gradient(135deg, #FFFFFF 0%, #F5F3FF 100%)',
-                icon: Zap,
-                onClick: () => { setUrgencyFilter(''); setOutsourcedOnly(''); setUrgentOnly(!urgentOnly); },
-                active: urgentOnly,
-              },
-            ].map((k) => {
-              const Icon = k.icon;
-              return (
-                <button
-                  key={k.label}
-                  type="button"
-                  onClick={k.onClick}
-                  style={{
-                    textAlign: 'left',
-                    padding: '14px 16px',
-                    borderRadius: 14,
-                    background: k.bg,
-                    border: k.active ? `2px solid ${k.iconColor}` : '1px solid #E2E8F0',
-                    boxShadow: k.active ? `0 6px 16px ${k.iconColor}20` : '0 2px 6px rgba(15,23,42,0.04)',
-                    cursor: 'pointer',
-                    transition: 'transform 0.15s ease, box-shadow 0.15s ease',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.03em' }}>{k.label}</span>
-                    <span style={{ width: 28, height: 28, borderRadius: 8, background: k.iconBg, color: k.iconColor, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <Icon size={15} />
-                    </span>
-                  </div>
-                  <div style={{ fontSize: 25, fontWeight: 800, color: k.color, lineHeight: 1.1 }}>{k.value}</div>
-                  <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 4 }}>{k.sub}</div>
-                </button>
-              );
-            })}
-          </div>
 
-          {/* Visual Plant Bottleneck Strip */}
-          {(() => {
-            const activeLoads = (summary?.phase_load || []).filter((p) => !p.is_terminal && p.pending_qty > 0);
-            const totalLoadPcs = activeLoads.reduce((s, p) => s + p.pending_qty, 0);
-            const segmentColors = ['#EF4444', '#F59E0B', '#3B82F6', '#8B5CF6', '#06B6D4', '#10B981', '#EC4899', '#6366F1'];
-            if (totalLoadPcs === 0) return null;
-            return (
-              <div style={{ ...cardStyle, padding: '12px 16px', marginBottom: 14, boxShadow: '0 2px 6px rgba(15,23,42,0.04)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
-                  <span style={{ fontSize: 12, fontWeight: 700, color: '#0F172A' }}>
-                    Plant Load Distribution ({totalLoadPcs} pending pcs across active phases)
-                  </span>
-                  <span style={{ fontSize: 11, color: '#64748B' }}>Click a phase chip to filter</span>
-                </div>
-                <div style={{ display: 'flex', height: 9, borderRadius: 99, overflow: 'hidden', background: '#F1F5F9', marginBottom: 10 }}>
-                  {activeLoads.map((p, idx) => {
-                    const isSelected = String(phaseFilter) === String(p.id);
-                    const isMuted = Boolean(phaseFilter) && !isSelected;
-                    const segColor = segmentColors[idx % segmentColors.length];
-                    return (
-                      <div
-                        key={p.id}
-                        title={`${p.name}: ${p.pending_qty} pcs (${Math.round((p.pending_qty / totalLoadPcs) * 100)}%)`}
-                        onClick={() => {
-                          setActiveTab('orders');
-                          setPhaseFilter(isSelected ? '' : String(p.id));
-                        }}
-                        style={{
-                          width: `${(p.pending_qty / totalLoadPcs) * 100}%`,
-                          background: segColor,
-                          opacity: isMuted ? 0.25 : 1,
-                          borderRight: '1px solid #fff',
-                          cursor: 'pointer',
-                          transition: 'opacity 0.15s ease',
-                        }}
-                      />
-                    );
-                  })}
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {activeLoads.map((p, idx) => {
-                    const isSelected = String(phaseFilter) === String(p.id);
-                    const isMuted = Boolean(phaseFilter) && !isSelected;
-                    const dotColor = segmentColors[idx % segmentColors.length];
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveTab('orders');
-                          setPhaseFilter(isSelected ? '' : String(p.id));
-                        }}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          padding: '3px 9px',
-                          borderRadius: 99,
-                          border: isSelected ? `1.5px solid ${dotColor}` : '1px solid #E2E8F0',
-                          background: isSelected ? '#EFF6FF' : '#F8FAFC',
-                          opacity: isMuted ? 0.45 : 1,
-                          fontSize: 11.5,
-                          fontWeight: isSelected ? 700 : 600,
-                          color: isMuted ? '#64748B' : '#334155',
-                          cursor: 'pointer',
-                          transition: 'opacity 0.15s ease',
-                        }}
-                      >
-                        <span style={{ width: 8, height: 8, borderRadius: '50%', background: dotColor }} />
-                        {p.name}: <strong style={{ color: isMuted ? '#64748B' : '#0F172A' }}>{p.pending_qty}</strong>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })()}
 
-          {/* Navigation Tabs */}
-          <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
-            {[
-              { id: 'orders', label: 'Order Tracker', icon: ClipboardList },
-              { id: 'planner', label: 'AI Insights', icon: Sparkles },
-              { id: 'clients', label: 'Clients & Vendors', icon: Users },
-              { id: 'phases', label: 'Delivery Feasibility & Phases', icon: Sliders },
-            ].map((t) => {
-              const Icon = t.icon;
-              const active = activeTab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setActiveTab(t.id)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 7,
-                    padding: '9px 16px',
-                    borderRadius: 10,
-                    border: active ? '1px solid #2563EB' : '1px solid #CBD5E1',
-                    background: active ? '#EFF6FF' : '#FFFFFF',
-                    color: active ? '#1D4ED8' : '#334155',
-                    fontWeight: 700,
-                    fontSize: 13,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <Icon size={15} /> {t.label}
-                </button>
-              );
-            })}
-          </div>
+          {activeTab === 'orders' && <PPCOverview
+            items={items}
+            phases={phases}
+            status={urgencyFilter}
+            onStatusChange={(value) => { setUrgencyFilter(value); setOverviewEntriesExpanded(true); setActiveTab('orders'); }}
+            urgentOnly={urgentOnly}
+            onUrgentToggle={() => setUrgentOnly((value) => !value)}
+            onReset={clearFilters}
+            entriesExpanded={Boolean(search.trim() || urgencyFilter) && overviewEntriesExpanded}
+            onEntriesToggle={() => {
+              const hasEntries = Boolean(search.trim() || urgencyFilter);
+              if (!hasEntries) setUrgencyFilter('open');
+              setOverviewEntriesExpanded(hasEntries ? !overviewEntriesExpanded : true);
+            }}
+          />}
 
-          {/* TAB 1: ORDER TRACKER */}
-          {activeTab === 'orders' && (
-            <div style={{ ...cardStyle, padding: '18px 20px' }}>
-              <form onSubmit={handleSearchSubmit} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14, alignItems: 'center' }}>
-                <div style={{ position: 'relative', flex: '1 1 220px' }}>
-                  <Search size={15} color="#94A3B8" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }} />
-                  <input
-                    type="text"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search PO, Drawing No., Item, Client, Vendor..."
-                    style={{ ...inputStyle, paddingLeft: 32 }}
-                  />
-                </div>
-                <select value={clientFilter} onChange={(e) => setClientFilter(e.target.value)} style={{ ...inputStyle, width: 170 }}>
-                  <option value="">All Clients ({clients.length})</option>
-                  {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-                <select value={vendorFilter} onChange={(e) => setVendorFilter(e.target.value)} style={{ ...inputStyle, width: 160 }}>
-                  <option value="">All Vendors</option>
-                  {vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-                </select>
-                <select value={respFilter} onChange={(e) => setRespFilter(e.target.value)} style={{ ...inputStyle, width: 150 }}>
-                  <option value="">All Responsible</option>
-                  {responsibleList.map((r) => <option key={r} value={r}>{r}</option>)}
-                </select>
-                <button type="submit" style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#0F172A', color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
-                  Search
-                </button>
-                <button type="button" onClick={clearFilters} style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #CBD5E1', background: '#fff', fontSize: 13, cursor: 'pointer' }}>
-                  Reset
-                </button>
-              </form>
+          {activeTab === 'orders' && (search.trim() || urgencyFilter) && <PPCSearchSummary
+            key={`${search.trim()}|${urgencyFilter}`}
+            id="ppc-overview-job-results"
+            title={urgencyFilter ? ({ open: 'Open PO items', overdue: 'CDD overdue', today: 'Due today', due_7: 'Due next 7 days', ready: 'Ready for delivery' }[urgencyFilter] || 'PO entries') : 'Search results'}
+            query={search.trim()}
+            items={loadedSearch === search.trim() ? scopedTrackerItems : []}
+            phases={phases}
+            loading={loading || (loadedSearch !== search.trim() && !searchError)}
+            error={searchError}
+            onOpenItem={setDetailItemId}
+            expanded={overviewEntriesExpanded}
+            onExpandedChange={setOverviewEntriesExpanded}
+            showToggle={false}
+          />}
 
-              {selectedIds.size > 0 && (
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', padding: '10px 14px', borderRadius: 10, background: '#EFF6FF', border: '1px solid #BFDBFE', marginBottom: 12 }}>
-                  <strong style={{ fontSize: 12.5, color: '#1D4ED8' }}>{selectedIds.size} selected</strong>
-                  <select value={bulkPhaseId} onChange={(e) => setBulkPhaseId(e.target.value)} style={{ ...inputStyle, width: 160 }}>
-                    <option value="">-- Set Phase --</option>
-                    {phases.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                  </select>
-                  <select value={bulkVendorId} onChange={(e) => setBulkVendorId(e.target.value)} style={{ ...inputStyle, width: 160 }}>
-                    <option value="">-- Set Vendor --</option>
-                    <option value="NONE">In-House (Clear Vendor)</option>
-                    {vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-                  </select>
-                  <input type="text" value={bulkResp} onChange={(e) => setBulkResp(e.target.value)} placeholder="Responsible person" style={{ ...inputStyle, width: 150 }} />
-                  <button type="button" onClick={handleBulkApply} style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: '#2563EB', color: '#fff', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>
-                    Apply Bulk Update
-                  </button>
-                </div>
-              )}
+          {activeTab === 'orders' && <PPCAnalytics items={scopedTrackerItems} phases={phases} view={trackerGroupBy} updatedAt={lastUpdatedAt} onOpenItem={setDetailItemId} punctuality={<PPCPunctuality view={trackerGroupBy} contextClient={clientFilter} contextPerson={respFilter} embedded />} />}
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14, paddingBottom: 12, borderBottom: '1px solid #F1F5F9' }}>
-                <div style={{ display: 'inline-flex', background: '#F1F5F9', padding: 3, borderRadius: 10, gap: 3 }}>
-                  <button
-                    type="button"
-                    onClick={() => setTrackerGroupBy('customer')}
-                    style={{
-                      padding: '6px 14px',
-                      borderRadius: 8,
-                      border: 'none',
-                      background: trackerGroupBy === 'customer' ? '#fff' : 'transparent',
-                      color: trackerGroupBy === 'customer' ? '#0F172A' : '#64748B',
-                      boxShadow: trackerGroupBy === 'customer' ? '0 1px 3px rgba(15,23,42,0.1)' : 'none',
-                      fontSize: 12.5,
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    By Customer ({groupedByClient.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTrackerGroupBy('responsible')}
-                    style={{
-                      padding: '6px 14px',
-                      borderRadius: 8,
-                      border: 'none',
-                      background: trackerGroupBy === 'responsible' ? '#fff' : 'transparent',
-                      color: trackerGroupBy === 'responsible' ? '#0F172A' : '#64748B',
-                      boxShadow: trackerGroupBy === 'responsible' ? '0 1px 3px rgba(15,23,42,0.1)' : 'none',
-                      fontSize: 12.5,
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    By Responsible Person ({groupedByResponsible.length})
-                  </button>
-                </div>
-
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                  {[
-                    { id: '', label: `All (${items.length})`, bg: '#F8FAFC', color: '#334155', border: '#CBD5E1' },
-                    { id: 'red', label: `Critical / Lag (${rygCounts.red})`, dot: '#DC2626', bg: '#FEF2F2', color: '#B91C1C', border: '#FCA5A5' },
-                    { id: 'yellow', label: `Tight (${rygCounts.yellow})`, dot: '#D97706', bg: '#FFFBEB', color: '#B45309', border: '#FCD34D' },
-                    { id: 'green', label: `On Track (${rygCounts.green})`, dot: '#16A34A', bg: '#F0FDF4', color: '#15803D', border: '#86EFAC' },
-                  ].map((pill) => {
-                    const active = rygFilter === pill.id;
-                    return (
-                      <button
-                        key={pill.id || 'all'}
-                        type="button"
-                        onClick={() => setRygFilter(active && pill.id ? '' : pill.id)}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          padding: '5px 11px',
-                          borderRadius: 99,
-                          border: active ? `1.5px solid ${pill.dot || '#0F172A'}` : `1px solid ${pill.border}`,
-                          background: pill.bg,
-                          color: pill.color,
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {pill.dot && <span style={{ width: 7, height: 7, borderRadius: '50%', background: pill.dot }} />}
-                        {pill.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {loading ? (
-                <div style={{ padding: 40, textAlign: 'center', color: '#64748B' }}>
-                  <Loader2 size={22} className="animate-spin" /> Loading PO items...
-                </div>
-              ) : filteredTrackerItems.length === 0 ? (
-                <div style={{ padding: 36, textAlign: 'center', color: '#64748B' }}>
-                  No PO items found. Click <strong>New PO Order</strong> or <strong>Import Sheet / Excel</strong> to get started.
-                </div>
-              ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(460px, 1fr))', gap: 16 }}>
-                  {(trackerGroupBy === 'customer' ? groupedByClient : groupedByResponsible).map((group) => {
-                    const totalPcs = group.items.reduce((sum, i) => sum + (i.ordered_qty || 0), 0);
-                    const totalInGroup = group.items.length || 1;
-                    return (
-                      <div
-                        key={group.name}
-                        style={{
-                          border: '1px solid #E2E8F0',
-                          borderRadius: 14,
-                          background: '#fff',
-                          overflow: 'hidden',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          boxShadow: '0 2px 8px rgba(15,23,42,0.04)',
-                        }}
-                      >
-                        <div
-                          style={{
-                            padding: '12px 16px',
-                            background: '#F8FAFC',
-                            borderBottom: '1px solid #E2E8F0',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            gap: 8,
-                          }}
-                        >
-                          <div>
-                            <div style={{ fontWeight: 800, fontSize: 15, color: '#0F172A' }}>{group.name}</div>
-                            {trackerGroupBy === 'responsible' && (
-                              <div style={{ fontSize: 11, color: '#64748B', marginTop: 1 }}>
-                                Max held: {group.maxHeld}d in phase
-                              </div>
-                            )}
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-                            {group.redCount > 0 && (
-                              <span style={{ padding: '2px 8px', borderRadius: 99, background: '#FEE2E2', color: '#B91C1C', fontSize: 11, fontWeight: 700 }}>
-                                {group.redCount} critical
-                              </span>
-                            )}
-                            {group.yellowCount > 0 && (
-                              <span style={{ padding: '2px 8px', borderRadius: 99, background: '#FEF3C7', color: '#B45309', fontSize: 11, fontWeight: 700 }}>
-                                {group.yellowCount} tight
-                              </span>
-                            )}
-                            <span style={{ padding: '2px 9px', borderRadius: 99, background: '#E2E8F0', color: '#334155', fontSize: 11.5, fontWeight: 700 }}>
-                              {group.items.length} PO{group.items.length === 1 ? '' : 's'} · {totalPcs} pcs
-                            </span>
-                          </div>
-                        </div>
-                        <div style={{ maxHeight: 330, overflowY: 'auto' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-                            <thead style={{ position: 'sticky', top: 0, background: '#fff', zIndex: 1 }}>
-                              <tr style={{ borderBottom: '1px solid #E2E8F0', textAlign: 'left', color: '#64748B', fontSize: 11 }}>
-                                <th style={{ padding: '8px 12px' }}>Part Number</th>
-                                <th style={{ padding: '8px 10px' }}>Order Qty</th>
-                                <th style={{ padding: '8px 10px' }}>{trackerGroupBy === 'customer' ? 'CDD' : 'Phase & CDD'}</th>
-                                <th style={{ padding: '8px 12px', textAlign: 'right' }}>Action</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {group.items.map((item) => {
-                                const ryg = getItemRYG(item);
-                                const rygAccent = ryg === 'red' ? '#EF4444' : ryg === 'yellow' ? '#F59E0B' : '#10B981';
-                                const rowBg = ryg === 'red' ? '#FEF2F2' : ryg === 'yellow' ? '#FFFBEB' : '#ECFDF5';
-                                const rowBorder = ryg === 'red' ? '#FECACA' : ryg === 'yellow' ? '#FDE68A' : '#A7F3D0';
-                                const badge = URGENCY_BADGES[item.urgency_bucket] || URGENCY_BADGES.on_track;
-                                const progressPct = item.ordered_qty > 0 ? Math.min(100, Math.round(((item.received_qty || item.phase_completed_qty || 0) / item.ordered_qty) * 100)) : 0;
-                                return (
-                                  <tr
-                                    key={item.id}
-                                    style={{
-                                      borderBottom: `1px solid ${rowBorder}`,
-                                      borderLeft: `4px solid ${rygAccent}`,
-                                      background: rowBg,
-                                    }}
-                                  >
-                                    <td style={{ padding: '9px 12px' }}>
-                                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, color: '#0F172A' }}>
-                                        {item.is_urgent && (
-                                          <span style={{ padding: '1px 5px', borderRadius: 4, background: '#FEE2E2', color: '#B91C1C', fontWeight: 800, fontSize: 10 }}>U</span>
-                                        )}
-                                        <span>{item.drawing_number}</span>
-                                      </div>
-                                      <div style={{ color: '#475569', fontSize: 11.5, marginTop: 1 }}>{item.item_name}</div>
-                                      <div style={{ color: '#94A3B8', fontSize: 11, marginTop: 1 }}>
-                                        PO {item.po_number}{item.line_number ? ` #${item.line_number}` : ''}
-                                        {trackerGroupBy === 'responsible' ? ` · ${item.client_name}` : ''}
-                                      </div>
-                                    </td>
-                                    <td style={{ padding: '9px 10px', whiteSpace: 'nowrap', minWidth: 82 }}>
-                                      <div style={{ fontWeight: 700, color: '#0F172A' }}>{item.ordered_qty} pcs</div>
-                                      <div style={{ height: 4, borderRadius: 4, background: '#E2E8F0', marginTop: 4, overflow: 'hidden', width: 64 }}>
-                                        <div style={{ width: `${progressPct}%`, height: '100%', background: item.received_qty === item.ordered_qty ? '#16A34A' : '#3B82F6' }} />
-                                      </div>
-                                    </td>
-                                    <td style={{ padding: '9px 10px', whiteSpace: 'nowrap' }}>
-                                      {trackerGroupBy === 'responsible' && (
-                                        <div style={{ fontSize: 11, fontWeight: 700, color: '#334155', marginBottom: 2 }}>
-                                          {item.phase_name} · {item.days_in_phase ?? 0}d held
-                                        </div>
-                                      )}
-                                      <div style={{ fontWeight: 600, color: '#0F172A' }}>{formatDDMMYYYY(item.delivery_date)}</div>
-                                      <span style={{ display: 'inline-block', marginTop: 2, padding: '1px 6px', borderRadius: 99, fontSize: 10.5, fontWeight: 700, background: badge.bg, color: badge.color, border: `1px solid ${badge.border}` }}>
-                                        {item.phase_is_terminal ? 'Delivered' : item.days_remaining < 0 ? `${Math.abs(item.days_remaining)}d overdue` : `${item.days_remaining}d left`}
-                                      </span>
-                                    </td>
-                                    <td style={{ padding: '9px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                                      <div style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
-                                        {trackerGroupBy === 'responsible' && !item.phase_is_terminal && (
-                                          <button
-                                            type="button"
-                                            onClick={() => openReminderModal(item)}
-                                            title="Send Reminder"
-                                            style={{ padding: '5px 7px', borderRadius: 7, border: '1px solid #FDE68A', background: '#FFFBEB', color: '#B45309', cursor: 'pointer' }}
-                                          >
-                                            <Bell size={12.5} />
-                                          </button>
-                                        )}
-                                        <button
-                                          type="button"
-                                          onClick={() => setDetailItemId(item.id)}
-                                          style={{ padding: '5px 10px', borderRadius: 7, border: '1px solid #CBD5E1', background: '#FFFFFF', color: '#1D4ED8', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}
-                                        >
-                                          Details
-                                        </button>
-                                      </div>
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
+          {activeTab === 'entries' && <section className="ppc-orders-workspace">
+            <PPCOrdersTable
+              items={items} phases={phases} loading={loading}
+              filterKey={JSON.stringify([search, clientFilter, vendorFilter, respFilter, urgentOnly, outsourcedOnly])}
+              onOpenItem={setDetailItemId} onEdit={openEditOrder} onReminder={openReminderModal}
+              onPhaseQty={(item) => openPhaseQtyModal(item, (item.phase_routes || []).find((step) => step.phase === item.current_phase) || null)}
+              onHistory={setHistoryItem}
+              urgentOnly={urgentOnly} onUrgentChange={setUrgentOnly}
+            />
+          </section>}
 
           {/* TAB 2: AI INSIGHTS */}
           {activeTab === 'planner' && (
@@ -1897,6 +1404,11 @@ export default function POManagerPage() {
                 <input type="text" value={orderForm.tally_voucher_no} onChange={(e) => setOrderForm({ ...orderForm, tally_voucher_no: e.target.value })} style={inputStyle} />
               </div>
 
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>{editingItem ? 'Current Phase Deadline' : 'First Phase Deadline (optional)'}</label>
+                <input type="date" value={orderForm.phase_deadline} onChange={(e) => setOrderForm({ ...orderForm, phase_deadline: e.target.value })} style={inputStyle} />
+              </div>
+
               {editingItem && (
                 <>
                   <div>
@@ -1912,10 +1424,6 @@ export default function POManagerPage() {
                     <select value={orderForm.current_phase} onChange={(e) => setOrderForm({ ...orderForm, current_phase: e.target.value })} style={inputStyle}>
                       {phases.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                     </select>
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 600 }}>Phase Deadline (Auto if blank)</label>
-                    <input type="date" value={orderForm.phase_deadline} onChange={(e) => setOrderForm({ ...orderForm, phase_deadline: e.target.value })} style={inputStyle} />
                   </div>
                   <div>
                     <label style={{ fontSize: 12, fontWeight: 600 }}>Responsible Person</label>
@@ -2338,10 +1846,12 @@ export default function POManagerPage() {
         const item = detailItem;
         const badge = URGENCY_BADGES[item.urgency_bucket] || URGENCY_BADGES.on_track;
         const pct = item.ordered_qty > 0 ? Math.min(100, Math.round((item.received_qty / item.ordered_qty) * 100)) : 0;
-        const phaseCompleted = item.phase_completed_qty || 0;
+        const phaseCompleted = getPhaseCompletion(item).completed;
         const phasePct = item.ordered_qty > 0 ? Math.min(100, Math.round((phaseCompleted / item.ordered_qty) * 100)) : 0;
         const daysIn = item.days_in_phase ?? 0;
         const rem = item.phase_days_remaining;
+        const timing = getPhaseTiming(item);
+        const phaseRisk = getPhaseRisk(item);
         let subText = daysIn === 0 ? 'Started today' : `Day ${daysIn}`;
         if (rem !== null && rem !== undefined) {
           if (rem < 0) subText += ` · ${Math.abs(rem)}d late`;
@@ -2378,6 +1888,8 @@ export default function POManagerPage() {
                   {!item.phase_is_terminal && (
                     <div style={{ fontSize: 11.5, fontWeight: item.is_phase_overdue ? 700 : 500, color: item.is_phase_overdue ? '#B91C1C' : '#64748B', marginTop: 2 }}>
                       {subText}
+                      <PhaseTimingProgress timing={timing} />
+                      {phaseRisk && <span className={`ppc-status-badge ppc-status-${phaseRisk.tone}`}>{phaseRisk.label}</span>}
                     </div>
                   )}
                 </div>
@@ -2579,4 +2091,15 @@ export default function POManagerPage() {
       )}
     </>
   );
+}
+
+
+function PhaseTimingProgress({ timing }) {
+  if (timing.status === 'unplanned') return null;
+  const used = timing.time_used_percent;
+  const qty = timing.completion_percent;
+  return <div className={`ppc-phase-timing ppc-phase-timing-${timing.status}`} title={timing.allocated_days == null ? 'No phase time plan' : `${timing.elapsed_days} of ${timing.allocated_days} planned calendar days used`}>
+    <div>{used == null ? timing.allocated_days === 0 ? 'Same-day plan' : 'Time not planned' : `${Math.round(used)}% time`} <span aria-hidden="true">/</span> {qty == null ? 'Qty not set' : `${Math.round(qty)}% qty`}</div>
+    {used != null && <div className="ppc-phase-time-track" role="meter" aria-label="Allocated phase time used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.round(used))} aria-valuetext={`${Math.round(used)}% of allocated time used`}><span style={{ width: `${Math.min(100, Math.max(0, used))}%` }} /></div>}
+  </div>;
 }

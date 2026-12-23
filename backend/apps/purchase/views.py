@@ -9,10 +9,12 @@ import openpyxl
 import requests
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import Max, ProtectedError, Q
+from django.db.models import Case, CharField, Exists, F, Func, IntegerField, Max, OuterRef, ProtectedError, Q, Value, When
+from django.db.models.functions import Lower
 from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import status, viewsets
@@ -24,6 +26,7 @@ from apps.parts.models import InspectionTemplate, Part
 from apps.users.permissions import HasAccess
 
 from .models import ClientParty, POItemPhaseLog, POPhaseRoute, ProductionPhase, PurchaseOrderItem, Vendor
+from .punctuality import capture, snapshot, track_action_change, track_bulk_change, track_serializer_change
 from .serializers import (
     ClientPartySerializer,
     ProductionPhaseSerializer,
@@ -146,6 +149,33 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             .all()
         )
         p = self.request.query_params
+        lookup = (p.get('lookup') or '').strip()[:120]
+        if lookup:
+            normalized = re.sub(r'[\s-]+', '', lookup).lower()
+            if not normalized:
+                return qs.none()
+            def compact(field):
+                return Lower(Func(F(field), Value(r'[\s-]+'), Value(''), Value('g'), function='REGEXP_REPLACE', output_field=CharField()))
+            owners = POPhaseRoute.objects.filter(po_item_id=OuterRef('pk')).annotate(_owner=compact('responsible_person'))
+            qs = qs.annotate(_lookup_po=compact('po_number'), _lookup_drawing=compact('drawing_number'),
+                _lookup_part=compact('item_name'), _lookup_owner=compact('responsible_person'),
+                _route_owner_match=Exists(owners.filter(_owner__contains=normalized)),
+                _route_owner_exact=Exists(owners.filter(_owner=normalized)))
+            qs = qs.filter(Q(_lookup_po__contains=normalized) | Q(_lookup_drawing__contains=normalized)
+                | Q(_lookup_part__contains=normalized) | Q(_lookup_owner__contains=normalized) | Q(_route_owner_match=True))
+            qs = qs.annotate(_lookup_rank=Case(
+                When(_lookup_po=normalized, then=Value(0)),
+                When(_lookup_drawing=normalized, then=Value(1)),
+                When(_lookup_part=normalized, then=Value(2)),
+                When(Q(_lookup_owner=normalized) | Q(_route_owner_exact=True), then=Value(3)),
+                When(_lookup_po__contains=normalized, then=Value(4)),
+                When(_lookup_drawing__contains=normalized, then=Value(5)),
+                When(_lookup_part__contains=normalized, then=Value(6)),
+                default=Value(7), output_field=IntegerField(),
+            )).order_by('_lookup_rank', 'po_number', 'client_id', 'line_number', 'id')
+        po_number = (p.get('po_number') or '').strip()
+        if po_number:
+            qs = qs.filter(po_number__icontains=po_number)
         q = (p.get('search') or '').strip()
         if q:
             qs = qs.filter(
@@ -194,7 +224,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 current_phase__is_terminal=False,
                 delivery_date__gt=today + timedelta(days=15),
             )
-        return qs.order_by('delivery_date', '-is_urgent', 'po_number', 'id')
+        return qs if lookup else qs.order_by('delivery_date', '-is_urgent', 'po_number', 'id')
 
     def _link_part(self, drawing_number):
         if not drawing_number:
@@ -265,6 +295,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 route.vendors.set(vendor_objs)
             seq += 1
 
+    @track_serializer_change
     def perform_create(self, serializer):
         drg = serializer.validated_data.get('drawing_number', '')
         part = serializer.validated_data.get('part') or self._link_part(drg)
@@ -321,6 +352,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             changed_by=self.request.user,
         )
 
+    @track_serializer_change
     def perform_update(self, serializer):
         old_item = self.get_object()
         old_phase = old_item.current_phase
@@ -454,6 +486,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 pass
 
     @action(detail=True, methods=['post'])
+    @track_action_change
     def update_phase_qty(self, request, pk=None):
         """Update how many parts completed a phase, forward partial batches, and optionally hand over."""
         item = self.get_object()
@@ -688,6 +721,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
         })
 
     @action(detail=False, methods=['post'])
+    @track_bulk_change
     def bulk_update(self, request):
         ids = request.data.get('ids') or []
         if not ids:
@@ -731,6 +765,63 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                     changed_by=request.user,
                 )
         return Response({'updated_count': len(items)})
+
+    @action(detail=False, methods=['get'])
+    def punctuality(self, request):
+        from datetime import date
+        from .models import POPunctualityCommitment
+        from .punctuality import summarize
+        today = timezone.localdate()
+        month = today.replace(day=1)
+        for _ in range(5):
+            month = (month - timedelta(days=1)).replace(day=1)
+        try:
+            start = date.fromisoformat(request.query_params.get('start', month.isoformat()))
+            end = date.fromisoformat(request.query_params.get('end', today.isoformat()))
+            minimum = int(request.query_params.get('minimum', '5'))
+            source = request.query_params.get('source', 'recorded')
+            scope = request.query_params.get('scope')
+            if scope not in (None, 'customer', 'phase', 'person'):
+                raise ValueError
+            if start > end or (end - start).days > 1096 or not 1 <= minimum <= 100 or source not in ('recorded', 'demo', 'local'):
+                raise ValueError
+            context_client = request.query_params.get('context_client')
+            if context_client:
+                context_client = int(context_client)
+            person = (request.query_params.get('person') or '').strip().casefold()
+            if len(person) > 120:
+                raise ValueError
+            client = request.query_params.get('client')
+            phase = request.query_params.get('phase')
+            if client:
+                client = int(client)
+            if phase:
+                phase = int(phase)
+        except (ValueError, TypeError):
+            return Response({'error': 'Use valid dates (up to 3 years), a source of recorded/demo, and a minimum sample count from 1 to 100.'}, status=400)
+        if source == 'local':
+            database = settings.DATABASES['default']
+            local_enabled = settings.DEBUG and database.get('HOST') in ('localhost', '127.0.0.1', '::1') and database.get('NAME', '').startswith('ledger_store_po_local') and str(database.get('PORT') or '5432') == '5432'
+            if local_enabled:
+                records = POPunctualityCommitment.objects.filter(Q(source='recorded') | Q(source='demo', key__startswith='local-history-') | Q(source='demo', po_item__notes__startswith='[LOCAL-PPC-FIXTURE]'))
+            else:
+                records = POPunctualityCommitment.objects.filter(source='recorded')
+        else:
+            records = POPunctualityCommitment.objects.filter(source=source)
+        if context_client:
+            records = records.filter(client_key=context_client)
+        options = {'customers': list(records.filter(scope='customer').values('client_key', 'client_name').distinct()), 'phases': list(records.filter(scope='phase').values('phase_key', 'phase_name').distinct())}
+        people = {name.strip().casefold(): name.strip() for name in records.filter(scope='phase').values_list('responsible_person', flat=True) if name.strip()}
+        options['people'] = [{'key': key, 'name': name} for key, name in sorted(people.items())]
+        all_records = list(records.filter(due_date__gte=start, due_date__lte=min(end, today - timedelta(days=1))))
+        global_result = summarize(all_records, start, end, today, minimum)
+        selected = [record for record in all_records if (not scope or record.scope == ('phase' if scope == 'person' else scope)) and (scope != 'person' or record.responsible_person.strip()) and (not client or record.client_key == client) and (not phase or record.phase_key == phase) and (not person or record.responsible_person.strip().casefold() == person)]
+        result = summarize(selected, start, end, today, minimum)
+        result['customers'] = global_result['customers']
+        result['phases'] = global_result['phases']
+        result['people'] = global_result['people']
+        result.update({'source': source, 'options': options, 'has_demo': POPunctualityCommitment.objects.filter(source='demo').exists(), 'has_recorded': POPunctualityCommitment.objects.filter(source='recorded').exists(), 'baseline_excluded': POPunctualityCommitment.objects.filter(source='baseline').count()})
+        return Response(result)
 
     @action(detail=False, methods=['get'])
     def summary(self, request):
@@ -1044,6 +1135,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                         remarks=f'Imported from {upload.name} ({sheet_name})',
                         changed_by=request.user,
                     )
+                    capture(None, snapshot(item), timezone.now())
                     created_count += 1
 
         return Response({
@@ -1106,6 +1198,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 'phase_name': i.current_phase.name if i.current_phase else '',
                 'days_in_phase': i.days_in_phase,
                 'is_phase_overdue': i.is_phase_overdue,
+                'phase_timing_status': i.phase_timing['status'],
                 'vendor_name': i.vendor.name if i.vendor else 'In-House',
                 'responsible_person': i.responsible_person or '',
                 'is_urgent': i.is_urgent,
@@ -1357,6 +1450,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                 'phase_name': i.current_phase.name if i.current_phase else '',
                 'days_in_phase': i.days_in_phase,
                 'is_phase_overdue': i.is_phase_overdue,
+                'phase_timing_status': i.phase_timing['status'],
                 'vendor_name': i.vendor.name if i.vendor else 'In-House',
                 'responsible_person': i.responsible_person or '',
                 'is_urgent': i.is_urgent,
@@ -1380,7 +1474,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             if 'overdue' in q_low or 'late' in q_low or 'fire' in q_low or 'critical' in q_low:
                 matched_rows = [r for r in rows if r['days_remaining'] < 0 or r['is_urgent'] or r['days_remaining'] <= 2]
             elif 'stuck' in q_low or 'hold' in q_low or 'long' in q_low:
-                matched_rows = sorted([r for r in rows if r['is_phase_overdue'] or r['days_in_phase'] >= 3], key=lambda x: -x['days_in_phase'])
+                matched_rows = sorted([r for r in rows if r['phase_timing_status'] in ('warning', 'today', 'overdue')], key=lambda x: -x['days_in_phase'])
             elif 'vendor' in q_low or 'outsource' in q_low or 'bottleneck' in q_low:
                 matched_rows = [r for r in rows if r['vendor_name'] != 'In-House']
             else:
@@ -1534,6 +1628,7 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
         })
 
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    @track_action_change
     def handover_phase(self, request, pk=None):
         """Allow the responsible user to move partial or full batches to the next phase & notify next person."""
         item = self.get_object()

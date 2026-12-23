@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { canOpenPath } from '../utils/access';
 import Header from '../components/layout/Header';
 import Breadcrumbs from '../components/layout/Breadcrumbs';
-import { Package, ArrowRight, Store, ClipboardList } from 'lucide-react';
+import { Package, ArrowRight, Store } from 'lucide-react';
 
 export default function StoreModulePage() {
   const navigate = useNavigate();
@@ -22,18 +22,6 @@ export default function StoreModulePage() {
       iconColor: '#16A34A',
       actionText: 'Open Inventory Management',
       link: '/inventory',
-    },
-    {
-      id: 'po-manager',
-      title: 'PO Manager',
-      badge: 'Orders, Phases & Delivery Load',
-      badgeBg: '#EFF6FF',
-      badgeColor: '#1D4ED8',
-      icon: ClipboardList,
-      iconBg: '#DBEAFE',
-      iconColor: '#2563EB',
-      actionText: 'Open PO Manager',
-      link: '/store/po-manager',
     },
   ];
 
