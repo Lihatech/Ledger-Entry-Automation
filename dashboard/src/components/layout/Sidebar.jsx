@@ -97,6 +97,13 @@ const MODULES = [
     items: [],
   },
   {
+    key: 'marketing',
+    label: 'Marketing',
+    icon: TrendingUp,
+    to: '/marketing',
+    items: [],
+  },
+  {
     key: 'store',
     label: 'Store',
     icon: Store,
@@ -115,13 +122,6 @@ const MODULES = [
     label: 'Development',
     icon: Cpu,
     to: '/development',
-    items: [],
-  },
-  {
-    key: 'marketing',
-    label: 'Marketing',
-    icon: TrendingUp,
-    to: '/marketing',
     items: [],
   },
   {
