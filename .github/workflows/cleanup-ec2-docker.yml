@@ -1,0 +1,48 @@
+name: Cleanup EC2 Docker Storage
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Clean unused Docker storage on EC2
+        shell: bash
+        env:
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          set -euo pipefail
+          test -n "$EC2_SSH_KEY"
+          test -n "$EC2_KNOWN_HOSTS"
+          test -n "$EC2_HOST"
+          test -n "$EC2_USER"
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$EC2_SSH_KEY" > "$HOME/.ssh/ledger-deploy-key"
+          chmod 600 "$HOME/.ssh/ledger-deploy-key"
+          printf '%s\n' "$EC2_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 644 "$HOME/.ssh/known_hosts"
+          ssh -i "$HOME/.ssh/ledger-deploy-key" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            "$EC2_USER@$EC2_HOST" 'bash -se' <<'REMOTE'
+          set -Eeuo pipefail
+          echo '--- before ---'
+          df -h / /var/lib/docker || true
+          sudo docker system df || true
+          echo '--- removing stopped containers and unused images/build cache (volumes preserved) ---'
+          sudo docker container prune -f
+          sudo docker image prune -af
+          sudo docker builder prune -af
+          sudo journalctl --vacuum-time=14d || true
+          echo '--- after ---'
+          df -h / /var/lib/docker
+          sudo docker system df
+          REMOTE
