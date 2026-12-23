@@ -2580,7 +2580,7 @@ class DowntimeReportViewSet(viewsets.ModelViewSet):
             'production_report__machine',
             'production_report__operator',
             'created_by'
-        ).order_by('production_report__date', 'production_report__shift', 'production_report__machine__machine_code')
+        ).order_by('-production_report__date', '-production_report__id', 'production_report__shift', 'production_report__machine__machine_code')
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
