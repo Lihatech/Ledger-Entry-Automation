@@ -45,6 +45,7 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    environment: ledger-entry-automation / production
     permissions:
       contents: read
 
