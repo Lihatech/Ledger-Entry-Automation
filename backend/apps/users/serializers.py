@@ -183,12 +183,12 @@ class UserProfileSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'username', 'email', 'is_email_verified', 'first_name', 'last_name',
             'employee_id', 'role', 'role_name', 'permissions', 'access_grants', 'access_denials',
-            'assigned_shift', 'assigned_shift_display', 'phone', 'plant', 'plant_name',
+            'assigned_shift', 'assigned_shift_display', 'phone', 'plant', 'plant_id', 'plant_name',
             'profile_photo', 'profile_photo_url', 'is_active', 'date_joined', 'created_at',
         ]
         read_only_fields = ['id', 'username', 'date_joined', 'created_at', 'is_email_verified',
                             'role', 'role_name', 'permissions', 'access_grants', 'access_denials',
-                            'assigned_shift', 'is_active']
+                            'assigned_shift', 'plant_id', 'is_active']
 
     def update(self, instance, validated_data):
         new_email = validated_data.get('email', instance.email)

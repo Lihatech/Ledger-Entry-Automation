@@ -92,7 +92,7 @@ function ProtectedLayout({ children, pendingCount }) {
     </div>
   );
 
-  const effectivePlantId = user?.plant_id || PLANT_ID;
+  const effectivePlantId = user?.plant_id || user?.plant || PLANT_ID;
 
   return (
     <WebSocketProvider plantId={effectivePlantId}>
