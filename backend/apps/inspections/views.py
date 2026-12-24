@@ -2696,7 +2696,8 @@ class DowntimeReportViewSet(viewsets.ModelViewSet):
             'production_report__machine',
             'created_by'
         ).filter(
-            production_report__date__gte=since_date   # ← limit to recent records
+            production_report__date__gte=since_date,   # ← limit to recent records
+            status='COMPLETED',
         ).order_by('-production_report__date')
 
         date_groups = {}

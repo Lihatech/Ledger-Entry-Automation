@@ -367,7 +367,8 @@ export default function DowntimeReportsPage() {
     );
   });
 
-  const allCompleted = reports.length > 0 && reports.every((r) => r.status === 'COMPLETED');
+  const pendingReports = reports.filter((r) => r.status !== 'COMPLETED');
+  const allCompleted = reports.length > 0 && pendingReports.length === 0;
 
   // Shared downtime screen for both view and manage access.
   return (
@@ -471,12 +472,16 @@ export default function DowntimeReportsPage() {
                   <RefreshCw size={22} className="spin" style={{ marginBottom: '8px' }} />
                   <div style={{ fontSize: '12px', fontWeight: '600' }}>Loading submitted Daily Production Reports...</div>
                 </div>
-              ) : reports.length === 0 ? (
+              ) : pendingReports.length === 0 ? (
                 <div style={{ padding: '40px', textAlign: 'center', color: '#64748B' }}>
                   <AlertCircle size={24} color="#94A3B8" style={{ marginBottom: '8px' }} />
-                  <h3 style={{ fontSize: '14px', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>No Submitted Production Reports Found</h3>
+                  <h3 style={{ fontSize: '14px', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>
+                    {reports.length === 0 ? 'No Submitted Production Reports Found' : 'No Pending Downtime Reports'}
+                  </h3>
                   <p style={{ fontSize: '11px', color: '#64748B' }}>
-                    There are no submitted Daily Production Reports matching the selected filters.
+                    {reports.length === 0
+                      ? 'There are no submitted Daily Production Reports matching the selected filters.'
+                      : 'All downtime reports have been submitted. Check the Downtime Report History tab to review or export them.'}
                   </p>
                 </div>
               ) : (
@@ -487,6 +492,8 @@ export default function DowntimeReportsPage() {
                     <thead style={{ backgroundColor: '#B0E0E6', color: '#0F172A', fontWeight: '700' }}>
                       <tr>
                         <th rowSpan={2} style={{ padding: '5px 2px', border: '1px solid #94A3B8', width: '28px' }}>SR. NO.</th>
+                        <th rowSpan={2} style={{ padding: '5px 2px', border: '1px solid #94A3B8', width: '74px' }}>DATE</th>
+                        <th rowSpan={2} style={{ padding: '5px 2px', border: '1px solid #94A3B8', width: '44px' }}>SHIFT</th>
                         <th rowSpan={2} style={{ padding: '5px 2px', border: '1px solid #94A3B8', width: '58px' }}>MACHINE NO.</th>
                         <th rowSpan={2} style={{ padding: '5px 2px', border: '1px solid #94A3B8', width: '85px' }}>OPERATOR NAME</th>
                         <th rowSpan={2} style={{ padding: '5px 2px', border: '1px solid #94A3B8', width: '42px' }}>TARGET</th>
@@ -536,7 +543,7 @@ export default function DowntimeReportsPage() {
 
                     {/* TABLE BODY */}
                     <tbody>
-                      {reports.map((r, idx) => {
+                      {pendingReports.map((r, idx) => {
                         const rowTotal = getRowTotal(r);
                         const isSubmitted = r.status === 'COMPLETED';
 
@@ -553,6 +560,12 @@ export default function DowntimeReportsPage() {
 
                             <td style={{ padding: '4px 2px', border: '1px solid #CBD5E1', backgroundColor: '#F1F5F9', fontWeight: '700', color: '#475569' }}>
                               {idx + 1}
+                            </td>
+                            <td style={{ padding: '4px 4px', border: '1px solid #CBD5E1', backgroundColor: '#F1F5F9', fontWeight: '700', color: '#334155', whiteSpace: 'nowrap' }}>
+                              {r.date || '-'}
+                            </td>
+                            <td style={{ padding: '4px 4px', border: '1px solid #CBD5E1', backgroundColor: '#F1F5F9', fontWeight: '700', color: '#0284C7', whiteSpace: 'nowrap' }}>
+                              {r.shift === 'General' ? 'General' : (r.shift || '-')}
                             </td>
                             <td style={{ padding: '4px 2px', border: '1px solid #CBD5E1', backgroundColor: '#F1F5F9', fontWeight: '800', color: '#0F172A' }}>
                               <div>{r.machine_code || r.machine}</div>
