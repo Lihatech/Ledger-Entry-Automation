@@ -1,4 +1,4 @@
-name: Build Railway Staging APK
+name: Ledger Automation APK Build (Manual)
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
       api_base_url:
         description: Railway staging API base URL
         required: true
-        default: https://ledger-entry-automation-production-57f6bc6c.up.railway.app/api
+        default: https://backend-production-6d4274ff.up.railway.app/api
         type: string
 
 jobs:

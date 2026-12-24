@@ -1,4 +1,4 @@
-name: Publish Railway Staging Mobile Update
+name: Ledger Automation APK Build & Publish
 
 on:
   push:
@@ -17,7 +17,7 @@ on:
       api_base_url:
         description: Railway staging API base URL
         required: true
-        default: https://ledger-entry-automation-production-57f6bc6c.up.railway.app/api
+        default: https://backend-production-6d4274ff.up.railway.app/api
         type: string
       logo_url:
         description: Optional company logo URL to include in the build
@@ -108,7 +108,7 @@ jobs:
       - name: Build signed Railway APK
         working-directory: mobile
         env:
-          API_BASE_URL: ${{ inputs.api_base_url || 'https://ledger-entry-automation-production-57f6bc6c.up.railway.app/api' }}
+          API_BASE_URL: ${{ inputs.api_base_url || 'https://backend-production-6d4274ff.up.railway.app/api' }}
         run: |
           flutter build apk --release \
             --build-number "${{ steps.version.outputs.version_code }}" \
