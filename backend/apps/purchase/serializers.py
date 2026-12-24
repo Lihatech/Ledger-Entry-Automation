@@ -145,7 +145,7 @@ class PurchaseOrderItemSerializer(serializers.ModelSerializer):
 
     def get_vendor_name(self, obj):
         if obj.current_phase_id:
-            routes = list(obj.phase_routes.filter(phase_id=obj.current_phase_id))
+            routes = [route for route in obj.phase_routes.all() if route.phase_id == obj.current_phase_id]
             if routes:
                 names = []
                 for route in routes:

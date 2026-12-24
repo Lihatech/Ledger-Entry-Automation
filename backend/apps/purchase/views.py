@@ -13,7 +13,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import Case, CharField, Exists, F, Func, IntegerField, Max, OuterRef, ProtectedError, Q, Value, When
+from django.db.models import Case, CharField, Exists, F, Func, IntegerField, Max, OuterRef, Prefetch, ProtectedError, Q, Value, When
 from django.db.models.functions import Lower
 from django.http import HttpResponse
 from django.utils import timezone
@@ -148,6 +148,9 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
             .prefetch_related('logs__from_phase', 'logs__to_phase', 'logs__changed_by')
             .all()
         )
+        if self.request.method in ('GET', 'HEAD', 'OPTIONS'):
+            qs = qs.prefetch_related(Prefetch('phase_routes',
+                queryset=POPhaseRoute.objects.select_related('phase', 'vendor').prefetch_related('vendors')))
         p = self.request.query_params
         lookup = (p.get('lookup') or '').strip()[:120]
         if lookup:
