@@ -88,12 +88,15 @@ class _ReportSheetScreenState extends State<ReportSheetScreen> {
 
         final listToUse = matchingToday.isNotEmpty ? matchingToday : sessions;
 
-        // Group by operation so user can toggle between OP 10, OP 20, OP 30
+        // Group by report_group_id (or operation name/template) so first_piece & hourly don't duplicate
         final Map<String, dynamic> opMap = {};
         for (final s in listToUse) {
+          final rgId = s['report_group_id']?.toString() ?? '';
+          final tName = s['template_name']?.toString() ?? '';
           final tid = s['template_id']?.toString() ?? s['template_version']?.toString() ?? s['session_id']?.toString() ?? '';
-          if (tid.isNotEmpty && !opMap.containsKey(tid)) {
-            opMap[tid] = s;
+          final opKey = rgId.isNotEmpty ? 'rg:$rgId' : (tName.isNotEmpty ? 'name:$tName' : tid);
+          if (opKey.isNotEmpty && !opMap.containsKey(opKey)) {
+            opMap[opKey] = s;
           }
         }
         final opsList = opMap.values.toList();
@@ -334,9 +337,12 @@ class _ReportSheetScreenState extends State<ReportSheetScreen> {
                         ),
                         ..._todaySessions.map((s) {
                           final sId = s['session_id']?.toString() ?? '';
+                          final rgId = s['report_group_id']?.toString() ?? '';
+                          final activeRgId = _sessionDoc?['report_group_id']?.toString() ?? '';
                           final v = s['template_version']?.toString() ?? '';
                           final name = s['template_name']?.toString() ?? (v.isNotEmpty ? 'Op $v' : 'Op');
-                          final isSelected = sId == _activeSessionId;
+                          final isSelected = sId == _activeSessionId ||
+                              (rgId.isNotEmpty && activeRgId.isNotEmpty && rgId == activeRgId);
                           return Padding(
                             padding: const EdgeInsets.only(right: 6),
                             child: ChoiceChip(
