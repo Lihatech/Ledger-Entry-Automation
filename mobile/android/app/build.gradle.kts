@@ -58,6 +58,16 @@ android {
             signingConfig = signingConfigs.findByName("release")
         }
     }
+
+    flavorDimensions += "env"
+    productFlavors {
+        create("railway") {
+            dimension = "env"
+        }
+        create("aws") {
+            dimension = "env"
+        }
+    }
 }
 
 kotlin {

@@ -55,12 +55,12 @@ jobs:
 
       - name: Build staging APK
         working-directory: mobile
-        run: flutter build apk --release --dart-define=API_BASE_URL="${{ inputs.api_base_url }}"
+        run: flutter build apk --release --flavor railway --dart-define=API_BASE_URL="${{ inputs.api_base_url }}"
 
       - name: Upload staging APK
         uses: actions/upload-artifact@v4
         with:
           name: Inspection_Hub_Railway_Staging
-          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+          path: mobile/build/app/outputs/flutter-apk/app-railway-release.apk
           retention-days: 30
           if-no-files-found: error

@@ -26,6 +26,15 @@ on:
         required: false
         default: false
         type: boolean
+      release_type:
+        description: 'Release mode (auto = patch for Dart changes, full_apk = new base APK)'
+        required: false
+        default: auto
+        type: choice
+        options:
+          - auto
+          - full_apk
+          - patch
 
 concurrency:
   group: mobile-release-publish
@@ -40,6 +49,11 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Setup Shorebird
+        uses: shorebirdtech/setup-shorebird@v1
 
       - uses: subosito/flutter-action@v2
         with:
@@ -68,13 +82,83 @@ jobs:
             echo "storeFile=release-keystore.jks"
           } > mobile/android/key.properties
 
-      - name: Build signed APK
-        working-directory: mobile
+      - name: Determine release vs patch
+        id: mode
+        shell: bash
+        env:
+          MOBILE_RELEASES_ENDPOINT: ${{ secrets.MOBILE_RELEASES_ENDPOINT }}
+          MOBILE_RELEASES_BUCKET: ${{ secrets.MOBILE_RELEASES_BUCKET }}
+          MOBILE_RELEASES_REGION: ${{ secrets.MOBILE_RELEASES_REGION }}
+          MOBILE_RELEASES_ACCESS_KEY_ID: ${{ secrets.MOBILE_RELEASES_ACCESS_KEY_ID }}
+          MOBILE_RELEASES_SECRET_ACCESS_KEY: ${{ secrets.MOBILE_RELEASES_SECRET_ACCESS_KEY }}
+          INPUT_MODE: ${{ inputs.release_type || 'auto' }}
         run: |
-          flutter pub get
-          flutter build apk --release --dart-define=API_BASE_URL=https://ledgerautomation.duckdns.org/api --dart-define=SENTRY_DSN=https://10c9de2439f439ae8a020750049ef8ca@o4512253878992896.ingest.de.sentry.io/4512253900161104
+          pip install -q boto3
+          LATEST_VER=$(python - <<'PY'
+          import json, os, boto3
+          from botocore.config import Config
+          try:
+              s3 = boto3.client(
+                  "s3",
+                  endpoint_url=os.environ["MOBILE_RELEASES_ENDPOINT"],
+                  aws_access_key_id=os.environ["MOBILE_RELEASES_ACCESS_KEY_ID"],
+                  aws_secret_access_key=os.environ["MOBILE_RELEASES_SECRET_ACCESS_KEY"],
+                  region_name=os.environ.get("MOBILE_RELEASES_REGION", "auto"),
+                  config=Config(s3={"addressing_style": "path"}),
+              )
+              obj = s3.get_object(Bucket=os.environ["MOBILE_RELEASES_BUCKET"], Key="android/latest.json")
+              data = json.loads(obj["Body"].read().decode("utf-8"))
+              print(f"{data['versionName']}+{data['versionCode']}")
+          except Exception:
+              print("")
+          PY
+          )
+          echo "latest_release_version=$LATEST_VER" >> "$GITHUB_OUTPUT"
+
+          if [ "$INPUT_MODE" = "full_apk" ]; then
+            echo "action=release" >> "$GITHUB_OUTPUT"
+          elif [ "$INPUT_MODE" = "patch" ]; then
+            echo "action=patch" >> "$GITHUB_OUTPUT"
+          elif [ -z "$LATEST_VER" ]; then
+            echo "action=release" >> "$GITHUB_OUTPUT"
+          else
+            CHANGED=$(git diff --name-only HEAD~1 HEAD -- mobile/pubspec.yaml mobile/pubspec.lock mobile/android mobile/shorebird.yaml || true)
+            if [ -n "$CHANGED" ]; then
+              echo "action=release" >> "$GITHUB_OUTPUT"
+            else
+              echo "action=patch" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      - name: Build Shorebird AWS release APK
+        if: steps.mode.outputs.action == 'release'
+        working-directory: mobile
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          shorebird release android \
+            --flavor aws \
+            --artifact apk \
+            --flutter-version=3.44.6 \
+            --no-confirm \
+            -- \
+            --dart-define=API_BASE_URL=https://ledgerautomation.duckdns.org/api --dart-define=SENTRY_DSN=https://10c9de2439f439ae8a020750049ef8ca@o4512253878992896.ingest.de.sentry.io/4512253900161104
+
+      - name: Publish Shorebird AWS OTA patch (silent update)
+        if: steps.mode.outputs.action == 'patch'
+        working-directory: mobile
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          shorebird patch android \
+            --flavor aws \
+            --release-version="${{ steps.mode.outputs.latest_release_version }}" \
+            --no-confirm \
+            -- \
+            --dart-define=API_BASE_URL=https://ledgerautomation.duckdns.org/api --dart-define=SENTRY_DSN=https://10c9de2439f439ae8a020750049ef8ca@o4512253878992896.ingest.de.sentry.io/4512253900161104
 
       - name: Publish APK to release storage
+        if: steps.mode.outputs.action == 'release'
         env:
           MOBILE_RELEASES_ENDPOINT: ${{ secrets.MOBILE_RELEASES_ENDPOINT }}
           MOBILE_RELEASES_BUCKET: ${{ secrets.MOBILE_RELEASES_BUCKET }}
@@ -85,19 +169,19 @@ jobs:
           RELEASE_NOTES: ${{ inputs.release_notes }}
           MANDATORY: ${{ inputs.mandatory || false }}
         run: |
-          pip install boto3
           if [ -z "$RELEASE_NOTES" ]; then
             RELEASE_NOTES="Automated mobile update from ${GITHUB_SHA::7}."
           fi
           EXTRA_ARGS=()
           if [ "$MANDATORY" = "true" ]; then EXTRA_ARGS+=(--mandatory); fi
           python scripts/publish_mobile_release.py \
-            mobile/build/app/outputs/flutter-apk/app-release.apk \
+            mobile/build/app/outputs/flutter-apk/app-aws-release.apk \
             --release-notes "$RELEASE_NOTES" \
             "${EXTRA_ARGS[@]}"
 
       - uses: actions/upload-artifact@v4
+        if: steps.mode.outputs.action == 'release'
         with:
           name: Inspection_Hub
-          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+          path: mobile/build/app/outputs/flutter-apk/app-aws-release.apk
           retention-days: 30
