@@ -770,23 +770,48 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            Row(
+                                            Text(
+                                              title,
+                                              style: const TextStyle(
+                                                color: Color(0xFF0F172A),
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 15,
+                                              ),
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Wrap(
+                                              spacing: 6,
+                                              runSpacing: 4,
+                                              crossAxisAlignment:
+                                                  WrapCrossAlignment.center,
                                               children: [
-                                                Expanded(
-                                                  child: Text(
-                                                    title,
-                                                    style: const TextStyle(
-                                                      color: Color(0xFF0F172A),
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      fontSize: 15,
-                                                    ),
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
+                                                Text(
+                                                  isInspector
+                                                      ? 'Type: ${t['inspection_type_display'] ?? t['inspection_type']}'
+                                                      : 'Hourly • Slot ${_opActiveSlots[t['id'] ?? 0] ?? 1}/HR Active',
+                                                  style: const TextStyle(
+                                                    color: Color(0xFF64748B),
+                                                    fontSize: 11,
+                                                  ),
+                                                ),
+                                                const Text(
+                                                  '•',
+                                                  style: TextStyle(
+                                                    color: Color(0xFF94A3B8),
+                                                    fontSize: 11,
+                                                  ),
+                                                ),
+                                                Text(
+                                                  '⚡ $paramCount Params',
+                                                  style: const TextStyle(
+                                                    color: Color(0xFF2563EB),
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.bold,
                                                   ),
                                                 ),
                                                 if (cycleTimeMins > 0) ...[
-                                                  const SizedBox(width: 6),
                                                   Container(
                                                     padding:
                                                         const EdgeInsets.symmetric(
@@ -838,74 +863,6 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                                                     ),
                                                   ),
                                                 ],
-                                                if (isPublished) ...[
-                                                  const SizedBox(width: 6),
-                                                  Container(
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 6,
-                                                          vertical: 2,
-                                                        ),
-                                                    decoration: BoxDecoration(
-                                                      color: const Color(
-                                                        0xFFECFDF5,
-                                                      ),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            4,
-                                                          ),
-                                                      border: Border.all(
-                                                        color: const Color(
-                                                          0xFFA7F3D0,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                    child: const Text(
-                                                      'DISPATCHED',
-                                                      style: TextStyle(
-                                                        color: Color(
-                                                          0xFF059669,
-                                                        ),
-                                                        fontSize: 9,
-                                                        fontWeight:
-                                                            FontWeight.bold,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ],
-                                            ),
-                                            const SizedBox(height: 4),
-                                            Wrap(
-                                              spacing: 6,
-                                              runSpacing: 4,
-                                              crossAxisAlignment:
-                                                  WrapCrossAlignment.center,
-                                              children: [
-                                                Text(
-                                                  isInspector
-                                                      ? 'Type: ${t['inspection_type_display'] ?? t['inspection_type']}'
-                                                      : 'Hourly • Slot ${_opActiveSlots[t['id'] ?? 0] ?? 1}/HR Active',
-                                                  style: const TextStyle(
-                                                    color: Color(0xFF64748B),
-                                                    fontSize: 11,
-                                                  ),
-                                                ),
-                                                const Text(
-                                                  '•',
-                                                  style: TextStyle(
-                                                    color: Color(0xFF94A3B8),
-                                                    fontSize: 11,
-                                                  ),
-                                                ),
-                                                Text(
-                                                  '⚡ $paramCount Params',
-                                                  style: const TextStyle(
-                                                    color: Color(0xFF2563EB),
-                                                    fontSize: 11,
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
-                                                ),
                                               ],
                                             ),
                                             if (!isInspector) ...[
