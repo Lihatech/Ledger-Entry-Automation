@@ -15,12 +15,26 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddIndex(
-            model_name='dailyproductionreport',
-            index=models.Index(fields=['status', 'date'], name='daily_produ_status_fabc72_idx'),
-        ),
-        migrations.AddIndex(
-            model_name='dailyproductionreport',
-            index=models.Index(fields=['machine', 'date', 'shift'], name='daily_produ_machine_38b2fd_idx'),
+        migrations.SeparateDatabaseAndState(
+            database_operations=[
+                migrations.RunSQL(
+                    sql='CREATE INDEX IF NOT EXISTS "daily_produ_status_fabc72_idx" ON "daily_production_reports" ("status", "date");',
+                    reverse_sql='DROP INDEX IF EXISTS "daily_produ_status_fabc72_idx";',
+                ),
+                migrations.RunSQL(
+                    sql='CREATE INDEX IF NOT EXISTS "daily_produ_machine_38b2fd_idx" ON "daily_production_reports" ("machine_id", "date", "shift");',
+                    reverse_sql='DROP INDEX IF EXISTS "daily_produ_machine_38b2fd_idx";',
+                ),
+            ],
+            state_operations=[
+                migrations.AddIndex(
+                    model_name='dailyproductionreport',
+                    index=models.Index(fields=['status', 'date'], name='daily_produ_status_fabc72_idx'),
+                ),
+                migrations.AddIndex(
+                    model_name='dailyproductionreport',
+                    index=models.Index(fields=['machine', 'date', 'shift'], name='daily_produ_machine_38b2fd_idx'),
+                ),
+            ],
         ),
     ]
