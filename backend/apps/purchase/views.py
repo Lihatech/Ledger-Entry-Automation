@@ -807,13 +807,15 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
         new_vendor = Vendor.objects.filter(id=vendor_id).first() if vendor_id else None
 
         with transaction.atomic():
+            logs = []
+            now = timezone.now()
             for item in items:
                 old_phase = item.current_phase
                 phase_changed = bool(new_phase and (not old_phase or old_phase.id != new_phase.id))
                 if new_phase:
                     item.current_phase = new_phase
                 if phase_changed:
-                    item.phase_entered_at = timezone.now()
+                    item.phase_entered_at = now
                     item.phase_deadline = self._default_phase_deadline(new_phase)
                     item.phase_completed_qty = 0
                     if self._is_dispatch_ready_phase(new_phase):
@@ -824,16 +826,27 @@ class PurchaseOrderItemViewSet(POAccessMixin, viewsets.ModelViewSet):
                     item.responsible_person = str(responsible).strip()
                 if is_outsourced is not None:
                     item.is_outsourced = bool(is_outsourced)
-                item.save()
-                POItemPhaseLog.objects.create(
-                    po_item=item,
-                    from_phase=old_phase,
-                    to_phase=item.current_phase,
-                    vendor_name=item.vendor.name if item.vendor else '',
-                    responsible_person=item.responsible_person,
-                    remarks='Bulk update',
-                    changed_by=request.user,
+                logs.append(
+                    POItemPhaseLog(
+                        po_item=item,
+                        from_phase=old_phase,
+                        to_phase=item.current_phase,
+                        vendor_name=item.vendor.name if item.vendor else '',
+                        responsible_person=item.responsible_person,
+                        remarks='Bulk update',
+                        changed_by=request.user,
+                    )
                 )
+            if items:
+                PurchaseOrderItem.objects.bulk_update(
+                    items,
+                    [
+                        'current_phase', 'phase_entered_at', 'phase_deadline',
+                        'phase_completed_qty', 'received_qty', 'vendor',
+                        'responsible_person', 'is_outsourced',
+                    ],
+                )
+                POItemPhaseLog.objects.bulk_create(logs)
         return Response({'updated_count': len(items)})
 
     @action(detail=False, methods=['get'])

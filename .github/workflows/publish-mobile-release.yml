@@ -1,19 +1,6 @@
 name: Publish Mobile Update
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'mobile/lib/**'
-      - 'mobile/pubspec.yaml'
-      - 'mobile/pubspec.lock'
-      - 'mobile/android/**'
-      - 'mobile/assets/**'
-      - 'scripts/publish_mobile_release.py'
-      - '.github/workflows/publish-mobile-release.yml'
-    tags:
-      - 'mobile-v*'
   workflow_dispatch:
     inputs:
       release_notes:

@@ -32,6 +32,7 @@ export default function DashboardPage() {
 
   // ── Alert events from WebSocket ─────────────────────────
   const wsEvents = ws?.events ?? [];
+  const wsConnected = Boolean(ws?.connected);
   const recentAlerts = wsEvents
     .filter((e) => ['out_of_spec_alert', 'session_completed', 'measurement_recorded', 'SUPERVISOR_ESCALATION_ALERT', 'OPERATOR_REMINDER_DUE'].includes(e.event))
     .slice(0, 10);
@@ -64,26 +65,28 @@ export default function DashboardPage() {
     } catch { /* */ }
   }, []);
 
-  // Initial load
+  // Initial load (also re-runs when shift changes via fetchSummary)
   useEffect(() => {
     fetchLive();
     fetchSummary();
     fetchTrend();
   }, [fetchLive, fetchSummary, fetchTrend]);
 
-  // Re-fetch on shift change
-  useEffect(() => { fetchSummary(); }, [fetchSummary]);
-
-  // Poll live feed every 15s (WebSocket handles real-time, poll is a fallback)
+  // Poll live feed every 15s only when WebSocket is disconnected and tab is visible
   useEffect(() => {
-    const interval = setInterval(fetchLive, POLL_INTERVAL);
+    if (wsConnected) return;
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        fetchLive();
+      }
+    }, POLL_INTERVAL);
     return () => clearInterval(interval);
-  }, [fetchLive]);
+  }, [fetchLive, wsConnected]);
 
-  // Refresh live feed when WebSocket session events arrive
+  // Refresh live feed when major WebSocket session events arrive (measurement_recorded is patched in-place below)
   useEffect(() => {
     const latestEvent = wsEvents[0]?.event;
-    if (['session_completed', 'session_started', 'rejection_alert', 'measurement_recorded'].includes(latestEvent)) {
+    if (['session_completed', 'session_started', 'rejection_alert'].includes(latestEvent)) {
       fetchLive();
       fetchSummary();
     }

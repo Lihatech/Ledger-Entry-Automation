@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { WS_BASE_URL } from '../api/axios';
 
 const WebSocketContext = createContext(null);
@@ -68,8 +68,13 @@ export function WebSocketProvider({ children, plantId }) {
   // Allow components to clear the event list
   const clearEvents = useCallback(() => setEvents([]), []);
 
+  const value = useMemo(
+    () => ({ connected, events, clearEvents }),
+    [connected, events, clearEvents]
+  );
+
   return (
-    <WebSocketContext.Provider value={{ connected, events, clearEvents }}>
+    <WebSocketContext.Provider value={value}>
       {children}
     </WebSocketContext.Provider>
   );

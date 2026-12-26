@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { getAllParameters, getAllProcessParameters } from '../../api/parts';
 import { Search, Filter, Calendar, User, Settings2, Sliders } from 'lucide-react';
 import Breadcrumbs from '../layout/Breadcrumbs';
@@ -43,10 +43,12 @@ export default function AdminParametersView({ hideTopHeader = false, onSwitchToB
 
     loadData(); // Initial load
 
-    // Silent Auto-Refresh polling every 10 seconds
+    // Silent Auto-Refresh polling every 60 seconds (only when tab is visible)
     const interval = setInterval(() => {
-      loadData(false);
-    }, 10000);
+      if (document.visibilityState === 'visible') {
+        loadData(false);
+      }
+    }, 60000);
 
     return () => {
       clearInterval(interval);
@@ -54,10 +56,16 @@ export default function AdminParametersView({ hideTopHeader = false, onSwitchToB
     };
   }, []);
 
-  const uniqueMachines = ['All', ...new Set(allParams.map(p => p.machine_code).filter(Boolean))];
-  const uniqueCreators = ['All', ...new Set(allParams.map(p => p.created_by_name).filter(Boolean))];
+  const uniqueMachines = useMemo(
+    () => ['All', ...new Set(allParams.map(p => p.machine_code).filter(Boolean))],
+    [allParams]
+  );
+  const uniqueCreators = useMemo(
+    () => ['All', ...new Set(allParams.map(p => p.created_by_name).filter(Boolean))],
+    [allParams]
+  );
 
-  const filteredParams = allParams.filter(p => {
+  const filteredParams = useMemo(() => allParams.filter(p => {
     // 1. Name Match (checks parameter name or code or part)
     const matchesName = !searchName || 
                         p.parameter_name?.toLowerCase().includes(searchName.toLowerCase()) ||
@@ -85,7 +93,7 @@ export default function AdminParametersView({ hideTopHeader = false, onSwitchToB
     }
 
     return matchesName && matchesMachine && matchesCreator && matchesType && matchesDate;
-  });
+  }), [allParams, searchName, filterMachine, filterCreatedBy, filterType, filterDate]);
 
   return (
     <div style={{ padding: hideTopHeader ? '0' : '24px', maxWidth: 1400, margin: '0 auto' }}>

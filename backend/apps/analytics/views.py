@@ -3,6 +3,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django.utils import timezone
 from django.db.models import Count, Q
+from common.date_utils import date_start, date_end_exclusive
 from django.core.cache import cache
 from datetime import datetime, timedelta
 
@@ -35,9 +36,11 @@ class InspectionReportView(APIView):
 
         qs = InspectionSession.objects.all()
         if from_date:
-            qs = qs.filter(started_at__date__gte=from_date)
+            s_dt = date_start(from_date)
+            qs = qs.filter(started_at__gte=s_dt) if s_dt else qs.filter(started_at__date__gte=from_date)
         if to_date:
-            qs = qs.filter(started_at__date__lte=to_date)
+            e_dt = date_end_exclusive(to_date)
+            qs = qs.filter(started_at__lt=e_dt) if e_dt else qs.filter(started_at__date__lte=to_date)
         if machine_code:
             qs = qs.filter(machine__machine_code=machine_code)
 
@@ -88,7 +91,8 @@ class OOCTrendView(APIView):
 
         # Single aggregated query : replaces the previous per-day loop
         start_day = today - timedelta(days=days - 1)
-        qs = InspectionSession.objects.filter(started_at__date__gte=start_day)
+        s_dt = date_start(start_day)
+        qs = InspectionSession.objects.filter(started_at__gte=s_dt) if s_dt else InspectionSession.objects.filter(started_at__date__gte=start_day)
         if plant_id:
             qs = qs.filter(machine__plant_id=plant_id)
 
@@ -133,9 +137,14 @@ class MachinePerformanceView(APIView):
             machine_id=machine_id,
             started_at__gte=since,
         )
-        total    = qs.count()
-        approved = qs.filter(status='approved').count()
-        ooc      = qs.filter(has_ooc=True).count()
+        agg = qs.aggregate(
+            total=Count('id'),
+            approved=Count('id', filter=Q(status='approved')),
+            ooc=Count('id', filter=Q(has_ooc=True)),
+        )
+        total    = agg['total'] or 0
+        approved = agg['approved'] or 0
+        ooc      = agg['ooc'] or 0
 
         return Response({
             'machine_id':  machine_id,
@@ -164,9 +173,14 @@ class OperatorStatsView(APIView):
             operator_id=operator_id,
             started_at__gte=since,
         )
-        total    = qs.count()
-        approved = qs.filter(status='approved').count()
-        ooc      = qs.filter(has_ooc=True).count()
+        agg = qs.aggregate(
+            total=Count('id'),
+            approved=Count('id', filter=Q(status='approved')),
+            ooc=Count('id', filter=Q(has_ooc=True)),
+        )
+        total    = agg['total'] or 0
+        approved = agg['approved'] or 0
+        ooc      = agg['ooc'] or 0
 
         return Response({
             'operator_id': operator_id,
@@ -188,16 +202,31 @@ class ParameterOOCRateView(APIView):
 
     def get(self, request):
         part_number = request.query_params.get('part', '')
+        days_param = request.query_params.get('days', '30')
+        try:
+            days = int(days_param)
+        except (TypeError, ValueError):
+            days = 30
 
-        # Query sessions and extract measurements from document_payload
+        cache_key = f"analytics:param_ooc_rate:{part_number}:{days}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached)
+
+        # Query sessions (only document_payload) and bound by recent days by default
         qs = InspectionSession.objects.all()
+        if days > 0:
+            since = timezone.now() - timedelta(days=days)
+            qs = qs.filter(started_at__gte=since)
         if part_number:
             qs = qs.filter(part__part_number=part_number)
 
         # Aggregate OOC rates from JSONB measurements
         param_stats = {}
-        for session in qs:
-            measurements = session.document_payload.get('measurements', [])
+        for payload in qs.values_list('document_payload', flat=True).iterator(chunk_size=500):
+            if not payload:
+                continue
+            measurements = payload.get('measurements', [])
             for m in measurements:
                 code = m.get('parameter_code')
                 if not code:
@@ -227,7 +256,9 @@ class ParameterOOCRateView(APIView):
         results.sort(key=lambda x: x['ooc_rate'], reverse=True)
         results = results[:20]  # Top 20
 
-        return Response({'parameters': results})
+        payload = {'parameters': results}
+        cache.set(cache_key, payload, timeout=300)
+        return Response(payload)
 
 
 class DailyCompletedReportsView(APIView):
@@ -273,27 +304,31 @@ class DailyCompletedReportsView(APIView):
         shift_1_start = factory.shift_1_start if (factory and factory.shift_1_start) else None
 
         if start_date:
+            s_dt = None
             if shift_1_start:
                 try:
                     dt = datetime.strptime(start_date, '%Y-%m-%d')
                     dt = dt.replace(hour=shift_1_start.hour, minute=shift_1_start.minute)
-                    qs = qs.filter(started_at__gte=dt)
+                    s_dt = dt
                 except ValueError:
-                    qs = qs.filter(started_at__date__gte=start_date)
+                    s_dt = date_start(start_date)
             else:
-                qs = qs.filter(started_at__date__gte=start_date)
+                s_dt = date_start(start_date)
+            qs = qs.filter(started_at__gte=s_dt) if s_dt else qs.filter(started_at__date__gte=start_date)
                 
         if end_date:
+            e_dt = None
             if shift_1_start:
                 try:
                     dt = datetime.strptime(end_date, '%Y-%m-%d')
                     dt = dt + timedelta(days=1)
                     dt = dt.replace(hour=shift_1_start.hour, minute=shift_1_start.minute)
-                    qs = qs.filter(started_at__lt=dt)
+                    e_dt = dt
                 except ValueError:
-                    qs = qs.filter(started_at__date__lte=end_date)
+                    e_dt = date_end_exclusive(end_date)
             else:
-                qs = qs.filter(started_at__date__lte=end_date)
+                e_dt = date_end_exclusive(end_date)
+            qs = qs.filter(started_at__lt=e_dt) if e_dt else qs.filter(started_at__date__lte=end_date)
                 
         if machine_code:
             qs = qs.filter(machine__machine_code__icontains=machine_code.strip())
@@ -349,27 +384,40 @@ class DailyCompletedReportsView(APIView):
         # sessions are owned by the operator.  Keep the hourly operator
         # available even when hourly rows are not themselves eligible to be
         # returned as completed report cards (for example, pending review).
+        # Batch-load hourly operators in a single query instead of N+1 per first_piece
         hourly_operator_by_key = {}
-        for first_piece in first_piece_by_key.values():
-            row_key = (
-                first_piece.started_at.strftime('%d %b %Y') if first_piece.started_at else '',
-                first_piece.machine.machine_code if first_piece.machine else '',
-                first_piece.part.part_number if first_piece.part else '',
-                first_piece.shift,
-            )
-            hourly = InspectionSession.objects.select_related('operator').filter(
-                machine_id=first_piece.machine_id,
-                part_id=first_piece.part_id,
-                shift=first_piece.shift,
+        if first_piece_by_key:
+            machine_ids = {fp.machine_id for fp in first_piece_by_key.values() if fp.machine_id is not None}
+            part_ids = {fp.part_id for fp in first_piece_by_key.values() if fp.part_id is not None}
+            shifts = {fp.shift for fp in first_piece_by_key.values() if fp.shift}
+            dates = [fp.started_at for fp in first_piece_by_key.values() if fp.started_at]
+            hourly_qs = InspectionSession.objects.select_related('operator', 'machine', 'part').defer('document_payload').filter(
                 inspection_type='hourly',
-                started_at__date=first_piece.started_at.date(),
-            ).order_by('-hourly_unlocked_slot', '-started_at').first()
-            if hourly and hourly.operator:
-                hourly_operator_by_key[row_key] = hourly.operator
+                operator__isnull=False,
+            )
+            if machine_ids:
+                hourly_qs = hourly_qs.filter(machine_id__in=machine_ids)
+            if part_ids:
+                hourly_qs = hourly_qs.filter(part_id__in=part_ids)
+            if shifts:
+                hourly_qs = hourly_qs.filter(shift__in=shifts)
+            if dates:
+                min_dt = min(dates).replace(hour=0, minute=0, second=0, microsecond=0)
+                max_dt = max(dates).replace(hour=23, minute=59, second=59, microsecond=999999)
+                hourly_qs = hourly_qs.filter(started_at__gte=min_dt, started_at__lte=max_dt)
+            for hourly in hourly_qs.order_by('-hourly_unlocked_slot', '-started_at'):
+                h_key = (
+                    hourly.started_at.strftime('%d %b %Y') if hourly.started_at else '',
+                    hourly.machine.machine_code if hourly.machine else '',
+                    hourly.part.part_number if hourly.part else '',
+                    hourly.shift,
+                )
+                if h_key in first_piece_by_key and h_key not in hourly_operator_by_key:
+                    hourly_operator_by_key[h_key] = hourly.operator
 
         seen_keys = set()
         reports = []
-        for s in qs.order_by('-started_at'):
+        for s in qs.defer('document_payload').order_by('-started_at'):
             date_str = s.started_at.strftime('%d %b %Y') if s.started_at else ''
             key = (date_str, s.machine.machine_code if s.machine else '', s.part.part_number if s.part else '', s.shift)
             if key in seen_keys:
@@ -420,6 +468,10 @@ class DailyCompletedReportOptionsView(APIView):
 
     def get(self, request):
         plant_id = getattr(request.user, 'plant_id', None)
+        cache_key = f"analytics:dcr_options:{plant_id or 'all'}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached)
 
         machines = Machine.objects.filter(is_active=True)
         parts = Part.objects.filter(is_active=True)
@@ -437,7 +489,7 @@ class DailyCompletedReportOptionsView(APIView):
             role__in=[User.Role.INSPECTOR, User.Role.SUPERVISOR, User.Role.QUALITY_ENGINEER, User.Role.ADMIN]
         ).order_by('first_name', 'last_name', 'username')
 
-        return Response({
+        payload = {
             'machines': [
                 {'value': machine.machine_code, 'label': f'{machine.machine_code} - {machine.name}'}
                 for machine in machines.order_by('machine_code')
@@ -454,7 +506,9 @@ class DailyCompletedReportOptionsView(APIView):
                 {'value': str(user.id), 'label': user_label(user)}
                 for user in inspector_users
             ],
-        })
+        }
+        cache.set(cache_key, payload, timeout=300)
+        return Response(payload)
 
 
 class MonthlyOEEReportView(APIView):
@@ -477,6 +531,11 @@ class MonthlyOEEReportView(APIView):
 
         if not machine_code:
             return Response({"error": "machine parameter is required."}, status=400)
+
+        oee_cache_key = f"analytics:oee:{machine_code}:{start_str or ''}:{end_str or ''}:{year_str or ''}:{month_str or ''}:{request.query_params.get('shift', '')}"
+        cached_oee = cache.get(oee_cache_key)
+        if cached_oee is not None:
+            return Response(cached_oee)
 
         if start_str and end_str:
             try:
@@ -561,6 +620,11 @@ class OEEDataAPIView(APIView):
 
         if not machine_code:
             return Response({"error": "machine parameter is required."}, status=400)
+
+        oee_cache_key = f"analytics:oee:{machine_code}:{start_str or ''}:{end_str or ''}:{year_str or ''}:{month_str or ''}:{request.query_params.get('shift', '')}"
+        cached_oee = cache.get(oee_cache_key)
+        if cached_oee is not None:
+            return Response(cached_oee)
 
         if start_str and end_str:
             try:
@@ -728,7 +792,7 @@ class OEEDataAPIView(APIView):
                     })
             date_obj += timedelta(days=1)
 
-        return Response({
+        payload = {
             "machine": machine_code,
             "month": month,
             "year": year,
@@ -736,4 +800,6 @@ class OEEDataAPIView(APIView):
             "end_date": end_date.strftime("%Y-%m-%d"),
             "month_name": calendar.month_name[month],
             "data": data
-        })
+        }
+        cache.set(oee_cache_key, payload, timeout=120)
+        return Response(payload)

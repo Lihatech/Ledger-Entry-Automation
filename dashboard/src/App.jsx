@@ -130,7 +130,11 @@ export default function App() {
       } catch { /* ignore */ }
     };
     updatePendingCount();
-    const interval = setInterval(updatePendingCount, 30000);
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        updatePendingCount();
+      }
+    }, 30000);
     return () => clearInterval(interval);
   }, [user]);
 

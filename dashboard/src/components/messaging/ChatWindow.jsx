@@ -1,6 +1,6 @@
 import { useMessaging } from '../../context/MessagingContext';
 import { useAuth } from '../../context/AuthContext';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { MoreVertical, Download, X, Reply, Forward, Pin, Smile, Trash2, Paperclip, Pencil, Search, Video, ExternalLink, ArrowLeft, UserPlus, UserMinus, Shield } from 'lucide-react';
 import MessageInput from './MessageInput';
@@ -286,7 +286,7 @@ export default function ChatWindow() {
     }
   };
 
-  const groupedMessages = messages.reduce((groups, message) => {
+  const groupedMessages = useMemo(() => messages.reduce((groups, message) => {
     const lastGroup = groups[groups.length - 1];
 
     // Check if message should be grouped with previous one
@@ -304,7 +304,7 @@ export default function ChatWindow() {
     }
 
     return groups;
-  }, []);
+  }, []), [messages]);
 
   const typingUsersList = Object.values(typingUsers).filter(Boolean);
 
@@ -636,8 +636,6 @@ export default function ChatWindow() {
       if (response.ok) {
         const data = await response.json();
         updateMessageReactions(message.id, data.reactions);
-        // Refresh conversation list to move this conversation to top
-        fetchConversations();
       } else {
         console.error('Failed to remove reaction:', response.status);
         // Revert on error
@@ -704,8 +702,6 @@ export default function ChatWindow() {
         const data = await response.json();
         // Update with server response (in case of any differences)
         updateMessageReactions(message.id, data.reactions);
-        // Refresh conversation list to move this conversation to top
-        fetchConversations();
       } else {
         console.error('Failed to add reaction:', response.status);
         // Revert optimistic update on error

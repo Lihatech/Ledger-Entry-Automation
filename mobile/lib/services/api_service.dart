@@ -37,6 +37,13 @@ class ApiService {
     return 'https://ledgerautomation.duckdns.org/api';
   }
 
+  // Persistent HTTP client for TCP/TLS connection pooling (keep-alive).
+  static final http.Client _client = http.Client();
+
+  // In-memory token cache to avoid EncryptedSharedPreferences / disk reads on every request.
+  static String? _cachedAccessToken;
+  static String? _cachedRefreshToken;
+
   // Secure storage for JWT tokens — EncryptedSharedPreferences on Android / Keychain on iOS
   static const _secure = FlutterSecureStorage(
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
@@ -54,29 +61,49 @@ class ApiService {
 
   // ── Token Storage ──────────────────────────────────────────────────────────
 
-  /// Read access token securely. Checks secure storage first, falls back to SharedPreferences.
+  /// Read access token securely. Checks in-memory cache first, then secure storage, then SharedPreferences.
   static Future<String?> getToken() async {
+    if (_cachedAccessToken != null && _cachedAccessToken!.isNotEmpty) {
+      return _cachedAccessToken;
+    }
     try {
       final secure = await _secure.read(key: 'access_token');
-      if (secure != null && secure.isNotEmpty) return secure;
+      if (secure != null && secure.isNotEmpty) {
+        _cachedAccessToken = secure;
+        return secure;
+      }
     } catch (_) {}
     // Fallback: SharedPreferences (for backwards compatibility)
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('access_token');
+    final tok = prefs.getString('access_token');
+    if (tok != null && tok.isNotEmpty) _cachedAccessToken = tok;
+    return tok;
   }
 
-  /// Read refresh token securely. Checks secure storage first, falls back to SharedPreferences.
+  /// Read refresh token securely. Checks in-memory cache first, then secure storage, then SharedPreferences.
   static Future<String?> getRefreshToken() async {
+    if (_cachedRefreshToken != null && _cachedRefreshToken!.isNotEmpty) {
+      return _cachedRefreshToken;
+    }
     try {
       final secure = await _secure.read(key: 'refresh_token');
-      if (secure != null && secure.isNotEmpty) return secure;
+      if (secure != null && secure.isNotEmpty) {
+        _cachedRefreshToken = secure;
+        return secure;
+      }
     } catch (_) {}
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('refresh_token');
+    final tok = prefs.getString('refresh_token');
+    if (tok != null && tok.isNotEmpty) _cachedRefreshToken = tok;
+    return tok;
   }
 
   /// Write access and refresh tokens to secure storage (and SharedPreferences for compat).
   static Future<void> _writeTokens(String access, String? refresh) async {
+    _cachedAccessToken = access;
+    if (refresh != null && refresh.isNotEmpty) {
+      _cachedRefreshToken = refresh;
+    }
     try {
       await _secure.write(key: 'access_token', value: access);
       if (refresh != null && refresh.isNotEmpty) {
@@ -93,6 +120,8 @@ class ApiService {
 
   /// Clear all stored tokens from secure storage and SharedPreferences.
   static Future<void> clearTokens() async {
+    _cachedAccessToken = null;
+    _cachedRefreshToken = null;
     try {
       await _secure.delete(key: 'access_token');
       await _secure.delete(key: 'refresh_token');
@@ -346,7 +375,7 @@ class ApiService {
     try {
       final response = await authenticatedRequest(
         (headers) =>
-            http.get(Uri.parse('$baseUrl/users/me/'), headers: headers),
+            _client.get(Uri.parse('$baseUrl/users/me/'), headers: headers),
       );
       if (response.statusCode == 200) {
         return jsonDecode(response.body);
@@ -363,7 +392,7 @@ class ApiService {
   ) async {
     try {
       final response = await authenticatedRequest(
-        (headers) => http.patch(
+        (headers) => _client.patch(
           Uri.parse('$baseUrl/users/me/'),
           headers: headers,
           body: jsonEncode(data),
@@ -391,7 +420,7 @@ class ApiService {
   static Future<Map<String, dynamic>> changeMyShift(String shift) async {
     try {
       final response = await authenticatedRequest(
-        (headers) => http.post(
+        (headers) => _client.post(
           Uri.parse('$baseUrl/users/me/shift/'),
           headers: headers,
           body: jsonEncode({'shift': shift}),
@@ -421,7 +450,7 @@ class ApiService {
   ) async {
     try {
       final response = await authenticatedRequest(
-        (headers) => http.post(
+        (headers) => _client.post(
           Uri.parse('$baseUrl/users/change-password/'),
           headers: headers,
           body: jsonEncode({
@@ -455,7 +484,7 @@ class ApiService {
   // 2. Machine QR / Code Lookup
   static Future<Map<String, dynamic>?> getMachineByCode(String code) async {
     final response = await authenticatedRequest(
-      (headers) => http.get(
+      (headers) => _client.get(
         Uri.parse('$baseUrl/machines/scan/$code/'),
         headers: headers,
       ),
@@ -472,7 +501,7 @@ class ApiService {
     try {
       final response = await authenticatedRequest(
         (headers) =>
-            http.get(Uri.parse('$baseUrl/machines/'), headers: headers),
+            _client.get(Uri.parse('$baseUrl/machines/'), headers: headers),
       );
 
       if (response.statusCode == 200) {
@@ -523,7 +552,7 @@ class ApiService {
   // 3. Get Parts by Machine
   static Future<List<dynamic>> getPartsByMachine(int machineId) async {
     final response = await authenticatedRequest(
-      (headers) => http.get(
+      (headers) => _client.get(
         Uri.parse('$baseUrl/parts/?machine=$machineId'),
         headers: headers,
       ),
@@ -585,7 +614,7 @@ class ApiService {
       queryParameters: machineId == null ? null : {'machine': '$machineId'},
     );
     final response = await authenticatedRequest(
-      (headers) => http.get(
+      (headers) => _client.get(
         uri,
         headers: headers,
       ),
@@ -604,7 +633,7 @@ class ApiService {
   // 5. Get Parameters for a Template
   static Future<List<dynamic>> getParameters(int templateId) async {
     final response = await authenticatedRequest(
-      (headers) => http.get(
+      (headers) => _client.get(
         Uri.parse('$baseUrl/parts/templates/$templateId/parameters/'),
         headers: headers,
       ),
@@ -641,7 +670,7 @@ class ApiService {
   // ── Pre-Dispatch Inspection (five samples X1-X5) ─────────────────────────
   static Future<Map<String, dynamic>> getPdiFinalOptions() async {
     final response = await authenticatedRequest(
-      (headers) => http.get(
+      (headers) => _client.get(
         Uri.parse('$baseUrl/inspections/pdi/final-options/'),
         headers: headers,
       ).timeout(const Duration(seconds: 20)),
@@ -653,7 +682,7 @@ class ApiService {
 
   static Future<List<dynamic>> getPdiOperations(int machineId) async {
     final response = await authenticatedRequest(
-      (headers) => http.get(
+      (headers) => _client.get(
         Uri.parse('$baseUrl/inspections/pdi/machines/$machineId/operations/'),
         headers: headers,
       ).timeout(const Duration(seconds: 20)),
@@ -665,7 +694,7 @@ class ApiService {
 
   static Future<List<dynamic>> getPdiParameters(int templateId) async {
     final response = await authenticatedRequest(
-      (headers) => http.get(
+      (headers) => _client.get(
         Uri.parse('$baseUrl/inspections/pdi/operations/$templateId/parameters/'),
         headers: headers,
       ).timeout(const Duration(seconds: 20)),
@@ -684,7 +713,7 @@ class ApiService {
     int? suppliedQuantity,
   }) async {
     final response = await authenticatedRequest(
-      (headers) => http.post(
+      (headers) => _client.post(
         Uri.parse('$baseUrl/inspections/pdi/reports/create/'),
         headers: headers,
         body: jsonEncode({
@@ -712,7 +741,7 @@ class ApiService {
     String? remarks,
   }) async {
     final response = await authenticatedRequest(
-      (headers) => http.post(
+      (headers) => _client.post(
         Uri.parse('$baseUrl/inspections/pdi/reports/$reportId/readings/'),
         headers: headers,
         body: jsonEncode({
@@ -732,7 +761,7 @@ class ApiService {
 
   static Future<Map<String, dynamic>> getPdiReport(String reportId) async {
     final response = await authenticatedRequest(
-      (headers) => http.get(
+      (headers) => _client.get(
         Uri.parse('$baseUrl/inspections/pdi/reports/$reportId/'),
         headers: headers,
       ).timeout(const Duration(seconds: 20)),
@@ -744,7 +773,7 @@ class ApiService {
 
   static Future<Map<String, dynamic>> submitPdiReport(String reportId) async {
     final response = await authenticatedRequest(
-      (headers) => http.post(
+      (headers) => _client.post(
         Uri.parse('$baseUrl/inspections/pdi/reports/$reportId/submit/'),
         headers: headers,
       ).timeout(const Duration(seconds: 20)),
@@ -938,7 +967,7 @@ class ApiService {
   // 5b. Get Process Parameters for a Template (Setup Approval Only)
   static Future<List<dynamic>> getProcessParameters(int templateId) async {
     final response = await authenticatedRequest(
-      (headers) => http.get(
+      (headers) => _client.get(
         Uri.parse('$baseUrl/parts/templates/$templateId/process-parameters/'),
         headers: headers,
       ),
@@ -965,7 +994,7 @@ class ApiService {
     String? parentSessionId,
   }) async {
     final response = await authenticatedRequest(
-      (headers) => http.post(
+      (headers) => _client.post(
         Uri.parse('$baseUrl/inspections/start/'),
         headers: headers,
         body: jsonEncode({
@@ -999,7 +1028,7 @@ class ApiService {
   ) async {
     try {
       final response = await authenticatedRequest(
-        (headers) => http.get(
+        (headers) => _client.get(
           Uri.parse('$baseUrl/inspections/$sessionId/'),
           headers: headers,
         ),
@@ -1020,7 +1049,7 @@ class ApiService {
   }) async {
     try {
       final response = await authenticatedRequest(
-        (headers) => http.get(
+        (headers) => _client.get(
           Uri.parse('$baseUrl/inspections/$sessionId/pdf/'),
           headers: headers,
         ),
@@ -1081,7 +1110,7 @@ class ApiService {
     try {
       final query = machineCode != null ? '?machine=$machineCode' : '';
       final response = await authenticatedRequest(
-        (headers) => http.get(
+        (headers) => _client.get(
           Uri.parse('$baseUrl/inspections/$query'),
           headers: headers,
         ),
@@ -1112,7 +1141,7 @@ class ApiService {
       }
       final query = queryParts.isEmpty ? '' : '&${queryParts.join('&')}';
       final response = await authenticatedRequest(
-        (headers) => http.get(
+        (headers) => _client.get(
           Uri.parse(
             '$baseUrl/inspections/setup-status/?machine=$machineId$query',
           ),
@@ -1130,7 +1159,7 @@ class ApiService {
   // Fetch active supervisor rejections for operator
   static Future<List<dynamic>> getRejections() async {
     final response = await authenticatedRequest(
-      (headers) => http.get(
+      (headers) => _client.get(
         Uri.parse('$baseUrl/inspections/rejections/'),
         headers: headers,
       ),
@@ -1214,7 +1243,7 @@ class ApiService {
   ) async {
     final sw = Stopwatch()..start();
     final response = await authenticatedRequest(
-      (headers) => http.get(
+      (headers) => _client.get(
         Uri.parse('$baseUrl/voice/status/$jobId/'),
         headers: headers,
       ),
@@ -1238,7 +1267,7 @@ class ApiService {
   static Future<Map<String, dynamic>> parseText(String text) async {
     final sw = Stopwatch()..start();
     final response = await authenticatedRequest(
-      (headers) => http.post(
+      (headers) => _client.post(
         Uri.parse('$baseUrl/voice/parse/'),
         headers: headers,
         body: jsonEncode({'text': text}),
@@ -1268,7 +1297,7 @@ class ApiService {
   }) async {
     final sw = Stopwatch()..start();
     final response = await authenticatedRequest(
-      (headers) => http.post(
+      (headers) => _client.post(
         Uri.parse('$baseUrl/inspections/$sessionId/measure/'),
         headers: headers,
         body: jsonEncode({
@@ -1301,7 +1330,7 @@ class ApiService {
   }) async {
     final sw = Stopwatch()..start();
     final response = await authenticatedRequest(
-      (headers) => http.post(
+      (headers) => _client.post(
         Uri.parse('$baseUrl/inspections/$sessionId/batch-measure/'),
         headers: headers,
         body: jsonEncode({'measurements': measurements}),
@@ -1331,7 +1360,7 @@ class ApiService {
   // 10. Complete Session
   static Future<bool> completeSession(String sessionId) async {
     final response = await authenticatedRequest(
-      (headers) => http.post(
+      (headers) => _client.post(
         Uri.parse('$baseUrl/inspections/$sessionId/complete/'),
         headers: headers,
       ),
@@ -1345,7 +1374,7 @@ class ApiService {
     String sessionId,
   ) async {
     final response = await authenticatedRequest(
-      (headers) => http.post(
+      (headers) => _client.post(
         Uri.parse('$baseUrl/inspections/$sessionId/finalize/'),
         headers: headers,
       ),
@@ -1364,7 +1393,7 @@ class ApiService {
           ? '$baseUrl/users/?role=$role'
           : '$baseUrl/users/';
       final response = await authenticatedRequest(
-        (headers) => http.get(Uri.parse(url), headers: headers),
+        (headers) => _client.get(Uri.parse(url), headers: headers),
       );
 
       if (response.statusCode == 200) {
@@ -1385,7 +1414,7 @@ class ApiService {
             : null,
       );
       final response = await authenticatedRequest(
-        (headers) => http.get(uri, headers: headers),
+        (headers) => _client.get(uri, headers: headers),
       );
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
@@ -1408,7 +1437,7 @@ class ApiService {
   }) async {
     try {
       final response = await authenticatedRequest(
-        (headers) => http.post(
+        (headers) => _client.post(
           Uri.parse('$baseUrl/inspections/setup-approval/'),
           headers: headers,
           body: jsonEncode({
@@ -1438,7 +1467,7 @@ class ApiService {
     try {
       final query = date != null ? '&date=$date' : '';
       final response = await authenticatedRequest(
-        (headers) => http.get(
+        (headers) => _client.get(
           Uri.parse(
             '$baseUrl/inspections/setup-approval/?machine=$machineId$query',
           ),
@@ -1473,7 +1502,7 @@ class ApiService {
         },
       );
       final response = await authenticatedRequest(
-        (headers) => http.get(uri, headers: headers),
+        (headers) => _client.get(uri, headers: headers),
       );
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -1499,7 +1528,7 @@ class ApiService {
   ) async {
     try {
       final response = await authenticatedRequest(
-        (headers) => http.post(
+        (headers) => _client.post(
           Uri.parse('$baseUrl/inspections/daily-production-reports/'),
           headers: headers,
           body: jsonEncode(reportData),
@@ -1531,7 +1560,7 @@ class ApiService {
   // ── Tasks ────────────────────────────────────────────────────────────────────
   static Future<List<dynamic>> getTasks() async {
     final response = await authenticatedRequest(
-      (headers) => http.get(Uri.parse('$baseUrl/tasks/'), headers: headers),
+      (headers) => _client.get(Uri.parse('$baseUrl/tasks/'), headers: headers),
     );
     if (response.statusCode == 200) {
       final data = jsonDecode(response.body);
@@ -1542,7 +1571,7 @@ class ApiService {
 
   static Future<bool> acceptTask(int taskId) async {
     final response = await authenticatedRequest(
-      (headers) => http.post(
+      (headers) => _client.post(
         Uri.parse('$baseUrl/tasks/$taskId/accept/'),
         headers: headers,
         body: jsonEncode({}),
@@ -1559,7 +1588,7 @@ class ApiService {
     final hasFiles = filePaths != null && filePaths.isNotEmpty;
     if (!hasFiles) {
       final response = await authenticatedRequest(
-        (headers) => http.post(
+        (headers) => _client.post(
           Uri.parse('$baseUrl/tasks/$taskId/complete/'),
           headers: headers,
           body: jsonEncode({
@@ -1603,7 +1632,7 @@ class ApiService {
 
   static Future<bool> flagTaskIssue(int taskId, String issueDescription) async {
     final response = await authenticatedRequest(
-      (headers) => http.post(
+      (headers) => _client.post(
         Uri.parse('$baseUrl/tasks/$taskId/flag_issue/'),
         headers: headers,
         body: jsonEncode({'issue_description': issueDescription}),
@@ -1615,7 +1644,7 @@ class ApiService {
   // ── PO Manager (My Allocated POs) ───────────────────────────────────────────
   static Future<Map<String, dynamic>> getMyPOOrders() async {
     final response = await authenticatedRequest(
-      (headers) => http.get(Uri.parse('$baseUrl/purchase/items/my_orders/'), headers: headers),
+      (headers) => _client.get(Uri.parse('$baseUrl/purchase/items/my_orders/'), headers: headers),
     );
     if (response.statusCode == 200) {
       return Map<String, dynamic>.from(jsonDecode(response.body));
@@ -1633,7 +1662,7 @@ class ApiService {
     int? qtyDelta,
   }) async {
     final response = await authenticatedRequest(
-      (headers) => http.post(
+      (headers) => _client.post(
         Uri.parse('$baseUrl/purchase/items/$itemId/handover_phase/'),
         headers: headers,
         body: jsonEncode({
@@ -1657,7 +1686,7 @@ class ApiService {
   static Future<void> registerDeviceToken(String token) async {
     try {
       await authenticatedRequest(
-        (headers) => http.post(
+        (headers) => _client.post(
           Uri.parse('$baseUrl/users/device-token/'),
           headers: headers,
           body: jsonEncode({'token': token, 'platform': 'android'}),
@@ -1669,7 +1698,7 @@ class ApiService {
   static Future<void> unregisterDeviceToken(String token) async {
     try {
       await authenticatedRequest(
-        (headers) => http.delete(
+        (headers) => _client.delete(
           Uri.parse('$baseUrl/users/device-token/'),
           headers: headers,
           body: jsonEncode({'token': token}),
@@ -1685,7 +1714,7 @@ class ApiService {
           ? Uri.parse('$baseUrl/inspections/jh/items/?machine=$machineId')
           : Uri.parse('$baseUrl/inspections/jh/items/');
       final response = await authenticatedRequest(
-        (headers) => http.get(uri, headers: headers),
+        (headers) => _client.get(uri, headers: headers),
       );
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -1702,7 +1731,7 @@ class ApiService {
   ) async {
     try {
       final response = await authenticatedRequest(
-        (headers) => http.post(
+        (headers) => _client.post(
           Uri.parse('$baseUrl/inspections/jh/submit/'),
           headers: headers,
           body: jsonEncode(payload),
@@ -1736,7 +1765,7 @@ class ApiService {
         '$baseUrl/inspections/jh/reports/',
       ).replace(queryParameters: queryParams);
       final response = await authenticatedRequest(
-        (headers) => http.get(uri, headers: headers),
+        (headers) => _client.get(uri, headers: headers),
       );
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);

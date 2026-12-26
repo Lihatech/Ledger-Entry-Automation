@@ -1633,7 +1633,14 @@ class _RunChartPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _RunChartPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _RunChartPainter oldDelegate) {
+    if (identical(oldDelegate.report, report)) return false;
+    final oldReadings = oldDelegate.report['readings'] as List?;
+    final newReadings = report['readings'] as List?;
+    return (oldReadings?.length ?? 0) != (newReadings?.length ?? 0) ||
+        oldDelegate.report['next_piece_number'] != report['next_piece_number'] ||
+        oldDelegate.report['id'] != report['id'];
+  }
 }
 
 class _SelectionCard extends StatelessWidget {

@@ -52,8 +52,11 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
         return;
       }
 
-      await provider.fetchPendingRejections();
-      final parts = await ApiService.getPartsByMachine(machineId);
+      final results = await Future.wait([
+        provider.fetchPendingRejections(),
+        ApiService.getPartsByMachine(machineId),
+      ]);
+      final parts = results[1] as List<dynamic>;
 
       List<dynamic> rawTemplates = [];
       if (provider.selectedPart != null &&

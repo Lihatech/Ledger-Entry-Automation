@@ -74,10 +74,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
       final provider = inspectionProvider;
       final machineId = provider.selectedMachine?['id'];
 
-      // 1. Fetch pending supervisor rejections
-      await provider.fetchPendingRejections();
-
-      // 2. Fetch machine setup approval status
+      // 1 & 2. Fetch pending supervisor rejections + setup approval status in parallel
       bool approved = false;
       String msg = '';
       if (machineId != null) {
@@ -85,11 +82,15 @@ class _AppHomeScreenState extends State<AppHomeScreen>
         final selectedShift = auth.assignedShift == 'ALL'
             ? provider.shift
             : auth.assignedShift;
-        final res = await ApiService.checkSetupApproved(
-          machineId,
-          partId: partId,
-          shift: selectedShift,
-        );
+        final results = await Future.wait([
+          provider.fetchPendingRejections(),
+          ApiService.checkSetupApproved(
+            machineId,
+            partId: partId,
+            shift: selectedShift,
+          ),
+        ]);
+        final res = results[1] as Map<String, dynamic>;
         approved = res['is_setup_approved'] == true;
         msg = res['message'] ?? '';
         final hasReport =
@@ -99,6 +100,8 @@ class _AppHomeScreenState extends State<AppHomeScreen>
         } else {
           await provider.resetSessionState();
         }
+      } else {
+        await provider.fetchPendingRejections();
       }
 
       // 3. Build Notifications List from Supervisor Actions
