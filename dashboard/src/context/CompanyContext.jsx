@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { getCompanyDetails } from '../api/company';
 import { useAuth } from './AuthContext';
 
@@ -55,18 +55,21 @@ export const CompanyProvider = ({ children }) => {
     return cleanup;
   }, [user, fetchCompany]);
 
+  const value = useMemo(
+    () => ({
+      companyName,
+      companyCode,
+      logoUrl,
+      shiftHours,
+      totalShiftsPerDay,
+      availableShifts: shiftHours === 12 ? ['I', 'II'] : ['I', 'II', 'III'],
+      refreshCompany: fetchCompany,
+    }),
+    [companyName, companyCode, logoUrl, shiftHours, totalShiftsPerDay, fetchCompany]
+  );
+
   return (
-    <CompanyContext.Provider
-      value={{
-        companyName,
-        companyCode,
-        logoUrl,
-        shiftHours,
-        totalShiftsPerDay,
-        availableShifts: shiftHours === 12 ? ['I', 'II'] : ['I', 'II', 'III'],
-        refreshCompany: fetchCompany,
-      }}
-    >
+    <CompanyContext.Provider value={value}>
       {children}
     </CompanyContext.Provider>
   );

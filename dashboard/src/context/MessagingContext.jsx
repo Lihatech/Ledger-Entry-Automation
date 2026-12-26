@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useAuth } from './AuthContext';
 import api, { BASE_URL, WS_BASE_URL } from '../api/axios';
 import { useMessageNotifications } from './MessageNotificationContext';
@@ -871,7 +871,22 @@ export const MessagingProvider = ({ children }) => {
     };
   }, []);
 
-  const value = {
+  const setPendingConversationId = useCallback((id) => {
+    if (id) {
+      if (activeConversationRef.current?.id !== id && activeConversationRef.current?.id !== Number(id)) {
+        pendingConversationIdRef.current = id;
+        if (conversations.length > 0) {
+          const target = conversations.find((c) => c.id === id || c.id === Number(id));
+          if (target && selectConversationRef.current) {
+            pendingConversationIdRef.current = null;
+            selectConversationRef.current(target);
+          }
+        }
+      }
+    }
+  }, [conversations]);
+
+  const value = useMemo(() => ({
     conversations,
     activeConversation,
     messages,
@@ -898,23 +913,36 @@ export const MessagingProvider = ({ children }) => {
     transferGroupAdmin,
     clearHistory,
     leaveGroup,
-    setPendingConversationId: (id) => {
-      if (id) {
-        // Only select if it's not already the active one
-        if (activeConversationRef.current?.id !== id && activeConversationRef.current?.id !== Number(id)) {
-          pendingConversationIdRef.current = id;
-          // If conversations are already loaded, trigger auto-select immediately
-          if (conversations.length > 0) {
-            const target = conversations.find((c) => c.id === id || c.id === Number(id));
-            if (target && selectConversationRef.current) {
-              pendingConversationIdRef.current = null; // Consume the pending ID
-              selectConversationRef.current(target);
-            }
-          }
-        }
-      }
-    }
-  };
+    setPendingConversationId,
+  }), [
+    conversations,
+    activeConversation,
+    messages,
+    loading,
+    typingUsers,
+    onlineUsers,
+    fetchConversations,
+    fetchMessages,
+    sendMessage,
+    markAsRead,
+    sendTypingIndicator,
+    createConversation,
+    searchUsers,
+    uploadFile,
+    selectConversation,
+    setActiveConversation,
+    updateMessageReactions,
+    pinMessage,
+    deleteMessage,
+    editMessage,
+    updateGroupInfo,
+    addGroupParticipant,
+    removeGroupParticipant,
+    transferGroupAdmin,
+    clearHistory,
+    leaveGroup,
+    setPendingConversationId,
+  ]);
 
   return (
     <MessagingContext.Provider value={value}>

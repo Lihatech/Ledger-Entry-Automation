@@ -85,6 +85,22 @@ class DocumentListSerializer(serializers.ModelSerializer):
         cache_attr = f'_doc_perm_{obj.id}'
         if hasattr(request, cache_attr):
             return getattr(request, cache_attr)
+
+        # Batch-preload all permissions for the list in 1 SQL query
+        parent = getattr(self, 'parent', None)
+        items = getattr(parent, 'instance', None) if parent is not None else None
+        if items is not None:
+            batch_attr = '_doc_perm_batch_loaded'
+            if not getattr(request, batch_attr, False):
+                doc_ids = [d.id for d in items if getattr(d, 'id', None) is not None]
+                for did in doc_ids:
+                    setattr(request, f'_doc_perm_{did}', None)
+                if doc_ids:
+                    for p in DocumentUserPermission.objects.filter(document_id__in=doc_ids, user=request.user):
+                        setattr(request, f'_doc_perm_{p.document_id}', p)
+                setattr(request, batch_attr, True)
+                return getattr(request, cache_attr, None)
+
         try:
             perm = DocumentUserPermission.objects.get(document=obj, user=request.user)
         except DocumentUserPermission.DoesNotExist:

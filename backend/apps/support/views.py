@@ -220,6 +220,7 @@ Please check the admin dashboard for more details.
 """
 
             from django.core.mail import EmailMultiAlternatives
+            import threading
 
             email = EmailMultiAlternatives(
                 subject=subject,
@@ -228,7 +229,7 @@ Please check the admin dashboard for more details.
                 to=[target_email],
             )
             email.attach_alternative(html_content, "text/html")
-            email.send(fail_silently=False)
+            threading.Thread(target=lambda: email.send(fail_silently=True), daemon=True).start()
 
         except Exception:
             # The report is the source of truth. Notification delivery is

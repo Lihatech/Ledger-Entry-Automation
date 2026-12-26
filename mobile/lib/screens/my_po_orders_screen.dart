@@ -540,44 +540,51 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                 )
               : RefreshIndicator(
                   onRefresh: _loadData,
-                  child: ListView(
+                  child: ListView.builder(
                     padding: const EdgeInsets.all(16),
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEFF6FF),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: const Color(0xFFBFDBFE)),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    itemCount: _items.isEmpty ? 2 : _items.length + 1,
+                    itemBuilder: (context, index) {
+                      if (index == 0) {
+                        return Column(
                           children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '${_items.length} PO(s) Allocated to You',
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xFF1E3A8A),
+                            Container(
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEFF6FF),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: const Color(0xFFBFDBFE)),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${_items.length} PO(s) Allocated to You',
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFF1E3A8A),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        '$overdueCount overdue · $urgentCount urgent',
+                                        style: const TextStyle(fontSize: 12.5, color: Color(0xFF1D4ED8), fontWeight: FontWeight.w600),
+                                      ),
+                                    ],
                                   ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  '$overdueCount overdue · $urgentCount urgent',
-                                  style: const TextStyle(fontSize: 12.5, color: Color(0xFF1D4ED8), fontWeight: FontWeight.w600),
-                                ),
-                              ],
+                                  const Icon(Icons.assignment_ind_rounded, size: 32, color: Color(0xFF2563EB)),
+                                ],
+                              ),
                             ),
-                            const Icon(Icons.assignment_ind_rounded, size: 32, color: Color(0xFF2563EB)),
+                            const SizedBox(height: 14),
                           ],
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      if (_items.isEmpty)
-                        Container(
+                        );
+                      }
+                      if (_items.isEmpty) {
+                        return Container(
                           padding: const EdgeInsets.all(32),
                           decoration: BoxDecoration(
                             color: Colors.white,
@@ -595,14 +602,14 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                               ),
                             ],
                           ),
-                        )
-                      else
-                        ..._items.map((item) {
-                          final daysRem = (item['days_remaining'] as num?)?.toInt() ?? 0;
-                          final isOverdue = daysRem < 0;
-                          final isUrgent = item['is_urgent'] == true;
-                          final isRedTier = isOverdue || isUrgent || daysRem <= 0;
-                          final isAmberTier = !isRedTier && daysRem <= 3;
+                        );
+                      }
+                      final item = _items[index - 1];
+                      final daysRem = (item['days_remaining'] as num?)?.toInt() ?? 0;
+                      final isOverdue = daysRem < 0;
+                      final isUrgent = item['is_urgent'] == true;
+                      final isRedTier = isOverdue || isUrgent || daysRem <= 0;
+                      final isAmberTier = !isRedTier && daysRem <= 3;
 
                           final cardBg = isRedTier
                               ? const Color(0xFFFEF2F2)
@@ -725,8 +732,7 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                               ],
                             ),
                           );
-                        }),
-                    ],
+                    },
                   ),
                 ),
     );

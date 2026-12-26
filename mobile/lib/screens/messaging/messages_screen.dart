@@ -110,14 +110,6 @@ class _MessagesScreenState extends State<MessagesScreen> {
     if (!mounted) return;
     final conversations = await _messagingService.fetchConversations();
     if (mounted) {
-      unawaited(
-        Provider.of<NotificationProvider>(
-          context,
-          listen: false,
-        ).loadMessageNotifications(),
-      );
-    }
-    if (mounted) {
       setState(() => _conversations = conversations);
     }
   }

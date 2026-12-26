@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q
 from django.db.models import Max
 from django.utils import timezone
+from common.date_utils import day_bounds, date_start, date_end_exclusive
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -1087,9 +1088,11 @@ class SessionListView(generics.ListAPIView):
                 Q(is_first_piece_finalized=True)
             )
         if start_date:
-            qs = qs.filter(started_at__date__gte=start_date)
+            s_dt = date_start(start_date)
+            qs = qs.filter(started_at__gte=s_dt) if s_dt else qs.filter(started_at__date__gte=start_date)
         if end_date:
-            qs = qs.filter(started_at__date__lte=end_date)
+            e_dt = date_end_exclusive(end_date)
+            qs = qs.filter(started_at__lt=e_dt) if e_dt else qs.filter(started_at__date__lte=end_date)
 
         # Filter by plant if user belongs to a specific plant
         if request := self.request:
@@ -1117,11 +1120,13 @@ class StationTeamView(APIView):
             operators = operators.filter(plant_id=request.user.plant_id)
         operators = list(operators.order_by('first_name', 'username'))
 
+        day_start, day_end = day_bounds(today)
         sessions = InspectionSession.objects.filter(
             operator_id__in=[operator.id for operator in operators],
             inspection_type='hourly',
             status=InspectionSession.Status.IN_PROGRESS,
-            started_at__date=today,
+            started_at__gte=day_start,
+            started_at__lt=day_end,
         ).select_related('machine', 'part', 'template').order_by('-started_at')
         if shift and shift != 'ALL':
             sessions = sessions.filter(shift=shift)
@@ -2569,15 +2574,25 @@ class DowntimeReportViewSet(viewsets.ModelViewSet):
         if machine_id:
             prod_qs = prod_qs.filter(machine_id=machine_id)
 
-        # Ensure a DowntimeReport exists for each submitted production report
-        for prod in prod_qs:
-            DowntimeReport.objects.get_or_create(production_report=prod)
+        # Ensure a DowntimeReport exists for each submitted production report (bulk, no N+1)
+        existing_prod_ids = set(
+            DowntimeReport.objects.filter(production_report__in=prod_qs)
+            .values_list('production_report_id', flat=True)
+        )
+        missing_reports = [
+            DowntimeReport(production_report_id=pid)
+            for pid in prod_qs.values_list('id', flat=True)
+            if pid not in existing_prod_ids
+        ]
+        if missing_reports:
+            DowntimeReport.objects.bulk_create(missing_reports, ignore_conflicts=True)
 
         return DowntimeReport.objects.filter(
             production_report__in=prod_qs
         ).select_related(
             'production_report',
             'production_report__machine',
+            'production_report__part',
             'production_report__operator',
             'created_by'
         ).order_by('-production_report__date', '-production_report__id', 'production_report__shift', 'production_report__machine__machine_code')

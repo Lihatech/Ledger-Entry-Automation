@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -18,6 +19,7 @@ class _MachineSelectScreenState extends State<MachineSelectScreen> {
   bool _isLoading = true;
   String? _selectError;
   String _searchQuery = '';
+  Timer? _searchDebounce;
 
   List<dynamic> _machines = [];
 
@@ -27,6 +29,12 @@ class _MachineSelectScreenState extends State<MachineSelectScreen> {
   void initState() {
     super.initState();
     _loadMachines();
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadMachines() async {
@@ -166,7 +174,12 @@ class _MachineSelectScreenState extends State<MachineSelectScreen> {
                 ),
                 child: TextField(
                   style: const TextStyle(color: Color(0xFF0F172A), fontSize: 14, fontWeight: FontWeight.w500),
-                  onChanged: (val) => setState(() => _searchQuery = val),
+                  onChanged: (val) {
+                    _searchDebounce?.cancel();
+                    _searchDebounce = Timer(const Duration(milliseconds: 200), () {
+                      if (mounted) setState(() => _searchQuery = val);
+                    });
+                  },
                   decoration: const InputDecoration(
                     hintText: 'Search machine by code or name...',
                     hintStyle: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),

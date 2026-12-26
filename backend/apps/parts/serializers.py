@@ -36,6 +36,72 @@ class InspectionParameterSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['upper_limit', 'lower_limit']
 
+    def _get_hourly_lookup(self, part_id):
+        cache = getattr(self, '_hourly_lookup_cache', None)
+        if cache is None:
+            cache = {}
+            self._hourly_lookup_cache = cache
+            # Bulk-preload for all parts in the list when serialized with many=True
+            parent = getattr(self, 'parent', None)
+            items = getattr(parent, 'instance', None) if parent is not None else None
+            if items is not None:
+                part_ids = {
+                    p.template.part_id
+                    for p in items
+                    if getattr(p, 'template', None)
+                    and p.template.inspection_type == InspectionTemplate.InspectionType.FIRST_PIECE
+                    and p.template.part_id is not None
+                }
+                if part_ids:
+                    for pid in part_ids:
+                        cache[pid] = []
+                    hourly_tmpls = list(
+                        InspectionTemplate.objects.filter(
+                            part_id__in=part_ids,
+                            inspection_type=InspectionTemplate.InspectionType.HOURLY,
+                            is_active=True,
+                        ).only('id', 'part_id', 'operation_key', 'operation_number', 'name')
+                    )
+                    tmpl_ids = [t.id for t in hourly_tmpls]
+                    params_by_tmpl = {}
+                    if tmpl_ids:
+                        for tid, pcode, pname in InspectionParameter.objects.filter(
+                            template_id__in=tmpl_ids
+                        ).values_list('template_id', 'parameter_code', 'parameter_name'):
+                            entry = params_by_tmpl.setdefault(tid, (set(), set()))
+                            if pcode:
+                                entry[0].add(pcode.lower())
+                            if pname:
+                                entry[1].add(pname.lower())
+                    for t in hourly_tmpls:
+                        codes, names = params_by_tmpl.get(t.id, (set(), set()))
+                        cache[t.part_id].append((t, codes, names))
+
+        if part_id not in cache:
+            hourly_tmpls = list(
+                InspectionTemplate.objects.filter(
+                    part_id=part_id,
+                    inspection_type=InspectionTemplate.InspectionType.HOURLY,
+                    is_active=True,
+                ).only('id', 'part_id', 'operation_key', 'operation_number', 'name')
+            )
+            tmpl_ids = [t.id for t in hourly_tmpls]
+            params_by_tmpl = {}
+            if tmpl_ids:
+                for tid, pcode, pname in InspectionParameter.objects.filter(
+                    template_id__in=tmpl_ids
+                ).values_list('template_id', 'parameter_code', 'parameter_name'):
+                    entry = params_by_tmpl.setdefault(tid, (set(), set()))
+                    if pcode:
+                        entry[0].add(pcode.lower())
+                    if pname:
+                        entry[1].add(pname.lower())
+            cache[part_id] = [
+                (t, *params_by_tmpl.get(t.id, (set(), set())))
+                for t in hourly_tmpls
+            ]
+        return cache[part_id]
+
     def get_send_to_operator(self, obj):
         tmpl = getattr(obj, 'template', None)
         if not tmpl:
@@ -44,21 +110,24 @@ class InspectionParameterSerializer(serializers.ModelSerializer):
             return True
         if tmpl.inspection_type != InspectionTemplate.InspectionType.FIRST_PIECE:
             return False
-        qs = InspectionTemplate.objects.filter(
-            part_id=tmpl.part_id,
-            inspection_type=InspectionTemplate.InspectionType.HOURLY,
-            is_active=True,
-        )
-        if tmpl.operation_key:
-            qs = qs.filter(operation_key=tmpl.operation_key)
-        elif tmpl.operation_number is not None:
-            qs = qs.filter(operation_number=tmpl.operation_number)
-        else:
-            qs = qs.filter(name__iexact=tmpl.name)
-        param_qs = InspectionParameter.objects.filter(template__in=qs)
-        if obj.parameter_code:
-            return param_qs.filter(parameter_code__iexact=obj.parameter_code).exists()
-        return param_qs.filter(parameter_name__iexact=obj.parameter_name).exists()
+
+        candidates = self._get_hourly_lookup(tmpl.part_id)
+        for h_tmpl, codes, names in candidates:
+            if tmpl.operation_key:
+                if h_tmpl.operation_key != tmpl.operation_key:
+                    continue
+            elif tmpl.operation_number is not None:
+                if h_tmpl.operation_number != tmpl.operation_number:
+                    continue
+            else:
+                if (h_tmpl.name or '').lower() != (tmpl.name or '').lower():
+                    continue
+            if obj.parameter_code:
+                if obj.parameter_code.lower() in codes:
+                    return True
+            elif obj.parameter_name and obj.parameter_name.lower() in names:
+                return True
+        return False
 
 
 def get_user_display(user):
@@ -317,7 +386,8 @@ class DrawingDocumentSerializer(serializers.ModelSerializer):
         ]
 
     def get_latest_version(self, obj):
-        latest = obj.versions.first()
+        versions = list(obj.versions.all())
+        latest = versions[0] if versions else None
         if latest:
             return DrawingVersionSerializer(latest, context=self.context).data
         return None
@@ -384,7 +454,8 @@ class ControlPlanDocumentSerializer(serializers.ModelSerializer):
         ]
 
     def get_latest_version(self, obj):
-        latest = obj.versions.first()
+        versions = list(obj.versions.all())
+        latest = versions[0] if versions else None
         if latest:
             return ControlPlanVersionSerializer(latest, context=self.context).data
         return None

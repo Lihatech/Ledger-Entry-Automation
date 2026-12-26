@@ -19,9 +19,11 @@ class ReportSheetScreen extends StatefulWidget {
   State<ReportSheetScreen> createState() => _ReportSheetScreenState();
 }
 
-class _ReportSheetScreenState extends State<ReportSheetScreen> {
+class _ReportSheetScreenState extends State<ReportSheetScreen> with WidgetsBindingObserver {
   bool _isLoading = true;
   bool _isDownloadingPdf = false;
+  bool _isFetching = false;
+  bool _appInForeground = true;
   Map<String, dynamic>? _sessionDoc;
   List<dynamic> _machines = [];
   String? _selectedMachineCode;
@@ -32,17 +34,24 @@ class _ReportSheetScreenState extends State<ReportSheetScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initData();
-    // Auto-refresh live sheet every 3 seconds for real-time live view
-    _refreshTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (mounted) {
+    // Auto-refresh live sheet every 10s when foregrounded (skipping ticks if a fetch is in-flight)
+    _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (mounted && _appInForeground && !_isFetching) {
         _fetchLiveReport(showLoading: false);
       }
     });
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appInForeground = state == AppLifecycleState.resumed;
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _refreshTimer?.cancel();
     super.dispose();
   }
@@ -61,6 +70,8 @@ class _ReportSheetScreenState extends State<ReportSheetScreen> {
   }
 
   Future<void> _fetchLiveReport({bool showLoading = true}) async {
+    if (_isFetching) return;
+    _isFetching = true;
     if (showLoading && _sessionDoc == null) {
       setState(() => _isLoading = true);
     }
@@ -142,6 +153,7 @@ class _ReportSheetScreenState extends State<ReportSheetScreen> {
     } catch (e) {
       debugPrint('[REPORT SHEET] Error fetching live report: $e');
     } finally {
+      _isFetching = false;
       if (mounted) {
         setState(() => _isLoading = false);
       }

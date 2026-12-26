@@ -45,7 +45,7 @@ class NotificationProvider extends ChangeNotifier {
     PushNotificationService.instance.syncTokenWithBackend();
     _documentRefreshTimer?.cancel();
     _documentRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (!_isLoading) loadDcrNotifications();
+      if (!_isLoading) loadDcrNotifications(silent: true);
     });
   }
 
@@ -148,10 +148,12 @@ class NotificationProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> loadDcrNotifications() async {
-    _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
+  Future<void> loadDcrNotifications({bool silent = false}) async {
+    if (!silent) {
+      _isLoading = true;
+      _errorMessage = null;
+      notifyListeners();
+    }
 
     try {
       final dcrItems = await _service.fetchDcrNotifications();

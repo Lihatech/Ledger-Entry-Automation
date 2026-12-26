@@ -24,6 +24,45 @@ class ProductionPhaseSerializer(serializers.ModelSerializer):
         ]
 
 
+def _compute_route_meta(routes, ordered_qty):
+    """Compute step_label, entered_qty, and active_qty for all routes of a PO item in a single O(K) pass."""
+    phase_group_map = {}
+    phase_counts = {}
+    last_phase = None
+    group_num = 0
+    for r in routes:
+        if r.phase_id != last_phase:
+            last_phase = r.phase_id
+            group_num += 1
+            phase_group_map[r.id] = group_num
+        else:
+            phase_group_map[r.id] = group_num
+        phase_counts[r.phase_id] = phase_counts.get(r.phase_id, 0) + 1
+
+    phase_seen = {}
+    meta = {}
+    prev_completed = ordered_qty
+    for idx, r in enumerate(routes):
+        total_in_phase = phase_counts.get(r.phase_id, 0)
+        if total_in_phase <= 1:
+            step_label = ''
+        else:
+            sub_idx = phase_seen.get(r.phase_id, 0) + 1
+            phase_seen[r.phase_id] = sub_idx
+            step_label = f'{phase_group_map[r.id]}.{sub_idx}'
+
+        entered = ordered_qty if idx == 0 else prev_completed
+        completed = r.completed_qty or 0
+        active = max(0, entered - completed)
+        prev_completed = completed
+        meta[r.id] = {
+            'step_label': step_label,
+            'entered_qty': entered,
+            'active_qty': active,
+        }
+    return meta
+
+
 class POPhaseRouteSerializer(serializers.ModelSerializer):
     phase_name = serializers.CharField(source='phase.name', read_only=True)
     phase_lead_days = serializers.IntegerField(source='phase.default_lead_days', read_only=True)
@@ -43,38 +82,22 @@ class POPhaseRouteSerializer(serializers.ModelSerializer):
             'responsible_person', 'completed_qty', 'entered_qty', 'active_qty',
         ]
 
-    def _ordered_routes(self, obj):
-        return list(obj.po_item.phase_routes.all())
+    def _get_route_meta(self, obj):
+        meta_map = self.context.get('_route_meta')
+        if meta_map is not None and obj.id in meta_map:
+            return meta_map[obj.id]
+        routes = list(obj.po_item.phase_routes.all())
+        ordered = obj.po_item.ordered_qty or 0
+        return _compute_route_meta(routes, ordered).get(obj.id, {})
 
     def get_step_label(self, obj):
-        routes = self._ordered_routes(obj)
-        phase_group = 0
-        seen_phases = []
-        for r in routes:
-            if not seen_phases or seen_phases[-1] != r.phase_id:
-                seen_phases.append(r.phase_id)
-                if r.phase_id == obj.phase_id:
-                    phase_group = len(seen_phases)
-        same_phase = [r for r in routes if r.phase_id == obj.phase_id]
-        if len(same_phase) <= 1:
-            return ''
-        sub_idx = next((i + 1 for i, r in enumerate(same_phase) if r.id == obj.id), obj.sub_sequence or 1)
-        return f'{phase_group}.{sub_idx}'
+        return self._get_route_meta(obj).get('step_label', '')
 
     def get_entered_qty(self, obj):
-        routes = self._ordered_routes(obj)
-        ordered = obj.po_item.ordered_qty or 0
-        for idx, r in enumerate(routes):
-            if r.id == obj.id:
-                if idx == 0:
-                    return ordered
-                prev = routes[idx - 1]
-                return prev.completed_qty or 0
-        return ordered
+        return self._get_route_meta(obj).get('entered_qty', obj.po_item.ordered_qty or 0)
 
     def get_active_qty(self, obj):
-        entered = self.get_entered_qty(obj)
-        return max(0, entered - (obj.completed_qty or 0))
+        return self._get_route_meta(obj).get('active_qty', 0)
 
     def get_vendor_names(self, obj):
         names = [v.name for v in obj.vendors.all()]
@@ -121,11 +144,19 @@ class PurchaseOrderItemSerializer(serializers.ModelSerializer):
     phase_timing = serializers.JSONField(read_only=True)
     urgency_bucket = serializers.CharField(read_only=True)
     logs = POItemPhaseLogSerializer(many=True, read_only=True)
-    phase_routes = POPhaseRouteSerializer(many=True, read_only=True)
+    phase_routes = serializers.SerializerMethodField()
     current_phase = serializers.PrimaryKeyRelatedField(
         queryset=ProductionPhase.objects.all(),
         required=False,
     )
+
+    def get_phase_routes(self, obj):
+        routes = list(obj.phase_routes.all())
+        if not routes:
+            return []
+        meta = _compute_route_meta(routes, obj.ordered_qty or 0)
+        ctx = {**self.context, '_route_meta': meta}
+        return POPhaseRouteSerializer(routes, many=True, context=ctx).data
 
     class Meta:
         model = PurchaseOrderItem

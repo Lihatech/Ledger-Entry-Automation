@@ -106,11 +106,15 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _loadMessages() async {
     setState(() => _loading = true);
     try {
-      final result = await _messagingService.fetchMessages(widget.conversationId);
+      final results = await Future.wait([
+        _messagingService.fetchMessages(widget.conversationId),
+        _messagingService.getConversation(widget.conversationId),
+      ]);
+      final result = results[0] as Map<String, dynamic>;
       final messages = result['results'] as List? ?? [];
       final nextOffset = result['next_offset'];
 
-      final conv = await _messagingService.getConversation(widget.conversationId);
+      final conv = results[1] as Map<String, dynamic>?;
       final pinned = conv != null ? (conv['pinned_messages'] as List? ?? []) : [];
 
       if (_disposed) return;
@@ -1060,6 +1064,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       final showDateHeader = currentHeader.isNotEmpty && currentHeader != prevHeader;
 
                       return Column(
+                        key: ValueKey(message['id'] ?? index),
                         children: [
                           if (showDateHeader)
                             Padding(

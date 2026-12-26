@@ -177,7 +177,11 @@ export default function CalibrationPage({ view = 'dashboard' }) {
     };
     load();
     const interval = ['dashboard', 'equipment'].includes(view)
-      ? setInterval(() => refreshData().catch(() => {}), 10000)
+      ? setInterval(() => {
+          if (document.visibilityState === 'visible') {
+            refreshData().catch(() => {});
+          }
+        }, 30000)
       : null;
     return () => {
       active = false;

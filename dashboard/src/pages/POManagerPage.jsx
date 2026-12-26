@@ -101,6 +101,8 @@ export default function POManagerPage() {
   const searchTimerRef = useRef(null);
   const ws = useWebSocket();
   const wsEvents = ws?.events ?? [];
+  const wsConnected = Boolean(ws?.connected);
+  const lastRefreshAtRef = useRef(0);
   const lastWsEventIdRef = useRef(0);
 
   const [activeTab, setActiveTab] = useState('orders'); // orders | planner | clients | phases
@@ -268,20 +270,24 @@ export default function POManagerPage() {
       showOrderModal || Boolean(phaseQtyModalItem) || Boolean(reminderItem) || Boolean(historyItem) || Boolean(editingPhaseId);
 
     const refreshIfVisible = () => {
-      if (document.visibilityState === 'visible' && !hasOpenModal) {
-        loadAll(null, true);
-      }
+      if (document.visibilityState !== 'visible' || hasOpenModal) return;
+      const now = Date.now();
+      if (now - lastRefreshAtRef.current < 30000) return;
+      lastRefreshAtRef.current = now;
+      loadAll(null, true);
     };
 
-    const intervalId = setInterval(refreshIfVisible, 5000);
+    // Only poll (at 60s fallback) when WebSocket is disconnected; otherwise rely on po_updated WS events.
+    const intervalId = wsConnected ? null : setInterval(refreshIfVisible, 60000);
     window.addEventListener('focus', refreshIfVisible);
     document.addEventListener('visibilitychange', refreshIfVisible);
     return () => {
-      clearInterval(intervalId);
+      if (intervalId) clearInterval(intervalId);
       window.removeEventListener('focus', refreshIfVisible);
       document.removeEventListener('visibilitychange', refreshIfVisible);
     };
   }, [
+    wsConnected,
     search,
     clientFilter,
     vendorFilter,

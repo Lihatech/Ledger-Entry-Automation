@@ -117,11 +117,15 @@ class ConversationSerializer(serializers.ModelSerializer):
         if not hasattr(self, '_clear_histories'):
             self._clear_histories = {}
         if obj.id not in self._clear_histories:
-            from apps.messaging.models import ConversationClearHistory
-            user = self.context['request'].user
-            self._clear_histories[obj.id] = ConversationClearHistory.objects.filter(
-                user=user, conversation=obj
-            ).first()
+            prefetched = getattr(obj, 'prefetched_user_clear_history', None)
+            if prefetched is not None:
+                self._clear_histories[obj.id] = prefetched[0] if prefetched else None
+            else:
+                from apps.messaging.models import ConversationClearHistory
+                user = self.context['request'].user
+                self._clear_histories[obj.id] = ConversationClearHistory.objects.filter(
+                    user=user, conversation=obj
+                ).first()
         return self._clear_histories[obj.id]
 
     def get_last_message(self, obj):
@@ -147,6 +151,10 @@ class ConversationSerializer(serializers.ModelSerializer):
 
     def get_unread_count(self, obj):
         """Get unread message count for current user."""
+        annotated = getattr(obj, '_unread_count', None)
+        if annotated is not None:
+            return annotated
+
         user = self.context['request'].user
         queryset = obj.messages.filter(is_deleted=False)
         
@@ -163,14 +171,18 @@ class ConversationSerializer(serializers.ModelSerializer):
 
     def get_pinned_messages(self, obj):
         """Get pinned messages with basic info for the banner."""
-        queryset = obj.pinned_messages.filter(is_deleted=False)
-        
         clear_history = self._get_clear_history(obj)
-        
-        if clear_history:
-            queryset = queryset.filter(created_at__gt=clear_history.cleared_at)
-            
-        pinned = queryset.order_by('created_at')
+        prefetched = getattr(obj, 'prefetched_pinned_messages', None)
+        if prefetched is not None:
+            if clear_history:
+                pinned = [msg for msg in prefetched if msg.created_at > clear_history.cleared_at]
+            else:
+                pinned = prefetched
+        else:
+            queryset = obj.pinned_messages.filter(is_deleted=False).select_related('sender')
+            if clear_history:
+                queryset = queryset.filter(created_at__gt=clear_history.cleared_at)
+            pinned = queryset.order_by('created_at')
         return [
             {
                 'id': str(msg.id),

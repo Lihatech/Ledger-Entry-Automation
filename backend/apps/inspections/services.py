@@ -1177,15 +1177,29 @@ class InspectionService:
         session.finalized_by = inspector
         session.completed_at = now
 
-        # Generate official First Piece Inspection PDF report
-        try:
-            from .pdf_generator import generate_first_piece_pdf
-            pdf_path = generate_first_piece_pdf(session, doc)
-            session.pdf_report_path = pdf_path
-        except Exception as e:
-            logger.error(f"Error generating first piece PDF: {e}")
+        # Generate official First Piece Inspection PDF report asynchronously after commit
+        # so the finalization endpoint returns immediately without blocking on ReportLab.
+        session_pk = session.pk
+        doc_snapshot = dict(doc) if isinstance(doc, dict) else doc
 
-        session.save(update_fields=['status', 'is_first_piece_finalized', 'finalized_at', 'finalized_by', 'completed_at', 'is_setup_approved', 'hourly_unlocked_slot', 'pdf_report_path'])
+        def _generate_pdf_async():
+            try:
+                from django.db import close_old_connections
+                close_old_connections()
+                from .pdf_generator import generate_first_piece_pdf
+                s_obj = InspectionSession.objects.filter(pk=session_pk).first()
+                if not s_obj:
+                    return
+                pdf_path = generate_first_piece_pdf(s_obj, doc_snapshot)
+                if pdf_path:
+                    InspectionSession.objects.filter(pk=session_pk).update(pdf_report_path=pdf_path)
+            except Exception as e:
+                logger.error(f"Error generating first piece PDF: {e}")
+
+        import threading
+        transaction.on_commit(lambda: threading.Thread(target=_generate_pdf_async, daemon=True).start())
+
+        session.save(update_fields=['status', 'is_first_piece_finalized', 'finalized_at', 'finalized_by', 'completed_at', 'is_setup_approved', 'hourly_unlocked_slot'])
 
         # Update document_payload
         doc_utils.update_document(

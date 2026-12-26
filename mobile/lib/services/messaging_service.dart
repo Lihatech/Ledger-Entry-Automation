@@ -16,6 +16,9 @@ class MessagingService {
   }
 
   WebSocketChannel? _channel;
+  StreamSubscription<dynamic>? _chatSub;
+  StreamSubscription<dynamic>? _presenceSub;
+  StreamSubscription<dynamic>? _notificationSub;
   int _reconnectAttempts = 0;
   static const int _maxReconnectAttempts = 5;
   Function(Map<String, dynamic>)? onMessageReceived;
@@ -237,7 +240,8 @@ class MessagingService {
       await channel.ready;
       channel.sink.add(json.encode({'type': 'auth', 'action': 'auth', 'token': token}));
 
-      channel.stream.listen(
+      _chatSub?.cancel();
+      _chatSub = channel.stream.listen(
         (message) {
           final data = json.decode(message);
           _handleWebSocketMessage(data);
@@ -519,6 +523,8 @@ class MessagingService {
   void disconnectWebSocket() {
     _shouldReconnect = false; // Prevent reconnection after intentional disconnect
     _currentConversationId = null;
+    _chatSub?.cancel();
+    _chatSub = null;
     _channel?.sink.close();
     _channel = null;
   }
@@ -546,7 +552,8 @@ class MessagingService {
           channel.sink.add(json.encode({'action': 'ping'}));
         } catch (_) {}
       });
-      channel.stream.listen(
+      _presenceSub?.cancel();
+      _presenceSub = channel.stream.listen(
         (message) {
           final data = json.decode(message);
           if (data['type'] == 'initial_presence') {
@@ -581,6 +588,8 @@ class MessagingService {
   void disconnectPresenceWebSocket() {
     _shouldReconnectPresence = false;
     _presencePingTimer?.cancel();
+    _presenceSub?.cancel();
+    _presenceSub = null;
     _presenceChannel?.sink.close();
     _presenceChannel = null;
   }
@@ -607,7 +616,8 @@ class MessagingService {
           channel.sink.add(json.encode({'action': 'ping'}));
         } catch (_) {}
       });
-      channel.stream.listen(
+      _notificationSub?.cancel();
+      _notificationSub = channel.stream.listen(
         (message) {
           final data = json.decode(message);
           if (data['type'] == 'new_message_notification' || data['type'] == 'conversation_updated') {
@@ -632,6 +642,8 @@ class MessagingService {
   void disconnectNotificationWebSocket() {
     _shouldReconnectNotifications = false;
     _notificationPingTimer?.cancel();
+    _notificationSub?.cancel();
+    _notificationSub = null;
     _notificationChannel?.sink.close();
     _notificationChannel = null;
   }

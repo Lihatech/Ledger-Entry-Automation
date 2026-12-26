@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { login as apiLogin, logout as apiLogout, getProfile } from '../api/auth';
 
 const AuthContext = createContext(null);
@@ -54,16 +54,28 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const lastFocusRefreshRef = useRef(0);
+
   useEffect(() => {
     const onFocus = () => {
-      if (localStorage.getItem('access_token')) refreshUser();
+      const now = Date.now();
+      if (now - lastFocusRefreshRef.current < 60000) return;
+      if (localStorage.getItem('access_token')) {
+        lastFocusRefreshRef.current = now;
+        refreshUser();
+      }
     };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [refreshUser]);
 
+  const value = useMemo(
+    () => ({ user, loading, login, logout, refreshUser }),
+    [user, loading, login, logout, refreshUser]
+  );
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, refreshUser }}>
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

@@ -6,7 +6,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.views import APIView
 from django.contrib.auth import get_user_model
-from django.db.models import Q, Max, Prefetch
+from django.db.models import Q, Max, Prefetch, Count, Subquery, OuterRef, F, DateTimeField
+from django.db.models.functions import Coalesce
+from datetime import datetime, timezone as dt_timezone
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.core.cache import cache
@@ -48,28 +50,60 @@ class ConversationViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         """Return conversations where the user is an active or past participant."""
-        if getattr(self, 'action', None) in ['list', 'retrieve']:
-            return Conversation.objects.filter(
-                Q(participants=self.request.user) | Q(past_participants=self.request.user)
-            ).distinct().prefetch_related(
-                'participants',
-                Prefetch(
-                    'messages',
-                    queryset=Message.objects.filter(is_deleted=False)
-                    .select_related('sender').order_by('-created_at')[:1],
-                    to_attr='prefetched_recent_messages',
-                ),
-            )
-        return Conversation.objects.filter(
-            participants=self.request.user
-        ).prefetch_related(
+        user = self.request.user
+        cleared_at_subquery = Subquery(
+            ConversationClearHistory.objects.filter(
+                conversation=OuterRef('pk'),
+                user=user,
+            ).values('cleared_at')[:1],
+            output_field=DateTimeField(),
+        )
+        epoch = datetime(1970, 1, 1, tzinfo=dt_timezone.utc)
+        common_prefetches = [
             'participants',
+            'created_by',
+            'admin',
+            Prefetch(
+                'cleared_history',
+                queryset=ConversationClearHistory.objects.filter(user=user),
+                to_attr='prefetched_user_clear_history',
+            ),
+            Prefetch(
+                'pinned_messages',
+                queryset=Message.objects.filter(is_deleted=False)
+                .select_related('sender')
+                .order_by('created_at'),
+                to_attr='prefetched_pinned_messages',
+            ),
             Prefetch(
                 'messages',
                 queryset=Message.objects.filter(is_deleted=False)
                 .select_related('sender').order_by('-created_at')[:1],
                 to_attr='prefetched_recent_messages',
             ),
+        ]
+        if getattr(self, 'action', None) in ['list', 'retrieve']:
+            base_qs = Conversation.objects.filter(
+                Q(participants=user) | Q(past_participants=user)
+            ).distinct()
+        else:
+            base_qs = Conversation.objects.filter(participants=user)
+
+        return (
+            base_qs.select_related('created_by', 'admin')
+            .annotate(_cleared_at=Coalesce(cleared_at_subquery, epoch))
+            .annotate(
+                _unread_count=Count(
+                    'messages',
+                    filter=(
+                        Q(messages__is_deleted=False, messages__created_at__gt=F('_cleared_at'))
+                        & ~Q(messages__sender=user)
+                        & ~Q(messages__read_by__user=user)
+                    ),
+                    distinct=True,
+                )
+            )
+            .prefetch_related(*common_prefetches)
         )
 
     def get_serializer_class(self):

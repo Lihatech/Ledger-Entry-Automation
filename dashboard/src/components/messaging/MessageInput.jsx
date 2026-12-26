@@ -1,7 +1,7 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, lazy, Suspense } from 'react';
 import { useMessaging } from '../../context/MessagingContext';
 import { Paperclip, Send, Smile, X } from 'lucide-react';
-import EmojiPicker from 'emoji-picker-react';
+const EmojiPicker = lazy(() => import('emoji-picker-react'));
 import './MessageInput.css';
 
 export default function MessageInput({ replyingTo, onCancelReply }) {
@@ -260,14 +260,16 @@ export default function MessageInput({ replyingTo, onCancelReply }) {
 
           {showEmojiPicker && (
             <div ref={emojiPickerRef} style={{ position: 'absolute', bottom: '50px', right: '0', zIndex: 1000 }}>
-              <EmojiPicker
-                onEmojiClick={handleEmojiClick}
-                width={350}
-                height={450}
-                searchDisabled={false}
-                skinTonesDisabled={false}
-                previewConfig={{ showPreview: false }}
-              />
+              <Suspense fallback={null}>
+                <EmojiPicker
+                  onEmojiClick={handleEmojiClick}
+                  width={350}
+                  height={450}
+                  searchDisabled={false}
+                  skinTonesDisabled={false}
+                  previewConfig={{ showPreview: false }}
+                />
+              </Suspense>
             </div>
           )}
         </div>

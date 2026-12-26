@@ -1,17 +1,6 @@
 name: Ledger Automation APK Build & Publish
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'mobile/lib/**'
-      - 'mobile/pubspec.yaml'
-      - 'mobile/pubspec.lock'
-      - 'mobile/android/**'
-      - 'mobile/assets/**'
-      - 'scripts/publish_mobile_release.py'
-      - '.github/workflows/publish-mobile-railway-staging.yml'
   workflow_dispatch:
     inputs:
       api_base_url:

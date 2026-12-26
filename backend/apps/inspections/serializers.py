@@ -135,6 +135,35 @@ class InspectionSessionSerializer(serializers.ModelSerializer):
     def get_total_hourly_slots(self, obj):
         return self.get_shift_hours(obj)
 
+    def _get_hourly_operator_map(self):
+        cache = getattr(self, '_hourly_operator_cache', None)
+        if cache is None:
+            cache = {}
+            self._hourly_operator_cache = cache
+            parent = getattr(self, 'parent', None)
+            items = getattr(parent, 'instance', None) if parent is not None else None
+            if items is not None:
+                group_ids = {
+                    item.report_group_id
+                    for item in items
+                    if getattr(item, 'inspection_type', None) == 'first_piece' and getattr(item, 'report_group_id', None)
+                }
+                if group_ids:
+                    for h in (
+                        InspectionSession.objects.filter(
+                            report_group_id__in=group_ids,
+                            inspection_type='hourly',
+                            operator__isnull=False,
+                        )
+                        .select_related('operator')
+                        .only('report_group_id', 'machine_id', 'part_id', 'shift', 'operator', 'hourly_unlocked_slot', 'started_at')
+                        .order_by('-hourly_unlocked_slot', '-started_at')
+                    ):
+                        key = (h.report_group_id, h.machine_id, h.part_id, h.shift)
+                        if key not in cache:
+                            cache[key] = h.operator
+        return cache
+
     def get_operator_name(self, obj):
         operator = obj.operator
         # The First Piece session is created by the inspector, but the
@@ -142,17 +171,23 @@ class InspectionSessionSerializer(serializers.ModelSerializer):
         # measurements. Keep the lookup on the same report group and shift so
         # reports from another operation or shift cannot leak into this one.
         if obj.inspection_type == 'first_piece' and obj.report_group_id:
-            hourly = InspectionSession.objects.filter(
-                report_group_id=obj.report_group_id,
-                machine_id=obj.machine_id,
-                part_id=obj.part_id,
-                shift=obj.shift,
-                inspection_type='hourly',
-            ).select_related('operator').order_by(
-                '-hourly_unlocked_slot', '-started_at'
-            ).first()
-            if hourly and hourly.operator:
-                operator = hourly.operator
+            if getattr(self, 'parent', None) is not None and getattr(self.parent, 'instance', None) is not None:
+                op_map = self._get_hourly_operator_map()
+                mapped = op_map.get((obj.report_group_id, obj.machine_id, obj.part_id, obj.shift))
+                if mapped:
+                    operator = mapped
+            else:
+                hourly = InspectionSession.objects.filter(
+                    report_group_id=obj.report_group_id,
+                    machine_id=obj.machine_id,
+                    part_id=obj.part_id,
+                    shift=obj.shift,
+                    inspection_type='hourly',
+                ).select_related('operator').order_by(
+                    '-hourly_unlocked_slot', '-started_at'
+                ).first()
+                if hourly and hourly.operator:
+                    operator = hourly.operator
 
         if operator:
             name = operator.get_full_name().strip()
@@ -344,11 +379,46 @@ class DowntimeReportSerializer(serializers.ModelSerializer):
     def get_operator_name(self, obj):
         return self.get_operator(obj)
 
+    def _get_cycle_time_lookup(self):
+        cache = getattr(self, '_cycle_time_cache', None)
+        if cache is None:
+            from apps.parts.models import InspectionTemplate
+            by_part_name = {}
+            by_part = {}
+            parent = getattr(self, 'parent', None)
+            items = getattr(parent, 'instance', None) if parent is not None else None
+            if items is not None:
+                part_ids = {
+                    item.production_report.part_id
+                    for item in items
+                    if getattr(item, 'production_report', None) and item.production_report.part_id is not None
+                }
+                if part_ids:
+                    for pid, name, ctm in InspectionTemplate.objects.filter(part_id__in=part_ids).values_list(
+                        'part_id', 'name', 'cycle_time_mins'
+                    ):
+                        if (pid, name) not in by_part_name:
+                            by_part_name[(pid, name)] = ctm
+                        if pid not in by_part:
+                            by_part[pid] = ctm
+            cache = (by_part_name, by_part)
+            self._cycle_time_cache = cache
+        return cache
+
     def get_cycle_time_mins(self, obj):
         from apps.parts.models import InspectionTemplate
         prod = obj.production_report
-        if not prod or not prod.part:
+        if not prod or not prod.part_id:
             return 0.0
+        if getattr(self, 'parent', None) is not None and getattr(self, 'parent', None).instance is not None:
+            by_part_name, by_part = self._get_cycle_time_lookup()
+            ctm = by_part_name.get((prod.part_id, prod.operation))
+            if ctm is None:
+                ctm = by_part.get(prod.part_id)
+            if ctm and float(ctm) > 0:
+                return float(ctm)
+            return 10.0
+
         template = InspectionTemplate.objects.filter(
             part=prod.part,
             name=prod.operation

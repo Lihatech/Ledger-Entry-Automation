@@ -203,6 +203,8 @@ class MessageBubble extends StatelessWidget {
                                     'image'))['cloudinary_url'] as String,
                             width: 40,
                             height: 40,
+                            cacheWidth: 120,
+                            cacheHeight: 120,
                             fit: BoxFit.cover,
                             errorBuilder: (_, __, ___) => const Icon(
                               Icons.image,
@@ -506,6 +508,7 @@ class MessageBubble extends StatelessWidget {
           borderRadius: BorderRadius.circular(8),
           child: Image.network(
             cloudinaryUrl,
+            cacheWidth: 800,
             fit: BoxFit.cover,
             errorBuilder: (context, error, stackTrace) {
               return Container(

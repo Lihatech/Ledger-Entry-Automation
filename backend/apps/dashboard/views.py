@@ -2,6 +2,8 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django.utils import timezone
+from django.db.models import Count, Q
+from common.date_utils import day_bounds
 from django.core.cache import cache
 from datetime import timedelta
 
@@ -20,11 +22,12 @@ class LiveStatusView(APIView):
 
     def get(self, request):
         plant_id = request.query_params.get('plant')
-        today    = timezone.localdate()
+        day_start, day_end = day_bounds(timezone.localdate())
         qs = InspectionSession.objects.select_related(
             'part', 'machine', 'operator'
         ).filter(
-            started_at__date=today,
+            started_at__gte=day_start,
+            started_at__lt=day_end,
             status=InspectionSession.Status.IN_PROGRESS
         )
 
@@ -69,18 +72,27 @@ class ShiftSummaryView(APIView):
         if cached:
             return Response(cached)
 
+        day_start, day_end = day_bounds(today)
         qs = InspectionSession.objects.filter(
-            started_at__date=today,
+            started_at__gte=day_start,
+            started_at__lt=day_end,
             shift=shift,
         )
         if plant_id:
             qs = qs.filter(machine__plant_id=plant_id)
 
-        total    = qs.count()
-        approved = qs.filter(status='approved').count()
-        rejected = qs.filter(status='rejected').count()
-        pending  = qs.filter(status='pending_review').count()
-        ooc      = qs.filter(has_ooc=True).count()
+        agg = qs.aggregate(
+            total=Count('id'),
+            approved=Count('id', filter=Q(status='approved')),
+            rejected=Count('id', filter=Q(status='rejected')),
+            pending=Count('id', filter=Q(status='pending_review')),
+            ooc=Count('id', filter=Q(has_ooc=True)),
+        )
+        total    = agg['total'] or 0
+        approved = agg['approved'] or 0
+        rejected = agg['rejected'] or 0
+        pending  = agg['pending'] or 0
+        ooc      = agg['ooc'] or 0
 
         result = {
             'date':     today.isoformat(),

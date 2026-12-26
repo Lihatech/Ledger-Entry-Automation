@@ -119,7 +119,11 @@ class TemplateListCreateView(generics.ListCreateAPIView):
         qs = InspectionTemplate.objects.filter(
             part__part_number=part_number,
             is_active=True,
-        ).select_related('machine', 'part__machine')
+        ).select_related(
+            'machine', 'part', 'part__machine',
+            'created_by', 'assigned_reviewer', 'reviewed_by',
+            'assigned_approver', 'approved_by', 'rejected_by',
+        ).prefetch_related('change_requests')
         if getattr(self.request.user, 'plant_id', None):
             qs = qs.filter(
                 Q(part__machine__plant_id=self.request.user.plant_id) |

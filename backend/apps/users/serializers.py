@@ -28,6 +28,13 @@ class AccessRoleSerializer(serializers.ModelSerializer):
         read_only_fields = ['slug', 'is_system', 'user_count']
 
     def get_user_count(self, obj):
+        if getattr(self, 'parent', None) is not None and getattr(self.parent, 'instance', None) is not None:
+            cache = getattr(self, '_user_count_cache', None)
+            if cache is None:
+                from django.db.models import Count
+                cache = dict(User.objects.values_list('role').annotate(c=Count('id')))
+                self._user_count_cache = cache
+            return cache.get(obj.slug, 0)
         return User.objects.filter(role=obj.slug).count()
 
     def validate_permissions(self, value):

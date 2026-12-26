@@ -388,6 +388,10 @@ class DailyProductionReport(models.Model):
     class Meta:
         db_table = 'daily_production_reports'
         ordering = ['-date', '-created_at']
+        indexes = [
+            models.Index(fields=['status', 'date']),
+            models.Index(fields=['machine', 'date', 'shift']),
+        ]
 
     def save(self, *args, **kwargs):
         previous_receipt_id = None

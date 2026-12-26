@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -23,6 +24,7 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
     with SingleTickerProviderStateMixin {
   final _service = DocumentControlService();
   final _searchCtrl = TextEditingController();
+  Timer? _searchDebounce;
 
   late TabController _tabController;
 
@@ -88,6 +90,7 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _tabController.dispose();
     _searchCtrl.dispose();
     super.dispose();
@@ -306,7 +309,12 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
               // Search Input
               TextField(
                 controller: _searchCtrl,
-                onChanged: (_) => setState(() {}),
+                onChanged: (_) {
+                  _searchDebounce?.cancel();
+                  _searchDebounce = Timer(const Duration(milliseconds: 250), () {
+                    if (mounted) setState(() {});
+                  });
+                },
                 decoration: InputDecoration(
                   hintText: 'Search title, doc number...',
                   hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
