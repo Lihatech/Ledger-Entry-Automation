@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -23,6 +24,7 @@ import 'bug_report_screen.dart';
 import 'run_chart_screen.dart';
 import 'pdi_report_screen.dart';
 import 'my_po_orders_screen.dart';
+import '../services/app_language.dart';
 
 class AppHomeScreen extends StatefulWidget {
   const AppHomeScreen({super.key});
@@ -198,7 +200,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
               padding: EdgeInsets.fromLTRB(24, 4, 24, 8),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text(
+                child: LocalizedText(
                   'Select current shift',
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                 ),
@@ -208,7 +210,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
               (shift) => RadioListTile<String>(
                 value: shift,
                 groupValue: currentShift,
-                title: Text('Shift $shift'),
+                title: LocalizedText('Shift $shift'),
                 subtitle: Text('${company.shiftHours}-hour schedule'),
                 onChanged: (value) => Navigator.pop(sheetContext, value),
               ),
@@ -316,7 +318,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
+                              const LocalizedText(
                                 'Global Notifications',
                                 style: TextStyle(
                                   color: Color(0xFF0F172A),
@@ -341,7 +343,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                             await notificationProvider.markAllAsRead();
                             setModalState(() {});
                           },
-                          child: const Text(
+                          child: const LocalizedText(
                             'Mark all read',
                             style: TextStyle(
                               fontSize: 12,
@@ -365,7 +367,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                       setModalState(() => searchQuery = value);
                     },
                     decoration: InputDecoration(
-                      hintText: 'Search notifications',
+                      hint: LocalizedText('Search notifications'),
                       prefixIcon: const Icon(Icons.search_rounded, size: 20),
                       suffixIcon: searchQuery.isEmpty
                           ? null
@@ -431,7 +433,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                                   size: 48,
                                 ),
                                 SizedBox(height: 12),
-                                Text(
+                                LocalizedText(
                                   'No notifications yet',
                                   style: TextStyle(
                                     color: Color(0xFF94A3B8),
@@ -1076,7 +1078,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                   ),
                 ),
                 icon: const Icon(Icons.check_circle_rounded, size: 18),
-                label: const Text(
+                label: const LocalizedText(
                   'DONE',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                 ),
@@ -1096,6 +1098,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
     final auth = Provider.of<AuthProvider>(context);
     final provider = Provider.of<InspectionProvider>(context);
     final company = Provider.of<CompanyProvider>(context);
+    final language = context.watch<AppLanguage>();
 
     final name = auth.fullName ?? auth.username ?? 'Operator';
     final firstName = name.split(' ').first;
@@ -1187,7 +1190,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                                 ),
                               ),
                               const SizedBox(width: 6),
-                              Text(
+                              LocalizedText(
                                 'Current Shift: Shift ${company.availableShifts.contains(auth.assignedShift) ? auth.assignedShift : company.availableShifts.first}',
                                 style: const TextStyle(
                                   fontSize: 13,
@@ -1233,6 +1236,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                             );
                           },
                         ),
+                        const LanguageMenuButton(),
                         Stack(
                           clipBehavior: Clip.none,
                           children: [
@@ -1282,8 +1286,8 @@ class _AppHomeScreenState extends State<AppHomeScreen>
             const SizedBox(height: 24),
 
             // 2. FEATURE MODULES TITLE
-            const Text(
-              'Here are some things you can do',
+            Text(
+              context.watch<AppLanguage>().t('thingsYouCanDo'),
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
@@ -1307,9 +1311,10 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                   ? [
                       // Operator Card 1: Machine (with 1 to 8 hr entry)
                       _buildSoftPastelCard(
-                        title: 'Machine',
-                        description:
-                            'Select machine & 1 to 8 hr in-process inspection entry',
+                        title: language.t('machine'),
+                        description: language.isMarathi
+                            ? 'मशीन सिलेक्ट करा आणि 1 ते 8 तासांची इन-प्रोसेस इन्स्पेक्शन एंट्री करा'
+                            : 'Select machine & 1 to 8 hr in-process inspection entry',
                         icon: Icons.precision_manufacturing_rounded,
                         bgColor: const Color(0xFFF0F3FF),
                         borderColor: const Color(0xFFE0E7FF),
@@ -1326,7 +1331,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
 
                       // Operator Card 2: Resume Entry (resumes live session directly)
                       _buildSoftPastelCard(
-                        title: 'Resume Entry',
+                        title: language.isMarathi ? 'रिझ्युम एंट्री' : 'Resume Entry',
                         description: hasActiveSession
                             ? 'Resume $sessionPart ($recordedCount of ${totalParams > 0 ? totalParams : "—"} params)'
                             : 'Resume active inspection data entry for operation',
@@ -1347,7 +1352,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
 
                       // Operator Card 3: Daily Production Report (Form F19)
                       _buildSoftPastelCard(
-                        title: 'Daily Production Report',
+                        title: language.isMarathi ? 'डेली प्रॉडक्शन रिपोर्ट' : 'Daily Production Report',
                         description:
                             'End of shift output, target & breakdown log (Form F19)',
                         icon: Icons.bar_chart_rounded,
@@ -1367,9 +1372,10 @@ class _AppHomeScreenState extends State<AppHomeScreen>
 
                       // Operator Card 4: JH-Inspection (Autonomous Maintenance Checklist)
                       _buildSoftPastelCard(
-                        title: 'JH-Inspection',
-                        description:
-                            'Autonomous Maintenance & machine shift checklist (Form QF/MF-08)',
+                        title: language.isMarathi ? 'JH इन्स्पेक्शन' : 'JH-Inspection',
+                        description: language.isMarathi
+                            ? 'ऑटोनॉमस मेंटेनन्स आणि मशीन शिफ्ट चेकलिस्ट (Form QF/MF-08)'
+                            : 'Autonomous Maintenance & machine shift checklist (Form QF/MF-08)',
                         icon: Icons.fact_check_rounded,
                         bgColor: const Color(0xFFF0FDF4),
                         borderColor: const Color(0xFFBBF7D0),
@@ -1386,9 +1392,10 @@ class _AppHomeScreenState extends State<AppHomeScreen>
 
                       // Operator Card 5: Document Control
                       _buildSoftPastelCard(
-                        title: 'Document Control',
-                        description:
-                            'View & download approved SOPs, work instructions and quality documents',
+                        title: language.isMarathi ? 'डॉक्युमेंट कंट्रोल' : 'Document Control',
+                        description: language.isMarathi
+                            ? 'अप्रूव्ह झालेले SOPs, वर्क इन्स्ट्रक्शन्स आणि क्वालिटी डॉक्युमेंट्स पहा व डाउनलोड करा'
+                            : 'View & download approved SOPs, work instructions and quality documents',
                         icon: Icons.folder_open_rounded,
                         bgColor: const Color(0xFFF5F3FF),
                         borderColor: const Color(0xFFEDE9FE),
@@ -1405,9 +1412,10 @@ class _AppHomeScreenState extends State<AppHomeScreen>
 
                       // Operator Card 6: Task Manager
                       _buildSoftPastelCard(
-                        title: 'Task Manager',
-                        description:
-                            'Review assigned tasks, accept work and mark tasks complete',
+                        title: language.isMarathi ? 'टास्क मॅनेजर' : 'Task Manager',
+                        description: language.isMarathi
+                            ? 'असाइन केलेले टास्क पहा, काम स्वीकारा आणि टास्क कम्प्लीट करा'
+                            : 'Review assigned tasks, accept work and mark tasks complete',
                         icon: Icons.task_alt_rounded,
                         bgColor: const Color(0xFFEFF6FF),
                         borderColor: const Color(0xFFBFDBFE),
@@ -1443,9 +1451,10 @@ class _AppHomeScreenState extends State<AppHomeScreen>
 
                       // Operator Card 7: 100% critical-parameter run chart
                       _buildSoftPastelCard(
-                        title: 'Run Chart',
-                        description:
-                            'Record every job/piece and monitor critical parameters live',
+                        title: language.isMarathi ? 'रन चार्ट' : 'Run Chart',
+                        description: language.isMarathi
+                            ? 'प्रत्येक जॉब/पीसची नोंद करा आणि क्रिटिकल पॅरामीटर्स लाईव्ह मॉनिटर करा'
+                            : 'Record every job/piece and monitor critical parameters live',
                         icon: Icons.show_chart_rounded,
                         bgColor: const Color(0xFFECFEFF),
                         borderColor: const Color(0xFFA5F3FC),
@@ -1459,12 +1468,13 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                           );
                         },
                       ),
+
                     ]
                   : [
                       // Inspector / Supervisor Card 1: Machine
                       _buildSoftPastelCard(
-                        title: 'Machine',
-                        description: 'Choose or switch active floor machine',
+                        title: language.t('machine'),
+                        description: language.isMarathi ? 'अॅक्टिव्ह फ्लोअर मशीन सिलेक्ट किंवा बदला' : 'Choose or switch active floor machine',
                         icon: Icons.precision_manufacturing_rounded,
                         bgColor: const Color(0xFFF0F3FF),
                         borderColor: const Color(0xFFE0E7FF),
@@ -1481,9 +1491,10 @@ class _AppHomeScreenState extends State<AppHomeScreen>
 
                       // Inspector / Supervisor Card 2: Live Daily Report (Form F02 Live Sheet)
                       _buildSoftPastelCard(
-                        title: 'Live Daily Report',
-                        description:
-                            'View real-time Form F02 report filling (1PC & In-Process)',
+                        title: language.isMarathi ? 'लाईव्ह डेली रिपोर्ट' : 'Live Daily Report',
+                        description: language.isMarathi
+                            ? 'लाईव्ह Form F02 रिपोर्ट फिलिंग पहा (1PC आणि इन-प्रोसेस)'
+                            : 'View real-time Form F02 report filling (1PC & In-Process)',
                         icon: Icons.article_rounded,
                         bgColor: const Color(0xFFEFF6FF),
                         borderColor: const Color(0xFFBFDBFE),
@@ -1500,9 +1511,10 @@ class _AppHomeScreenState extends State<AppHomeScreen>
 
                       // Inspector / Supervisor Card: Pre-Dispatch Inspection
                       _buildSoftPastelCard(
-                        title: 'PDI Report',
-                        description:
-                            'Record five-job pre-dispatch inspection readings',
+                        title: language.isMarathi ? 'PDI रिपोर्ट' : 'PDI Report',
+                        description: language.isMarathi
+                            ? 'पाच जॉबचे प्री-डिस्पॅच इन्स्पेक्शन रीडिंग्स नोंदवा'
+                            : 'Record five-job pre-dispatch inspection readings',
                         icon: Icons.fact_check_rounded,
                         bgColor: const Color(0xFFFFF7ED),
                         borderColor: const Color(0xFFFFEDD5),
@@ -1519,7 +1531,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
 
                       // Inspector / Supervisor Card 4: Resume Entry
                       _buildSoftPastelCard(
-                        title: 'Resume Entry',
+                        title: language.isMarathi ? 'रिझ्युम एंट्री' : 'Resume Entry',
                         description: hasActiveSession
                             ? 'Resume $sessionPart ($recordedCount of ${totalParams > 0 ? totalParams : "—"} params)'
                             : 'Resume active inspection data entry for operation',
@@ -1540,9 +1552,10 @@ class _AppHomeScreenState extends State<AppHomeScreen>
 
                       // Inspector / Supervisor Card 5: Document Control
                       _buildSoftPastelCard(
-                        title: 'Document Control',
-                        description:
-                            'View & download approved SOPs, work instructions and quality documents',
+                        title: language.isMarathi ? 'डॉक्युमेंट कंट्रोल' : 'Document Control',
+                        description: language.isMarathi
+                            ? 'अप्रूव्ह झालेले SOPs, वर्क इन्स्ट्रक्शन्स आणि क्वालिटी डॉक्युमेंट्स पहा व डाउनलोड करा'
+                            : 'View & download approved SOPs, work instructions and quality documents',
                         icon: Icons.folder_open_rounded,
                         bgColor: const Color(0xFFF5F3FF),
                         borderColor: const Color(0xFFEDE9FE),
@@ -1559,9 +1572,10 @@ class _AppHomeScreenState extends State<AppHomeScreen>
 
                       // Inspector / Supervisor Card 6: Task Manager
                       _buildSoftPastelCard(
-                        title: 'Task Manager',
-                        description:
-                            'Review assigned tasks, accept work and mark tasks complete',
+                        title: language.isMarathi ? 'टास्क मॅनेजर' : 'Task Manager',
+                        description: language.isMarathi
+                            ? 'असाइन केलेले टास्क पहा, काम स्वीकारा आणि टास्क कम्प्लीट करा'
+                            : 'Review assigned tasks, accept work and mark tasks complete',
                         icon: Icons.task_alt_rounded,
                         bgColor: const Color(0xFFEFF6FF),
                         borderColor: const Color(0xFFBFDBFE),
@@ -1604,7 +1618,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
+                  const LocalizedText(
                     'Current station team',
                     style: TextStyle(
                       fontSize: 14,
@@ -1651,7 +1665,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: const Color(0xFFE2E8F0)),
                   ),
-                  child: const Text(
+                  child: const LocalizedText(
                     'No operators are live on this shift.',
                     style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
                   ),
@@ -1734,7 +1748,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                         size: 22,
                       ),
                       const SizedBox(width: 4),
-                      Text(
+                      LocalizedText(
                         'Home',
                         style: TextStyle(
                           color: _currentIndex == 0
@@ -1808,7 +1822,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                         ],
                       ),
                       const SizedBox(width: 4),
-                      Text(
+                      LocalizedText(
                         'Messages',
                         style: TextStyle(
                           color: _currentIndex == 1
@@ -1847,7 +1861,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                         size: 22,
                       ),
                       const SizedBox(width: 4),
-                      Text(
+                      LocalizedText(
                         'About',
                         style: TextStyle(
                           color: _currentIndex == 2

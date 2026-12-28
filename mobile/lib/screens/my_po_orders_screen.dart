@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 
@@ -204,7 +205,7 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
+                                LocalizedText(
                                   'Next Phase: ${nextStepLabel.isNotEmpty ? '$nextStepLabel ' : ''}${selPhase['name'] ?? 'Select phase'}',
                                   style: const TextStyle(
                                     fontSize: 13.5,
@@ -214,7 +215,7 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                                 ),
                                 if (!isTerminal) ...[
                                   const SizedBox(height: 3),
-                                  Text(
+                                  LocalizedText(
                                     'Assign to: ${effectiveResp.isNotEmpty ? effectiveResp : 'Not set'}'
                                     '${autoVendor.isNotEmpty ? ' · $autoVendor' : ''}',
                                     style: TextStyle(
@@ -238,7 +239,7 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                     ),
                     if (showManualOverride) ...[
                       const SizedBox(height: 12),
-                      const Text(
+                      const LocalizedText(
                         'Next Phase *',
                         style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
                       ),
@@ -291,14 +292,14 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                       ),
                       if (!isTerminal) ...[
                         const SizedBox(height: 12),
-                        const Text(
+                        const LocalizedText(
                           'Next Responsible Person *',
                           style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
                         ),
                         const SizedBox(height: 6),
                         DropdownButtonFormField<String>(
                           value: selectedUser.isEmpty ? null : selectedUser,
-                          hint: const Text('Select user (or type name below)'),
+                          hint: const LocalizedText('Select user (or type name below)'),
                           decoration: InputDecoration(
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -324,7 +325,7 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                         TextField(
                           controller: customRespCtrl,
                           decoration: InputDecoration(
-                            hintText: 'Or type responsible name',
+                            hint: LocalizedText('Or type responsible name'),
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                           ),
@@ -362,7 +363,7 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                                       minimumSize: Size.zero,
                                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                     ),
-                                    child: Text('Complete All ($remaining)', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                                    child: LocalizedText('Complete All ($remaining)', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                                   ),
                               ],
                             ),
@@ -402,7 +403,7 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                       controller: notesCtrl,
                       maxLines: 2,
                       decoration: InputDecoration(
-                        labelText: 'Notes (Optional)',
+                        label: LocalizedText('Notes (Optional)'),
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       ),
@@ -436,7 +437,7 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                                     : selectedUser.trim();
                                 if (!isPartial && !isTerminal && nextResp.isEmpty) {
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('Please select or enter the next responsible person.')),
+                                    const SnackBar(content: LocalizedText('Please select or enter the next responsible person.')),
                                   );
                                   return;
                                 }
@@ -481,7 +482,7 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                                 height: 20,
                                 child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                               )
-                            : const Text(
+                            : const LocalizedText(
                                 'Submit & Update PO',
                                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                               ),
@@ -511,7 +512,7 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
           icon: const Icon(Icons.arrow_back_ios_rounded, color: Color(0xFF0F172A), size: 20),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text(
+        title: const LocalizedText(
           'My PO Orders',
           style: TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w700, fontSize: 18),
         ),
@@ -533,7 +534,7 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                       children: [
                         Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFDC2626))),
                         const SizedBox(height: 12),
-                        ElevatedButton(onPressed: _loadData, child: const Text('Retry')),
+                        ElevatedButton(onPressed: _loadData, child: const LocalizedText('Retry')),
                       ],
                     ),
                   ),
@@ -595,7 +596,7 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                             children: [
                               Icon(Icons.check_circle_outline_rounded, size: 44, color: Color(0xFF059669)),
                               SizedBox(height: 10),
-                              Text(
+                              LocalizedText(
                                 'No pending PO items assigned to you right now.',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
@@ -648,7 +649,7 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                                           color: const Color(0xFFFEE2E2),
                                           borderRadius: BorderRadius.circular(6),
                                         ),
-                                        child: const Text(
+                                        child: const LocalizedText(
                                           'URGENT',
                                           style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFFB91C1C)),
                                         ),
@@ -680,7 +681,7 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                                 ),
                                 if ((item['vendor_name'] ?? '').toString().isNotEmpty && item['vendor_name'] != 'In-House') ...[
                                   const SizedBox(height: 4),
-                                  Text(
+                                  LocalizedText(
                                     'Supplier: ${item['vendor_name']}',
                                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF1D4ED8)),
                                   ),
@@ -693,11 +694,11 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                                     spacing: 10,
                                     runSpacing: 4,
                                     children: [
-                                      Text(
+                                      LocalizedText(
                                         'Phase Qty: ${item['phase_completed_qty'] ?? 0}/${item['ordered_qty']} · Ready: ${item['received_qty']}/${item['ordered_qty']}',
                                         style: const TextStyle(fontSize: 12, color: Color(0xFF475569), fontWeight: FontWeight.w600),
                                       ),
-                                      Text(
+                                      LocalizedText(
                                         'Due: ${_formatDate(item['delivery_date']?.toString())} (${isOverdue ? '${daysRem.abs()}d late' : '${daysRem}d left'})',
                                         style: TextStyle(
                                           fontSize: 12,

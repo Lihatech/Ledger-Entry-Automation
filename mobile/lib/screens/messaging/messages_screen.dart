@@ -1,3 +1,4 @@
+import '../../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'dart:async';
@@ -193,7 +194,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Messages'),
+        title: const LocalizedText('Messages'),
         actions: [
           IconButton(
             icon: const Icon(Icons.search),
@@ -225,12 +226,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     color: Colors.grey[400],
                   ),
                   const SizedBox(height: 16),
-                  Text(
+                  LocalizedText(
                     'No conversations yet',
                     style: TextStyle(fontSize: 18, color: Colors.grey[600]),
                   ),
                   const SizedBox(height: 8),
-                  Text(
+                  LocalizedText(
                     'Start a new chat to get started',
                     style: TextStyle(fontSize: 14, color: Colors.grey[500]),
                   ),
@@ -375,7 +376,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 children: [
                   ListTile(
                     leading: const Icon(Icons.chat),
-                    title: const Text('New Conversation'),
+                    title: const LocalizedText('New Conversation'),
                     onTap: () async {
                       Navigator.pop(context); // close bottom sheet
                       final result = await Navigator.push(
@@ -391,8 +392,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   ),
                   ListTile(
                     leading: const Icon(Icons.group_add),
-                    title: const Text('New Group'),
-                    subtitle: const Text('Create a group with org members'),
+                    title: const LocalizedText('New Group'),
+                    subtitle: const LocalizedText('Create a group with org members'),
                     onTap: () async {
                       Navigator.pop(context); // close bottom sheet
                       final result = await Navigator.push(
@@ -408,8 +409,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   ),
                   ListTile(
                     leading: const Icon(Icons.video_call),
-                    title: const Text('Create Meet'),
-                    subtitle: const Text(
+                    title: const LocalizedText('Create Meet'),
+                    subtitle: const LocalizedText(
                       'Invite org members to a Jitsi meeting',
                     ),
                     onTap: () async {

@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -63,7 +64,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('🔄 Synced with server. Ready for new entries.'),
+            content: LocalizedText('🔄 Synced with server. Ready for new entries.'),
             backgroundColor: Color(0xFF10B981),
             duration: Duration(seconds: 2),
             behavior: SnackBarBehavior.floating,
@@ -288,7 +289,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('⚠️ No parameters found to inspect for this trial.'),
+            content: LocalizedText('⚠️ No parameters found to inspect for this trial.'),
             backgroundColor: Colors.orangeAccent,
             behavior: SnackBarBehavior.floating,
           ),
@@ -336,7 +337,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
     } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
+          content: LocalizedText(
             'Failed to start session: ${provider.errorMessage ?? "Server error"}',
           ),
           backgroundColor: Colors.redAccent,
@@ -362,7 +363,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
           child: Container(color: const Color(0xFFE2E8F0), height: 1.0),
         ),
         iconTheme: const IconThemeData(color: Color(0xFF0F172A)),
-        title: Text(
+        title: LocalizedText(
           'Part: ${provider.selectedPart?['part_number'] ?? '—'}',
           style: const TextStyle(
             color: Color(0xFF0F172A),
@@ -478,7 +479,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                           borderRadius: BorderRadius.circular(8),
                         ),
                       ),
-                      child: const Text(
+                      child: const LocalizedText(
                         'CHANGE',
                         style: TextStyle(
                           color: Color(0xFF2563EB),
@@ -614,7 +615,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                               } else if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
-                                    content: Text(
+                                    content: LocalizedText(
                                       'Failed to start corrective session: ${provider.errorMessage ?? "Server error"}',
                                     ),
                                     backgroundColor: Colors.redAccent,
@@ -624,7 +625,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                             } else if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
-                                  content: Text(
+                                  content: LocalizedText(
                                     'No active template found for corrective trial.',
                                   ),
                                   backgroundColor: Colors.amber,
@@ -974,7 +975,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                                                     color: const Color(0xFFA7F3D0),
                                                   ),
                                                 ),
-                                                child: const Text(
+                                                child: const LocalizedText(
                                                   '✓ 1ST #1 ALREADY FILLED (READ-ONLY)',
                                                   style: TextStyle(
                                                     color: Color(0xFF059669),
@@ -1145,7 +1146,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
               if (isNotNeeded) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
-                    content: Text(
+                    content: LocalizedText(
                       'ℹ️ Setup is already passed. Corrective trial is not needed.',
                     ),
                     backgroundColor: Color(0xFF2563EB),
@@ -1159,7 +1160,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
               } else {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
-                    content: Text('No active operation found for this part.'),
+                    content: LocalizedText('No active operation found for this part.'),
                     backgroundColor: Colors.orangeAccent,
                   ),
                 );
@@ -1224,7 +1225,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                   ),
                 ),
                 const SizedBox(height: 4),
-                const Text(
+                const LocalizedText(
                   'Choose the operation you want to inspect.',
                   style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
                 ),
@@ -1321,7 +1322,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                                       ],
                                       if (isFilled) ...[
                                         const SizedBox(height: 4),
-                                        const Text(
+                                        const LocalizedText(
                                           '✓ 1ST #1 ALREADY FILLED (READ-ONLY)',
                                           style: TextStyle(
                                             color: Color(0xFF059669),
@@ -1396,7 +1397,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 6),
-              const Text(
+              const LocalizedText(
                 'Select Inspection Type',
                 style: TextStyle(
                   color: Color(0xFF2563EB),
@@ -1464,7 +1465,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
+                            LocalizedText(
                               'Product Parameters',
                               style: TextStyle(
                                 color: Color(0xFF0F172A),
@@ -1473,7 +1474,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                               ),
                             ),
                             SizedBox(height: 3),
-                            Text(
+                            LocalizedText(
                               'First Piece Inspection — Quality Dimensions',
                               style: TextStyle(
                                 color: Color(0xFF64748B),
@@ -1546,7 +1547,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
+                            LocalizedText(
                               'Process Parameters',
                               style: TextStyle(
                                 color: Color(0xFF0F172A),
@@ -1555,7 +1556,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                               ),
                             ),
                             SizedBox(height: 3),
-                            Text(
+                            LocalizedText(
                               'First Piece Inspection — Process Setup Checks',
                               style: TextStyle(
                                 color: Color(0xFF64748B),

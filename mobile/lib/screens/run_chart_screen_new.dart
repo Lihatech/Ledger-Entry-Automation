@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -421,7 +422,7 @@ class _RunChartEntryScreenState extends State<RunChartEntryScreen> {
         actions: [
           FilledButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('ACKNOWLEDGE'),
+            child: const LocalizedText('ACKNOWLEDGE'),
           ),
         ],
       ),
@@ -555,7 +556,7 @@ class _RunChartEntryScreenState extends State<RunChartEntryScreen> {
                       fontWeight: FontWeight.w800,
                     ),
                     decoration: InputDecoration(
-                      hintText: 'Measured value',
+                      hint: LocalizedText('Measured value'),
                       suffixText: unit,
                       errorText: _error,
                       filled: true,
@@ -597,7 +598,7 @@ class _RunChartEntryScreenState extends State<RunChartEntryScreen> {
             ),
             if (readings.isNotEmpty) ...[
               const SizedBox(height: 14),
-              const Text(
+              const LocalizedText(
                 'Latest readings',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
               ),
@@ -660,7 +661,7 @@ class _RunChartEntryScreenState extends State<RunChartEntryScreen> {
         Row(
           children: [
             const Expanded(
-              child: Text(
+              child: LocalizedText(
                 'Live run chart (Stop Light Control Chart)',
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
               ),

@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/inspection_provider.dart';
@@ -196,7 +197,7 @@ class _JhInspectionScreenState extends State<JhInspectionScreen> {
               if (_machines.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(24.0),
-                  child: Center(child: Text('कोई मशीन नहीं मिली। नेटवर्क कनेक्शन जांचें।')),
+                  child: Center(child: LocalizedText('कोई मशीन नहीं मिली। नेटवर्क कनेक्शन जांचें।')),
                 )
               else
                 Expanded(
@@ -278,7 +279,7 @@ class _JhInspectionScreenState extends State<JhInspectionScreen> {
     if (machine == null || machine['id'] == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('कृपया पहले मशीन चुनें।'),
+          content: LocalizedText('कृपया पहले मशीन चुनें।'),
           backgroundColor: Color(0xFFDC2626),
           behavior: SnackBarBehavior.floating,
         ),
@@ -325,7 +326,7 @@ class _JhInspectionScreenState extends State<JhInspectionScreen> {
             children: const [
               Icon(Icons.check_circle_rounded, color: Color(0xFF16A34A), size: 28),
               SizedBox(width: 10),
-              Text('जेएच निरीक्षण दर्ज हुआ', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              LocalizedText('जेएच निरीक्षण दर्ज हुआ', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             ],
           ),
           content: Text(
@@ -345,7 +346,7 @@ class _JhInspectionScreenState extends State<JhInspectionScreen> {
                 Navigator.pop(ctx);
                 Navigator.pop(context);
               },
-              child: const Text('होम पर वापस जाएं', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              child: const LocalizedText('होम पर वापस जाएं', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
             ),
           ],
         ),
@@ -443,11 +444,11 @@ class _JhInspectionScreenState extends State<JhInspectionScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: const [
-            Text(
+            LocalizedText(
               'जेएच-निरीक्षण (Autonomous Inspection)',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
             ),
-            Text(
+            LocalizedText(
               'दैनिक शिफ्ट चेकलिस्ट (Form QF/MF-08)',
               style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
             ),
@@ -473,7 +474,7 @@ class _JhInspectionScreenState extends State<JhInspectionScreen> {
                     children: [
                       Text(_errorMessage!, style: const TextStyle(color: Color(0xFFDC2626))),
                       const SizedBox(height: 12),
-                      ElevatedButton(onPressed: _fetchData, child: const Text('पुनः प्रयास करें')),
+                      ElevatedButton(onPressed: _fetchData, child: const LocalizedText('पुनः प्रयास करें')),
                     ],
                   ),
                 )
@@ -532,7 +533,7 @@ class _JhInspectionScreenState extends State<JhInspectionScreen> {
                                           child: Column(
                                             crossAxisAlignment: CrossAxisAlignment.start,
                                             children: [
-                                              const Text(
+                                              const LocalizedText(
                                                 'मशीन (MACHINE)',
                                                 style: TextStyle(
                                                   fontSize: 9,
@@ -851,7 +852,7 @@ class _JhInspectionScreenState extends State<JhInspectionScreen> {
                             TextField(
                               controller: _remarksController,
                               decoration: InputDecoration(
-                                hintText: 'कुल रिमार्क्स / नोट्स (वैकल्पिक)...',
+                                hint: LocalizedText('कुल रिमार्क्स / नोट्स (वैकल्पिक)...'),
                                 hintStyle: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
                                 isDense: true,
                                 prefixIcon: const Icon(Icons.edit_note_rounded, size: 20, color: Color(0xFF94A3B8)),
@@ -1039,7 +1040,7 @@ class _JhInspectionScreenState extends State<JhInspectionScreen> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                const LocalizedText(
                   'Standards: ',
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF475569)),
                 ),

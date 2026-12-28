@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -5,6 +6,7 @@ import '../providers/inspection_provider.dart';
 import '../services/api_service.dart';
 import 'app_home_screen.dart';
 import 'operation_select_screen.dart';
+import '../services/app_language.dart';
 
 class PartSelectScreen extends StatefulWidget {
   const PartSelectScreen({super.key});
@@ -69,6 +71,7 @@ class _PartSelectScreenState extends State<PartSelectScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final language = context.watch<AppLanguage>();
     final provider = Provider.of<InspectionProvider>(context);
     final selectedMachine = provider.selectedMachine;
     final machineCode = selectedMachine?['machine_code']?.toString() ?? '—';
@@ -87,15 +90,15 @@ class _PartSelectScreenState extends State<PartSelectScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Step 2 of 5: Select Part',
+            Text(
+            language.isMarathi ? 'स्टेप 2 पैकी 5: पार्ट सिलेक्ट करा' : 'Step 2 of 5: Select Part',
               style: TextStyle(
                 color: Color(0xFF4F46E5),
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
               ),
             ),
-            Text(
+            LocalizedText(
               'Machine: $machineCode',
               style: const TextStyle(
                 color: Color(0xFF0F172A),
@@ -108,7 +111,7 @@ class _PartSelectScreenState extends State<PartSelectScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.home_rounded, color: Color(0xFF2563EB)),
-            tooltip: 'Go to Home',
+            tooltip: language.t('goHome'),
             onPressed: () {
               Navigator.pushAndRemoveUntil(
                 context,
@@ -143,7 +146,9 @@ class _PartSelectScreenState extends State<PartSelectScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'FLOW: Home ➔ $machineCode ➔ Part ➔ Operation ➔ Parameter ➔ Data Entry',
+                        language.isMarathi
+                            ? 'फ्लो: होम ➔ $machineCode ➔ पार्ट ➔ ऑपरेशन ➔ पॅरामीटर ➔ डेटा एंट्री'
+                            : 'FLOW: Home ➔ $machineCode ➔ Part ➔ Operation ➔ Parameter ➔ Data Entry',
                         style: const TextStyle(
                           color: Color(0xFF3730A3),
                           fontSize: 11.5,
@@ -158,7 +163,7 @@ class _PartSelectScreenState extends State<PartSelectScreen> {
               const SizedBox(height: 20),
 
               Text(
-                'Parts Manufactured on $machineName',
+                '${language.t('partsOn')} $machineName',
                 style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.bold,
@@ -179,7 +184,7 @@ class _PartSelectScreenState extends State<PartSelectScreen> {
                   child: Center(
                     child: Text(
                       _error ??
-                          'No parts are configured for this machine in the master database.',
+                          language.t('noParts'),
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: Colors.redAccent),
                     ),
@@ -269,7 +274,7 @@ class _PartSelectScreenState extends State<PartSelectScreen> {
                                           ),
                                         ),
                                         const SizedBox(height: 2),
-                                        Text(
+                                        LocalizedText(
                                           'Drawing No: $dwg',
                                           style: const TextStyle(
                                             color: Color(0xFF64748B),

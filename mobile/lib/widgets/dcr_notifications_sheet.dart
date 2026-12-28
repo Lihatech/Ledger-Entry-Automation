@@ -1,3 +1,4 @@
+import 'localized_text.dart';
 import 'package:flutter/material.dart';
 import '../services/document_control_service.dart';
 import '../screens/document_control_screen.dart';
@@ -96,7 +97,7 @@ class _DCRNotificationsSheetState extends State<DCRNotificationsSheet> {
             children: [
               const Icon(Icons.notifications_active_rounded, color: Color(0xFF7C3AED), size: 22),
               const SizedBox(width: 10),
-              const Text(
+              const LocalizedText(
                 'Document Notifications',
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Color(0xFF0F172A)),
               ),
@@ -104,7 +105,7 @@ class _DCRNotificationsSheetState extends State<DCRNotificationsSheet> {
               if (_notifications.any((n) => !n.isRead))
                 TextButton(
                   onPressed: _markAllRead,
-                  child: const Text('Mark all read', style: TextStyle(fontSize: 12, color: Color(0xFF7C3AED))),
+                  child: const LocalizedText('Mark all read', style: TextStyle(fontSize: 12, color: Color(0xFF7C3AED))),
                 ),
               IconButton(
                 icon: const Icon(Icons.close_rounded, color: Color(0xFF94A3B8)),
@@ -133,9 +134,9 @@ class _DCRNotificationsSheetState extends State<DCRNotificationsSheet> {
                             children: [
                               Icon(Icons.notifications_none_rounded, size: 48, color: Colors.grey.shade300),
                               const SizedBox(height: 12),
-                              Text('No notifications', style: TextStyle(color: Colors.grey.shade500, fontWeight: FontWeight.w600)),
+                              LocalizedText('No notifications', style: TextStyle(color: Colors.grey.shade500, fontWeight: FontWeight.w600)),
                               const SizedBox(height: 4),
-                              Text('You are all caught up on DCR alerts.', style: TextStyle(color: Colors.grey.shade400, fontSize: 12)),
+                              LocalizedText('You are all caught up on DCR alerts.', style: TextStyle(color: Colors.grey.shade400, fontSize: 12)),
                             ],
                           ),
                         ),

@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
@@ -228,7 +229,7 @@ class _SetupApprovalReportScreenState extends State<SetupApprovalReportScreen> {
           }
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('❌ Failed to download PDF report. Please try again.'), backgroundColor: Colors.redAccent),
+            const SnackBar(content: LocalizedText('❌ Failed to download PDF report. Please try again.'), backgroundColor: Colors.redAccent),
           );
         }
       }
@@ -236,7 +237,7 @@ class _SetupApprovalReportScreenState extends State<SetupApprovalReportScreen> {
       setState(() => _isDownloadingPdf = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('❌ Error downloading PDF.'), backgroundColor: Colors.redAccent),
+          const SnackBar(content: LocalizedText('❌ Error downloading PDF.'), backgroundColor: Colors.redAccent),
         );
       }
     }
@@ -281,7 +282,7 @@ class _SetupApprovalReportScreenState extends State<SetupApprovalReportScreen> {
         title: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            LocalizedText(
               'SET UP APPROVAL DAILY REPORT',
               style: TextStyle(
                 color: Color(0xFF0F172A),
@@ -290,7 +291,7 @@ class _SetupApprovalReportScreenState extends State<SetupApprovalReportScreen> {
                 letterSpacing: 0.5,
               ),
             ),
-            Text(
+            LocalizedText(
               'Setup Approval Report',
               style: TextStyle(color: Color(0xFF64748B), fontSize: 10),
             ),
@@ -322,7 +323,7 @@ class _SetupApprovalReportScreenState extends State<SetupApprovalReportScreen> {
                 children: [
                   CircularProgressIndicator(color: Color(0xFF2563EB)),
                   SizedBox(height: 16),
-                  Text('Generating Official Set Up Report...', style: TextStyle(color: Color(0xFF64748B), fontSize: 13)),
+                  LocalizedText('Generating Official Set Up Report...', style: TextStyle(color: Color(0xFF64748B), fontSize: 13)),
                 ],
               ),
             )
@@ -340,7 +341,7 @@ class _SetupApprovalReportScreenState extends State<SetupApprovalReportScreen> {
                         ElevatedButton.icon(
                           onPressed: _loadReportData,
                           icon: const Icon(Icons.refresh_rounded),
-                          label: const Text('RETRY'),
+                          label: const LocalizedText('RETRY'),
                           style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2563EB), foregroundColor: Colors.white),
                         ),
                       ],
@@ -487,7 +488,7 @@ class _SetupApprovalReportScreenState extends State<SetupApprovalReportScreen> {
                     },
                   ),
                   const Text('REV: 02 (15.0.2013)', style: TextStyle(fontSize: 7.5, color: Color(0xFF64748B))),
-                  const Text('PAGE 1 OF 1', style: TextStyle(fontSize: 7.5, fontWeight: FontWeight.bold, color: Colors.black)),
+                  const LocalizedText('PAGE 1 OF 1', style: TextStyle(fontSize: 7.5, fontWeight: FontWeight.bold, color: Colors.black)),
                 ],
               ),
             ),
@@ -785,7 +786,7 @@ class _SetupApprovalReportScreenState extends State<SetupApprovalReportScreen> {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
             color: const Color(0xFFF8FAFC),
-            child: const Text(
+            child: const LocalizedText(
               'REACTION PLAN: REJECT, REWORK, SEGREGATE, INFORM SUPERVISOR OR READJUST THE PROCESS',
               style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold, fontSize: 8.5),
             ),

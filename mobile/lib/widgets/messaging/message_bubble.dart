@@ -1,3 +1,4 @@
+import '../localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter_linkify/flutter_linkify.dart';
@@ -113,7 +114,7 @@ class MessageBubble extends StatelessWidget {
                       onRemoveReaction!(emoji);
                     },
                     icon: const Icon(Icons.remove_circle_outline, color: Colors.red),
-                    label: const Text('Remove my reaction', style: TextStyle(color: Colors.red)),
+                    label: const LocalizedText('Remove my reaction', style: TextStyle(color: Colors.red)),
                   ),
                 ),
               ),
@@ -268,7 +269,7 @@ class MessageBubble extends StatelessWidget {
                           if (onReply != null)
                             ListTile(
                               leading: const Icon(Icons.reply),
-                              title: const Text('Reply'),
+                              title: const LocalizedText('Reply'),
                               onTap: () {
                                 Navigator.pop(context);
                                 onReply!();
@@ -277,7 +278,7 @@ class MessageBubble extends StatelessWidget {
                           if (onForward != null)
                             ListTile(
                               leading: const Icon(Icons.forward),
-                              title: const Text('Forward'),
+                              title: const LocalizedText('Forward'),
                               onTap: () {
                                 Navigator.pop(context);
                                 onForward!();
@@ -286,7 +287,7 @@ class MessageBubble extends StatelessWidget {
                           if (onPin != null)
                             ListTile(
                               leading: const Icon(Icons.push_pin),
-                              title: const Text('Pin'),
+                              title: const LocalizedText('Pin'),
                               onTap: () {
                                 Navigator.pop(context);
                                 onPin!();
@@ -295,7 +296,7 @@ class MessageBubble extends StatelessWidget {
                           if (onReact != null)
                             ListTile(
                               leading: const Icon(Icons.add_reaction),
-                              title: const Text('React'),
+                              title: const LocalizedText('React'),
                               onTap: () {
                                 Navigator.pop(context);
                                 onReact!();
@@ -304,7 +305,7 @@ class MessageBubble extends StatelessWidget {
                           if (isSent && onEdit != null && (message['message_type'] ?? 'text') == 'text')
                             ListTile(
                               leading: const Icon(Icons.edit),
-                              title: const Text('Edit'),
+                              title: const LocalizedText('Edit'),
                               onTap: () {
                                 Navigator.pop(context);
                                 onEdit!();
@@ -313,18 +314,18 @@ class MessageBubble extends StatelessWidget {
                           if (isSent && onUnsend != null)
                             ListTile(
                               leading: const Icon(Icons.delete, color: Colors.red),
-                              title: const Text('Unsend', style: TextStyle(color: Colors.red)),
+                              title: const LocalizedText('Unsend', style: TextStyle(color: Colors.red)),
                               onTap: () {
                                 Navigator.pop(context);
                                 showDialog(
                                   context: context,
                                   builder: (context) => AlertDialog(
-                                    title: const Text('Unsend Message'),
-                                    content: const Text('Are you sure you want to unsend this message?'),
+                                    title: const LocalizedText('Unsend Message'),
+                                    content: const LocalizedText('Are you sure you want to unsend this message?'),
                                     actions: [
                                       TextButton(
                                         onPressed: () => Navigator.pop(context),
-                                        child: const Text('Cancel'),
+                                        child: const LocalizedText('Cancel'),
                                       ),
                                       TextButton(
                                         onPressed: () {
@@ -332,7 +333,7 @@ class MessageBubble extends StatelessWidget {
                                           onUnsend!();
                                         },
                                         style: TextButton.styleFrom(foregroundColor: Colors.red),
-                                        child: const Text('Unsend'),
+                                        child: const LocalizedText('Unsend'),
                                       ),
                                     ],
                                   ),
@@ -378,7 +379,7 @@ class MessageBubble extends StatelessWidget {
                             await launchUrl(uri, mode: LaunchMode.externalApplication);
                           } else {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Could not open link')),
+                              const SnackBar(content: LocalizedText('Could not open link')),
                             );
                           }
                         },
@@ -441,7 +442,7 @@ class MessageBubble extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (message['edited_at'] != null) ...[
-                    Text(
+                    LocalizedText(
                       '(edited) ',
                       style: TextStyle(
                         fontSize: 10,

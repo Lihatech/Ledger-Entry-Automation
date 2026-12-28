@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:provider/provider.dart';
@@ -290,7 +291,7 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
       );
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('No active session. Please restart the inspection.'),
+          content: LocalizedText('No active session. Please restart the inspection.'),
           backgroundColor: Color(0xFFEF4444),
         ),
       );
@@ -381,7 +382,7 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
         );
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
+            content: LocalizedText(
               'Submission failed. Please check your network connection and try again.',
             ),
             backgroundColor: Color(0xFFEF4444),
@@ -395,7 +396,7 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Submission error: ${e.toString()}'),
+            content: LocalizedText('Submission error: ${e.toString()}'),
             backgroundColor: const Color(0xFFEF4444),
             duration: const Duration(seconds: 5),
           ),
@@ -454,7 +455,7 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
                 (route) => false,
               );
             },
-            child: const Text(
+            child: const LocalizedText(
               'Home',
               style: TextStyle(color: Color(0xFF94A3B8)),
             ),
@@ -504,7 +505,7 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
                 ),
               ),
               icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-              label: Text('Next Piece (PC #${widget.pieceNumber + 1})'),
+              label: LocalizedText('Next Piece (PC #${widget.pieceNumber + 1})'),
             ),
           ElevatedButton.icon(
             onPressed: () {
@@ -526,7 +527,7 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
               ),
             ),
             icon: const Icon(Icons.assessment_rounded, size: 18),
-            label: const Text('View Summary'),
+            label: const LocalizedText('View Summary'),
           ),
         ],
       ),
@@ -958,7 +959,7 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
                     color: const Color(0xFFEF4444).withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(4),
                   ),
-                  child: const Text(
+                  child: const LocalizedText(
                     'CRITICAL',
                     style: TextStyle(
                       color: Color(0xFFEF4444),

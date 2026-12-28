@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -48,7 +49,7 @@ class _OperatorHomeScreenState extends State<OperatorHomeScreen> {
             if (mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
-                  content: Text(
+                  content: LocalizedText(
                     'No machines available. Please select one manually.',
                   ),
                   backgroundColor: Color(0xFFF59E0B),
@@ -65,7 +66,7 @@ class _OperatorHomeScreenState extends State<OperatorHomeScreen> {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text(
+                content: LocalizedText(
                   'Network error. Please select a machine manually.',
                 ),
                 backgroundColor: Color(0xFFEF4444),
@@ -212,7 +213,7 @@ class _OperatorHomeScreenState extends State<OperatorHomeScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            const LocalizedText(
               'Operator Hourly Terminal',
               style: TextStyle(
                 color: Color(0xFF0F172A),
@@ -368,7 +369,7 @@ class _OperatorHomeScreenState extends State<OperatorHomeScreen> {
                                 size: 12,
                               ),
                               const SizedBox(width: 4),
-                              Text(
+                              LocalizedText(
                                 'Quality Inspector: $_assignedInspectorName',
                                 style: const TextStyle(
                                   color: Color(0xFF2563EB),
@@ -402,7 +403,7 @@ class _OperatorHomeScreenState extends State<OperatorHomeScreen> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                     ),
-                    child: const Text(
+                    child: const LocalizedText(
                       'CHANGE',
                       style: TextStyle(
                         color: Color(0xFF2563EB),
@@ -539,7 +540,7 @@ class _OperatorHomeScreenState extends State<OperatorHomeScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        const LocalizedText(
                           '✓ TODAY\'S INSPECTION REPORT ACTIVE',
                           style: TextStyle(
                             color: Color(0xFF10B981),
@@ -583,7 +584,7 @@ class _OperatorHomeScreenState extends State<OperatorHomeScreen> {
                       ),
                     ),
                     icon: const Icon(Icons.table_chart_rounded, size: 16),
-                    label: const Text(
+                    label: const LocalizedText(
                       'VIEW FORM F02',
                       style: TextStyle(
                         fontSize: 11,
@@ -639,7 +640,7 @@ class _OperatorHomeScreenState extends State<OperatorHomeScreen> {
                           : Icons.bar_chart_rounded,
                       size: 16,
                     ),
-                    label: const Text(
+                    label: const LocalizedText(
                       'DAILY PRODUCTION',
                       style: TextStyle(
                         fontSize: 11,
@@ -694,7 +695,7 @@ class _OperatorHomeScreenState extends State<OperatorHomeScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
+                          LocalizedText(
                             'Messages',
                             style: TextStyle(
                               color: Colors.white,
@@ -703,7 +704,7 @@ class _OperatorHomeScreenState extends State<OperatorHomeScreen> {
                             ),
                           ),
                           SizedBox(height: 2),
-                          Text(
+                          LocalizedText(
                             'Chat with your team',
                             style: TextStyle(
                               color: Color(0xFFBFDBFE),
@@ -729,7 +730,7 @@ class _OperatorHomeScreenState extends State<OperatorHomeScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
+                const LocalizedText(
                   'HOURLY INSPECTION OPERATIONS',
                   style: TextStyle(
                     color: Color(0xFF94A3B8),
@@ -842,7 +843,7 @@ class _OperatorHomeScreenState extends State<OperatorHomeScreen> {
                                     size: 12,
                                   ),
                                   const SizedBox(width: 4),
-                                  Text(
+                                  LocalizedText(
                                     'Quality Inspector: $_assignedInspectorName',
                                     style: const TextStyle(
                                       color: Color(0xFF38BDF8),

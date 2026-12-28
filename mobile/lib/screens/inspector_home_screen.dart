@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
@@ -38,7 +39,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
           setState(() => _isLoading = false);
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text(
+              content: LocalizedText(
                 'Select a machine to load master-data parts and operations.',
               ),
               backgroundColor: Color(0xFFF59E0B),
@@ -212,7 +213,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
             ),
             SizedBox(width: 8),
             Flexible(
-              child: Text(
+              child: LocalizedText(
                 'Quality Inspector Terminal',
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
@@ -338,7 +339,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                                     ).withValues(alpha: 0.4),
                                   ),
                                 ),
-                                child: const Text(
+                                child: const LocalizedText(
                                   'ACTIVE',
                                   style: TextStyle(
                                     color: Color(0xFF10B981),
@@ -363,7 +364,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                                   ).withValues(alpha: 0.15),
                                   borderRadius: BorderRadius.circular(4),
                                 ),
-                                child: const Text(
+                                child: const LocalizedText(
                                   '🛡️ QUALITY INSPECTOR',
                                   style: TextStyle(
                                     color: Color(0xFF38BDF8),
@@ -435,7 +436,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                                 ),
                               ),
                               const SizedBox(height: 2),
-                              Text(
+                              LocalizedText(
                                 'Station Code: $machineCode',
                                 style: const TextStyle(
                                   color: Color(0xFF38BDF8),
@@ -466,7 +467,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                               borderRadius: BorderRadius.circular(8),
                             ),
                           ),
-                          child: const Text(
+                          child: const LocalizedText(
                             'CHANGE',
                             style: TextStyle(
                               color: Color(0xFF38BDF8),
@@ -493,7 +494,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                               size: 16,
                             ),
                             const SizedBox(width: 6),
-                            Text(
+                            LocalizedText(
                               'Part: $partName',
                               style: const TextStyle(
                                 color: Colors.white,
@@ -632,7 +633,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                                   size: 16,
                                 ),
                                 SizedBox(width: 6),
-                                Text(
+                                LocalizedText(
                                   'WORKSHOP OPERATION SELECTOR',
                                   style: TextStyle(
                                     color: Color(0xFF38BDF8),
@@ -750,7 +751,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                                   ),
                                   const SizedBox(width: 8),
                                   const Flexible(
-                                    child: Text(
+                                    child: LocalizedText(
                                       'ACTIVE DISPATCHED TEMPLATE',
                                       style: TextStyle(
                                         color: Color(0xFF10B981),
@@ -781,7 +782,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                                   ).withValues(alpha: 0.5),
                                 ),
                               ),
-                              child: const Text(
+                              child: const LocalizedText(
                                 'READY FOR FPI',
                                 style: TextStyle(
                                   color: Color(0xFF10B981),
@@ -804,7 +805,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        Text(
+                        LocalizedText(
                           'Part: $partNumber ($partName) · Target: ${targetTemplate['target_parameter_count'] ?? '—'} Params',
                           style: const TextStyle(
                             color: Color(0xFF94A3B8),
@@ -867,7 +868,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                                   ),
                                 ),
                                 icon: const Icon(Icons.mic_rounded, size: 16),
-                                label: const Text(
+                                label: const LocalizedText(
                                   'START FPI ENTRY',
                                   style: TextStyle(
                                     fontSize: 11,
@@ -909,7 +910,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                                   Icons.table_chart_rounded,
                                   size: 14,
                                 ),
-                                label: const Text(
+                                label: const LocalizedText(
                                   'F02 LIVE REPORT',
                                   style: TextStyle(
                                     fontSize: 10,
@@ -946,7 +947,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                                   Icons.assignment_turned_in_rounded,
                                   size: 14,
                                 ),
-                                label: const Text(
+                                label: const LocalizedText(
                                   'SET UP REPORT',
                                   style: TextStyle(
                                     fontSize: 10,
@@ -994,7 +995,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             const Expanded(
-              child: Text(
+              child: LocalizedText(
                 'FIRST PIECE INSPECTION TRIALS',
                 style: TextStyle(
                   color: Color(0xFF38BDF8),
@@ -1015,7 +1016,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                   color: const Color(0xFF38BDF8).withValues(alpha: 0.4),
                 ),
               ),
-              child: const Text(
+              child: const LocalizedText(
                 'INSPECTOR EXCLUSIVE',
                 style: TextStyle(
                   color: Color(0xFF38BDF8),
@@ -1186,7 +1187,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                LocalizedText(
                   'SET UP APPROVAL',
                   style: TextStyle(
                     color: Color(0xFF818CF8),
@@ -1196,7 +1197,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                   ),
                 ),
                 SizedBox(height: 4),
-                Text(
+                LocalizedText(
                   'Section 1: Product Params · Section 2: Process Params\n1PC#1 · 1PC#2 · 1PC#3 (NO hourly slots)',
                   style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
                 ),
@@ -1221,7 +1222,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                 borderRadius: BorderRadius.circular(10),
               ),
             ),
-            child: const Text(
+            child: const LocalizedText(
               'OPEN',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
             ),
@@ -1262,7 +1263,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  LocalizedText(
                     'FIRST PIECE INSPECTION MATRIX (F02)',
                     style: TextStyle(
                       color: Colors.white,
@@ -1272,7 +1273,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                     overflow: TextOverflow.ellipsis,
                   ),
                   SizedBox(height: 2),
-                  Text(
+                  LocalizedText(
                     'Comparative readings for 1ST PC #1, #2, #3 trials',
                     style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
                     overflow: TextOverflow.ellipsis,
@@ -1303,7 +1304,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                 ),
               ),
               icon: const Icon(Icons.table_chart_rounded, size: 15),
-              label: const Text(
+              label: const LocalizedText(
                 'FULL REPORT',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 10),
               ),
@@ -1337,7 +1338,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                           size: 36,
                         ),
                         SizedBox(height: 8),
-                        Text(
+                        LocalizedText(
                           'No inspection data yet.\nComplete a First PC trial to see results here.',
                           style: TextStyle(
                             color: Color(0xFF64748B),
@@ -1363,7 +1364,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                       columnSpacing: 18,
                       columns: const [
                         DataColumn(
-                          label: Text(
+                          label: LocalizedText(
                             'PARAMETER',
                             style: TextStyle(
                               color: Color(0xFF38BDF8),
@@ -1489,7 +1490,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        const LocalizedText(
           'REPORTS',
           style: TextStyle(
             color: Colors.white,
@@ -1548,7 +1549,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      LocalizedText(
                         'First PC Inspection & In-process Reports',
                         style: TextStyle(
                           color: Colors.white,
@@ -1557,7 +1558,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                         ),
                       ),
                       SizedBox(height: 4),
-                      Text(
+                      LocalizedText(
                         'View Product + In-process inspection',
                         style: TextStyle(
                           color: Color(0xFFBAE6FD),
@@ -1627,7 +1628,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      LocalizedText(
                         'Set Up Approval Reports',
                         style: TextStyle(
                           color: Colors.white,
@@ -1636,7 +1637,7 @@ class _InspectorHomeScreenState extends State<InspectorHomeScreen> {
                         ),
                       ),
                       SizedBox(height: 4),
-                      Text(
+                      LocalizedText(
                         'View Setup Approval inspection',
                         style: TextStyle(
                           color: Color(0xFFC7D2FE),

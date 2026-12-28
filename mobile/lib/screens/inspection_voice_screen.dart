@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:provider/provider.dart';
@@ -152,7 +153,7 @@ class _InspectionVoiceScreenState extends State<InspectionVoiceScreen> {
         );
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Please enter a measurement before submitting.'),
+            content: LocalizedText('Please enter a measurement before submitting.'),
             backgroundColor: Color(0xFFD97706),
           ),
         );
@@ -209,7 +210,7 @@ class _InspectionVoiceScreenState extends State<InspectionVoiceScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
+            content: LocalizedText(
               'Could not understand measurement. Please enter a valid number.',
             ),
             backgroundColor: Color(0xFFD97706),
@@ -532,7 +533,7 @@ class _InspectionVoiceScreenState extends State<InspectionVoiceScreen> {
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
-                    content: Text('No speech detected. Please try again.'),
+                    content: LocalizedText('No speech detected. Please try again.'),
                   ),
                 );
               }
@@ -609,7 +610,7 @@ class _InspectionVoiceScreenState extends State<InspectionVoiceScreen> {
                 size: 64,
               ),
               const SizedBox(height: 16),
-              const Text(
+              const LocalizedText(
                 'All parameters recorded!',
                 style: TextStyle(
                   color: Color(0xFF0F172A),
@@ -637,7 +638,7 @@ class _InspectionVoiceScreenState extends State<InspectionVoiceScreen> {
                   elevation: 0,
                 ),
                 icon: const Icon(Icons.assessment_rounded, color: Colors.white),
-                label: const Text(
+                label: const LocalizedText(
                   'VIEW SESSION SUMMARY',
                   style: TextStyle(
                     color: Colors.white,
@@ -791,7 +792,7 @@ class _InspectionVoiceScreenState extends State<InspectionVoiceScreen> {
                                   size: 12,
                                 ),
                                 SizedBox(width: 4),
-                                Text(
+                                LocalizedText(
                                   'CRITICAL',
                                   style: TextStyle(
                                     color: Color(0xFFDC2626),
@@ -1078,7 +1079,7 @@ class _InspectionVoiceScreenState extends State<InspectionVoiceScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    const LocalizedText(
                       'PROCESS PARAMETER',
                       style: TextStyle(
                         color: Color(0xFF4F46E5),
@@ -1127,7 +1128,7 @@ class _InspectionVoiceScreenState extends State<InspectionVoiceScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  const LocalizedText(
                     'MASTER VISUAL SPECIFICATION',
                     style: TextStyle(
                       color: Color(0xFF9333EA),
@@ -1171,7 +1172,7 @@ class _InspectionVoiceScreenState extends State<InspectionVoiceScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  const LocalizedText(
                     'RULE 3: MINIMUM LIMIT THRESHOLD',
                     style: TextStyle(
                       color: Color(0xFFD97706),
@@ -1215,7 +1216,7 @@ class _InspectionVoiceScreenState extends State<InspectionVoiceScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  const LocalizedText(
                     'RULE 3: MAXIMUM LIMIT / ROUGHNESS',
                     style: TextStyle(
                       color: Color(0xFF0284C7),
@@ -1392,7 +1393,7 @@ class _InspectionVoiceScreenState extends State<InspectionVoiceScreen> {
                 color: Color(0xFF64748B),
                 size: 14,
               ),
-              label: const Text(
+              label: const LocalizedText(
                 'Re-enter / Correct Value',
                 style: TextStyle(color: Color(0xFF64748B), fontSize: 11),
               ),
@@ -1419,7 +1420,7 @@ class _InspectionVoiceScreenState extends State<InspectionVoiceScreen> {
         ),
         child: Column(
           children: [
-            const Text(
+            const LocalizedText(
               'TAP VISUAL INSPECTION OUTCOME',
               style: TextStyle(
                 color: Color(0xFF64748B),
@@ -1441,7 +1442,7 @@ class _InspectionVoiceScreenState extends State<InspectionVoiceScreen> {
                       color: Colors.white,
                       size: 22,
                     ),
-                    label: const Text(
+                    label: const LocalizedText(
                       'YES (PASS)',
                       style: TextStyle(
                         color: Colors.white,
@@ -1470,7 +1471,7 @@ class _InspectionVoiceScreenState extends State<InspectionVoiceScreen> {
                       color: Colors.white,
                       size: 22,
                     ),
-                    label: const Text(
+                    label: const LocalizedText(
                       'NO (REJECT)',
                       style: TextStyle(
                         color: Colors.white,
@@ -1623,7 +1624,7 @@ class _InspectionVoiceScreenState extends State<InspectionVoiceScreen> {
                   ),
                   elevation: 0,
                 ),
-                child: const Text(
+                child: const LocalizedText(
                   'SUBMIT',
                   style: TextStyle(
                     color: Colors.white,

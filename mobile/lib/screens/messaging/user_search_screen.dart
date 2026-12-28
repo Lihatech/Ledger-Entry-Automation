@@ -1,3 +1,4 @@
+import '../../widgets/localized_text.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -104,7 +105,7 @@ class _UserSearchScreenState extends State<UserSearchScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('New Conversation'),
+        title: const LocalizedText('New Conversation'),
       ),
       body: Column(
         children: [
@@ -113,7 +114,7 @@ class _UserSearchScreenState extends State<UserSearchScreen> {
             child: TextField(
               controller: _searchController,
               decoration: InputDecoration(
-                hintText: 'Search users by name or email...',
+                hint: LocalizedText('Search users by name or email...'),
                 prefixIcon: const Icon(Icons.search),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),

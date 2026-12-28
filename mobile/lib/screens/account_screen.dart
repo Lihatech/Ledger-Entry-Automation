@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
@@ -60,7 +61,7 @@ class _AccountScreenState extends State<AccountScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
+                      const LocalizedText(
                         'Edit Personal Details',
                         style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Color(0xFF0F172A)),
                       ),
@@ -93,7 +94,7 @@ class _AccountScreenState extends State<AccountScreen> {
                           controller: firstNameController,
                           style: const TextStyle(color: Color(0xFF0F172A), fontSize: 14, fontWeight: FontWeight.w500),
                           decoration: InputDecoration(
-                            labelText: 'First Name',
+                            label: LocalizedText('First Name'),
                             labelStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
                             enabledBorder: OutlineInputBorder(
                               borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
@@ -113,7 +114,7 @@ class _AccountScreenState extends State<AccountScreen> {
                           controller: lastNameController,
                           style: const TextStyle(color: Color(0xFF0F172A), fontSize: 14, fontWeight: FontWeight.w500),
                           decoration: InputDecoration(
-                            labelText: 'Last Name',
+                            label: LocalizedText('Last Name'),
                             labelStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
                             enabledBorder: OutlineInputBorder(
                               borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
@@ -155,7 +156,7 @@ class _AccountScreenState extends State<AccountScreen> {
                     keyboardType: TextInputType.phone,
                     style: const TextStyle(color: Color(0xFF0F172A), fontSize: 14, fontWeight: FontWeight.w500),
                     decoration: InputDecoration(
-                      labelText: 'Phone Number',
+                      label: LocalizedText('Phone Number'),
                       labelStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
                       prefixIcon: const Icon(Icons.phone_outlined, size: 20, color: Color(0xFF64748B)),
                       enabledBorder: OutlineInputBorder(
@@ -190,7 +191,7 @@ class _AccountScreenState extends State<AccountScreen> {
                               if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(
-                                    content: Text('Profile details updated successfully.'),
+                                    content: LocalizedText('Profile details updated successfully.'),
                                     backgroundColor: Color(0xFF10B981),
                                   ),
                                 );
@@ -210,7 +211,7 @@ class _AccountScreenState extends State<AccountScreen> {
                     ),
                     child: isSaving
                         ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                        : const Text('Save Details', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                        : const LocalizedText('Save Details', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                   ),
                 ],
               ),
@@ -241,7 +242,7 @@ class _AccountScreenState extends State<AccountScreen> {
                 children: [
                   Icon(Icons.lock_outline_rounded, color: Color(0xFF0F172A), size: 22),
                   SizedBox(width: 8),
-                  Text('Change Password', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+                  LocalizedText('Change Password', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
                 ],
               ),
               content: SingleChildScrollView(
@@ -268,7 +269,7 @@ class _AccountScreenState extends State<AccountScreen> {
                       obscureText: true,
                       style: const TextStyle(color: Color(0xFF0F172A), fontSize: 14, fontWeight: FontWeight.w500),
                       decoration: InputDecoration(
-                        labelText: 'Current Password',
+                        label: LocalizedText('Current Password'),
                         labelStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
                         enabledBorder: OutlineInputBorder(
                           borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
@@ -287,7 +288,7 @@ class _AccountScreenState extends State<AccountScreen> {
                       obscureText: true,
                       style: const TextStyle(color: Color(0xFF0F172A), fontSize: 14, fontWeight: FontWeight.w500),
                       decoration: InputDecoration(
-                        labelText: 'New Password (min 6 chars)',
+                        label: LocalizedText('New Password (min 6 chars)'),
                         labelStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
                         enabledBorder: OutlineInputBorder(
                           borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
@@ -306,7 +307,7 @@ class _AccountScreenState extends State<AccountScreen> {
                       obscureText: true,
                       style: const TextStyle(color: Color(0xFF0F172A), fontSize: 14, fontWeight: FontWeight.w500),
                       decoration: InputDecoration(
-                        labelText: 'Confirm New Password',
+                        label: LocalizedText('Confirm New Password'),
                         labelStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
                         enabledBorder: OutlineInputBorder(
                           borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
@@ -325,7 +326,7 @@ class _AccountScreenState extends State<AccountScreen> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('Cancel', style: TextStyle(color: Color(0xFF64748B))),
+                  child: const LocalizedText('Cancel', style: TextStyle(color: Color(0xFF64748B))),
                 ),
                 ElevatedButton(
                   onPressed: isSaving
@@ -352,7 +353,7 @@ class _AccountScreenState extends State<AccountScreen> {
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
-                                  content: Text('Password updated successfully.'),
+                                  content: LocalizedText('Password updated successfully.'),
                                   backgroundColor: Color(0xFF10B981),
                                 ),
                               );
@@ -370,7 +371,7 @@ class _AccountScreenState extends State<AccountScreen> {
                   ),
                   child: isSaving
                       ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                      : const Text('Update'),
+                      : const LocalizedText('Update'),
                 ),
               ],
             );
@@ -403,7 +404,7 @@ class _AccountScreenState extends State<AccountScreen> {
         backgroundColor: Colors.white,
         elevation: 0,
         scrolledUnderElevation: 0.5,
-        title: const Text(
+        title: const LocalizedText(
           'Account & Profile',
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF0F172A)),
         ),
@@ -496,7 +497,7 @@ class _AccountScreenState extends State<AccountScreen> {
                               borderRadius: BorderRadius.circular(20),
                               border: Border.all(color: const Color(0xFFA7F3D0)),
                             ),
-                            child: const Text('ONLINE', style: TextStyle(color: Color(0xFF059669), fontSize: 11, fontWeight: FontWeight.bold)),
+                            child: const LocalizedText('ONLINE', style: TextStyle(color: Color(0xFF059669), fontSize: 11, fontWeight: FontWeight.bold)),
                           ),
                         ],
                       ),
@@ -508,7 +509,7 @@ class _AccountScreenState extends State<AccountScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
+                    const LocalizedText(
                       'PERSONAL INFORMATION',
                       style: TextStyle(color: Color(0xFF64748B), fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.1),
                     ),
@@ -521,7 +522,7 @@ class _AccountScreenState extends State<AccountScreen> {
                           children: [
                             Icon(Icons.edit_outlined, size: 14, color: Color(0xFF2563EB)),
                             SizedBox(width: 4),
-                            Text('Edit Details', style: TextStyle(color: Color(0xFF2563EB), fontSize: 12, fontWeight: FontWeight.bold)),
+                            LocalizedText('Edit Details', style: TextStyle(color: Color(0xFF2563EB), fontSize: 12, fontWeight: FontWeight.bold)),
                           ],
                         ),
                       ),
@@ -574,7 +575,7 @@ class _AccountScreenState extends State<AccountScreen> {
                 ),
 
                 const SizedBox(height: 22),
-                const Text(
+                const LocalizedText(
                   'ACCOUNT & SECURITY ACTIONS',
                   style: TextStyle(color: Color(0xFF64748B), fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.1),
                 ),
@@ -596,7 +597,7 @@ class _AccountScreenState extends State<AccountScreen> {
                   icon: const Icon(Icons.lock_reset_rounded, color: Color(0xFF2563EB)),
                   label: const Align(
                     alignment: Alignment.centerLeft,
-                    child: Text('Change Password', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                    child: LocalizedText('Change Password', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                   ),
                 ),
 
@@ -621,7 +622,7 @@ class _AccountScreenState extends State<AccountScreen> {
                   icon: const Icon(Icons.system_update_outlined, color: Color(0xFF2563EB)),
                   label: const Align(
                     alignment: Alignment.centerLeft,
-                    child: Text('Check for App Updates', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                    child: LocalizedText('Check for App Updates', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                   ),
                 ),
 
@@ -652,7 +653,7 @@ class _AccountScreenState extends State<AccountScreen> {
                   icon: const Icon(Icons.logout_rounded, color: Color(0xFFDC2626)),
                   label: const Align(
                     alignment: Alignment.centerLeft,
-                    child: Text('Log Out from Terminal', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                    child: LocalizedText('Log Out from Terminal', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                   ),
                 ),
 

@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
@@ -56,7 +57,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           icon: const Icon(Icons.arrow_back, color: Color(0xFF0F172A)),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text(
+        title: const LocalizedText(
           'Forgot Password',
           style: TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w600),
         ),
@@ -88,7 +89,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                     children: [
                       const Icon(Icons.lock_reset, size: 52, color: Color(0xFF2563EB)),
                       const SizedBox(height: 16),
-                      const Text(
+                      const LocalizedText(
                         'Reset your password',
                         textAlign: TextAlign.center,
                         style: TextStyle(
@@ -98,7 +99,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                         ),
                       ),
                       const SizedBox(height: 10),
-                      const Text(
+                      const LocalizedText(
                         'Enter the email address registered to your account. We will send you a link to choose a new password.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: Color(0xFF64748B), height: 1.4),
@@ -119,7 +120,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                         textInputAction: TextInputAction.done,
                         onFieldSubmitted: (_) => _submit(),
                         decoration: InputDecoration(
-                          labelText: 'Email address',
+                          label: LocalizedText('Email address'),
                           hintText: 'operator@example.com',
                           prefixIcon: const Icon(Icons.email_outlined, color: Color(0xFF2563EB)),
                           filled: true,
@@ -154,7 +155,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                                 height: 22,
                                 child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                               )
-                            : const Text(
+                            : const LocalizedText(
                                 'SEND RESET LINK',
                                 style: TextStyle(fontWeight: FontWeight.bold),
                               ),
@@ -163,7 +164,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                       TextButton.icon(
                         onPressed: () => Navigator.pop(context),
                         icon: const Icon(Icons.arrow_back, size: 18),
-                        label: const Text('Back to Login'),
+                        label: const LocalizedText('Back to Login'),
                       ),
                     ],
                   ),

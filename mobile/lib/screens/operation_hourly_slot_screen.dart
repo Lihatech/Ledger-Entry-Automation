@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -136,7 +137,7 @@ class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen> {
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const Text(
+            const LocalizedText(
               'SELECT HOURLY SLOT',
               style: TextStyle(
                 color: Color(0xFF64748B),
@@ -358,7 +359,7 @@ class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen> {
                           child: const Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(
+                              LocalizedText(
                                 'RECORD',
                                 style: TextStyle(
                                   color: Colors.white,
@@ -421,7 +422,7 @@ class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen> {
                             : Icons.lock_outline_rounded,
                         size: 20,
                       ),
-                      label: const Text(
+                      label: const LocalizedText(
                         'Fill Daily Production Report',
                         style: TextStyle(
                           fontSize: 15,
@@ -521,7 +522,7 @@ class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen> {
     } else if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Cannot start: ${provider.errorMessage ?? "Unknown error."}'),
+          content: LocalizedText('Cannot start: ${provider.errorMessage ?? "Unknown error."}'),
           backgroundColor: const Color(0xFFEF4444),
         ),
       );

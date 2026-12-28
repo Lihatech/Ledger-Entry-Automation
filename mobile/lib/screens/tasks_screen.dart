@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:file_picker/file_picker.dart';
@@ -49,7 +50,7 @@ class _TasksScreenState extends State<TasksScreen> {
       builder: (context) {
         return AlertDialog(
           backgroundColor: Colors.white,
-          title: const Text(
+          title: const LocalizedText(
             'Flag Issue',
             style: TextStyle(color: Color(0xFF0F172A)),
           ),
@@ -57,7 +58,7 @@ class _TasksScreenState extends State<TasksScreen> {
             controller: _controller,
             style: const TextStyle(color: Color(0xFF0F172A)),
             decoration: const InputDecoration(
-              hintText: 'Describe the issue...',
+              hint: LocalizedText('Describe the issue...'),
               hintStyle: TextStyle(color: Color(0xFF94A3B8)),
               enabledBorder: UnderlineInputBorder(
                 borderSide: BorderSide(color: Color(0xFFCBD5E1)),
@@ -71,7 +72,7 @@ class _TasksScreenState extends State<TasksScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text(
+              child: const LocalizedText(
                 'Cancel',
                 style: TextStyle(color: Color(0xFF64748B)),
               ),
@@ -89,7 +90,7 @@ class _TasksScreenState extends State<TasksScreen> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.redAccent,
               ),
-              child: const Text(
+              child: const LocalizedText(
                 'Submit',
                 style: TextStyle(color: Colors.white),
               ),
@@ -117,7 +118,7 @@ class _TasksScreenState extends State<TasksScreen> {
           builder: (context, setDialogState) {
             return AlertDialog(
               backgroundColor: Colors.white,
-              title: Text(
+              title: LocalizedText(
                 'Complete Task',
                 style: const TextStyle(color: Color(0xFF0F172A)),
               ),
@@ -141,8 +142,8 @@ class _TasksScreenState extends State<TasksScreen> {
                       controller: notesController,
                       style: const TextStyle(color: Color(0xFF0F172A)),
                       decoration: const InputDecoration(
-                        labelText: 'Completion Notes (Optional)',
-                        hintText: 'Add remarks or summary of work done...',
+                        label: LocalizedText('Completion Notes (Optional)'),
+                        hint: LocalizedText('Add remarks or summary of work done...'),
                         hintStyle: TextStyle(color: Color(0xFF94A3B8)),
                         border: OutlineInputBorder(),
                       ),
@@ -171,7 +172,7 @@ class _TasksScreenState extends State<TasksScreen> {
                               }
                             },
                       icon: const Icon(Icons.attach_file, size: 18),
-                      label: const Text('Attach Proof Files'),
+                      label: const LocalizedText('Attach Proof Files'),
                     ),
                     if (selectedFiles.isNotEmpty) ...[
                       const SizedBox(height: 8),
@@ -224,7 +225,7 @@ class _TasksScreenState extends State<TasksScreen> {
                   onPressed: submitting
                       ? null
                       : () => Navigator.pop(dialogContext),
-                  child: const Text(
+                  child: const LocalizedText(
                     'Cancel',
                     style: TextStyle(color: Color(0xFF64748B)),
                   ),
@@ -252,7 +253,7 @@ class _TasksScreenState extends State<TasksScreen> {
                           if (!ok && context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
-                                content: Text('Failed to complete task'),
+                                content: LocalizedText('Failed to complete task'),
                                 backgroundColor: Colors.redAccent,
                               ),
                             );
@@ -281,7 +282,7 @@ class _TasksScreenState extends State<TasksScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFEAF0F6),
       appBar: AppBar(
-        title: const Text(
+        title: const LocalizedText(
           'My Tasks',
           style: TextStyle(color: Color(0xFF0F172A)),
         ),
@@ -299,7 +300,7 @@ class _TasksScreenState extends State<TasksScreen> {
           ? const Center(child: CircularProgressIndicator())
           : taskProvider.tasks.isEmpty
           ? const Center(
-              child: Text(
+              child: LocalizedText(
                 'No tasks found.',
                 style: TextStyle(color: Color(0xFF64748B), fontSize: 16),
               ),
@@ -440,7 +441,7 @@ class _TasksScreenState extends State<TasksScreen> {
                                 size: 16,
                               ),
                               const SizedBox(width: 4),
-                              Text(
+                              LocalizedText(
                                 'Due: ${_formatDate(deadline.toLocal())}',
                                 style: const TextStyle(
                                   color: Colors.blueAccent,
@@ -457,7 +458,7 @@ class _TasksScreenState extends State<TasksScreen> {
                               TextButton(
                                 onPressed: () =>
                                     _showFlagIssueDialog(context, task['id']),
-                                child: const Text(
+                                child: const LocalizedText(
                                   'FLAG ISSUE',
                                   style: TextStyle(color: Colors.redAccent),
                                 ),
@@ -469,7 +470,7 @@ class _TasksScreenState extends State<TasksScreen> {
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: Colors.blue,
                                 ),
-                                child: const Text(
+                                child: const LocalizedText(
                                   'ACCEPT',
                                   style: TextStyle(color: Colors.white),
                                 ),
@@ -479,7 +480,7 @@ class _TasksScreenState extends State<TasksScreen> {
                               TextButton(
                                 onPressed: () =>
                                     _showFlagIssueDialog(context, task['id']),
-                                child: const Text(
+                                child: const LocalizedText(
                                   'FLAG ISSUE',
                                   style: TextStyle(color: Colors.redAccent),
                                 ),
@@ -494,7 +495,7 @@ class _TasksScreenState extends State<TasksScreen> {
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: Colors.green,
                                 ),
-                                child: const Text(
+                                child: const LocalizedText(
                                   'MARK COMPLETE',
                                   style: TextStyle(color: Colors.white),
                                 ),

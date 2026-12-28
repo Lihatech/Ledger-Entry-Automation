@@ -1,3 +1,4 @@
+import 'localized_text.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
@@ -263,7 +264,7 @@ class _DCRSubmissionSheetState extends State<DCRSubmissionSheet> {
                     Text(
                       'Source V${widget.document.versionNumber} → proposed V${widget.document.versionNumber + 1}',
                     ),
-                    const Text(
+                    const LocalizedText(
                       'The current document stays published until the revised file completes review and approval.',
                     ),
                     const SizedBox(height: 16),
@@ -283,18 +284,18 @@ class _DCRSubmissionSheetState extends State<DCRSubmissionSheet> {
                       icon: const Icon(Icons.upload_file),
                       label: Text(_revised?.name ?? 'Revised document *'),
                     ),
-                    const Text(
+                    const LocalizedText(
                       'This is the file that will become the published document.',
                     ),
                     OutlinedButton.icon(
                       onPressed: _busy ? null : () => _pick(false),
                       icon: const Icon(Icons.attach_file),
-                      label: const Text('Supporting evidence (optional)'),
+                      label: const LocalizedText('Supporting evidence (optional)'),
                     ),
                     ..._evidence.map((file) => Text(file.name)),
                     ..._savedFiles.map(
                       (file) =>
-                          Text('Saved: ${file['file_name']} (${file['kind']})'),
+                          LocalizedText('Saved: ${file['file_name']} (${file['kind']})'),
                     ),
                     const SizedBox(height: 16),
                     _person(
@@ -309,7 +310,7 @@ class _DCRSubmissionSheetState extends State<DCRSubmissionSheet> {
                       _approver,
                       (value) => setState(() => _approver = value),
                     ),
-                    const Text(
+                    const LocalizedText(
                       'Drafts may be incomplete. Submitted files are locked. Reopening requires a new file and fresh review and approval.',
                     ),
                     const SizedBox(height: 12),
@@ -321,11 +322,11 @@ class _DCRSubmissionSheetState extends State<DCRSubmissionSheet> {
                           onPressed: _busy
                               ? null
                               : () => Navigator.pop(context),
-                          child: const Text('Cancel'),
+                          child: const LocalizedText('Cancel'),
                         ),
                         OutlinedButton(
                           onPressed: _busy ? null : () => _save(true),
-                          child: const Text('Save draft'),
+                          child: const LocalizedText('Save draft'),
                         ),
                         FilledButton(
                           onPressed: _busy ? null : () => _save(false),

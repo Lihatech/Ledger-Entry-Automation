@@ -1,3 +1,4 @@
+import '../../widgets/localized_text.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -210,7 +211,7 @@ class _CreateMeetScreenState extends State<CreateMeetScreen> {
           children: [
             Icon(Icons.video_call_rounded, color: theme.colorScheme.primary),
             const SizedBox(width: 8),
-            const Text('Create a Meeting'),
+            const LocalizedText('Create a Meeting'),
           ],
         ),
       ),
@@ -223,7 +224,7 @@ class _CreateMeetScreenState extends State<CreateMeetScreen> {
               controller: _searchCtrl,
               enabled: !_creating,
               decoration: InputDecoration(
-                hintText: 'Search by name or email…',
+                hint: LocalizedText('Search by name or email…'),
                 prefixIcon: const Icon(Icons.search),
                 border:
                     OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -363,7 +364,7 @@ class _CreateMeetScreenState extends State<CreateMeetScreen> {
                 Expanded(
                   child: OutlinedButton(
                     onPressed: _creating ? null : () => Navigator.pop(context),
-                    child: const Text('Cancel'),
+                    child: const LocalizedText('Cancel'),
                   ),
                 ),
                 const SizedBox(width: 12),

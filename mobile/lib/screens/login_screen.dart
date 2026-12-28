@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -9,6 +10,7 @@ import '../services/persistence_service.dart';
 import 'app_home_screen.dart';
 import 'forgot_password_screen.dart';
 import 'supervisor_info_screen.dart';
+import '../services/app_language.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -32,12 +34,15 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final language = context.watch<AppLanguage>();
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
+        child: Stack(
+          children: [
+            Center(
+              child: SingleChildScrollView(
             padding: const EdgeInsets.all(24.0),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -109,7 +114,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 const SizedBox(height: 24),
-                const Text(
+                const LocalizedText(
                   'VOICE INSPECTION',
                   style: TextStyle(
                     color: Color(0xFF0F172A),
@@ -138,8 +143,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Text(
-                        'Authentication',
+                      Text(
+                        language.t('authentication'),
                         style: TextStyle(
                           color: Color(0xFF0F172A),
                           fontSize: 18,
@@ -153,7 +158,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         controller: _usernameController,
                         style: const TextStyle(color: Color(0xFF0F172A)),
                         decoration: InputDecoration(
-                          labelText: 'Employee ID / Username',
+                          labelText: language.t('employeeId'),
                           labelStyle: const TextStyle(color: Color(0xFF64748B)),
                           prefixIcon: const Icon(
                             Icons.person_outline,
@@ -175,7 +180,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         obscureText: _obscurePassword,
                         style: const TextStyle(color: Color(0xFF0F172A)),
                         decoration: InputDecoration(
-                          labelText: 'Password',
+                          labelText: language.t('password'),
                           labelStyle: const TextStyle(color: Color(0xFF64748B)),
                           prefixIcon: const Icon(
                             Icons.lock_outline,
@@ -219,7 +224,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             foregroundColor: const Color(0xFF2563EB),
                             padding: const EdgeInsets.symmetric(vertical: 4),
                           ),
-                          child: const Text('Forgot Password?'),
+                          child: Text(language.t('forgotPassword')),
                         ),
                       ),
                       const SizedBox(height: 24),
@@ -236,9 +241,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
                                 if (username.isEmpty || password.isEmpty) {
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
+                                    SnackBar(
                                       content: Text(
-                                        'Please enter username and password',
+                                        language.t('enterCredentials'),
                                       ),
                                     ),
                                   );
@@ -303,7 +308,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                       SnackBar(
                                         content: Text(
                                           auth.lastErrorMessage ??
-                                              'Login failed. Please check credentials.',
+                                              language.t('loginFailed'),
                                         ),
                                         backgroundColor: Colors.redAccent,
                                       ),
@@ -328,8 +333,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                   strokeWidth: 2,
                                 ),
                               )
-                            : const Text(
-                                'LOGIN TO CONSOLE',
+                            : Text(
+                                language.t('login'),
                                 style: TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.bold,
@@ -341,7 +346,14 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ],
             ),
-          ),
+              ),
+            ),
+            const Positioned(
+              top: 8,
+              right: 8,
+              child: LanguageMenuButton(),
+            ),
+          ],
         ),
       ),
     );

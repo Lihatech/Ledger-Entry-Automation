@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -156,7 +157,7 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
 
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('⏳ Opening document...'),
+        content: LocalizedText('⏳ Opening document...'),
         duration: Duration(seconds: 2),
       ),
     );
@@ -177,7 +178,7 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
     if (!opened && doc != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('⏳ Downloading document directly to device...'),
+          content: LocalizedText('⏳ Downloading document directly to device...'),
           duration: Duration(seconds: 3),
         ),
       );
@@ -197,7 +198,7 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('❌ Could not download or open document file.'),
+              content: LocalizedText('❌ Could not download or open document file.'),
               backgroundColor: Colors.redAccent,
             ),
           );
@@ -205,7 +206,7 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
       }
     } else if (!opened && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not open document URL')),
+        const SnackBar(content: LocalizedText('Could not open document URL')),
       );
     }
   }
@@ -218,7 +219,7 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        title: const Text(
+        title: const LocalizedText(
           'Document Control',
           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
         ),
@@ -316,7 +317,7 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
                   });
                 },
                 decoration: InputDecoration(
-                  hintText: 'Search title, doc number...',
+                  hint: LocalizedText('Search title, doc number...'),
                   hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
                   prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF94A3B8), size: 20),
                   filled: true,
@@ -503,7 +504,7 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
                     OutlinedButton.icon(
                       onPressed: () => _openFile(doc.cloudinaryUrl, doc: doc),
                       icon: const Icon(Icons.remove_red_eye_outlined, size: 14),
-                      label: const Text('View File', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                      label: const LocalizedText('View File', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFF6366F1),
                         side: const BorderSide(color: Color(0xFFE0E7FF)),
@@ -524,7 +525,7 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
                         },
                       ),
                       icon: const Icon(Icons.edit_document, size: 14, color: Color(0xFF7C3AED)),
-                      label: const Text('Request DCR', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF7C3AED))),
+                      label: const LocalizedText('Request DCR', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF7C3AED))),
                       style: TextButton.styleFrom(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                         minimumSize: Size.zero,
@@ -696,7 +697,7 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
                 color: const Color(0xFFF8FAFC),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Text(
+              child: LocalizedText(
                 'Reason: ${dcr.reasonForChange}',
                 style: const TextStyle(fontSize: 12, color: Color(0xFF334155)),
               ),
@@ -720,7 +721,7 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
             const SizedBox(height: 12),
             // Open the complete file set before making a decision.
             Wrap(spacing: 12, runSpacing: 8, children: [
-              Text('By ${dcr.requestorName}'),
+              LocalizedText('By ${dcr.requestorName}'),
               TextButton(onPressed: () async {
                 await Navigator.push(context, MaterialPageRoute(builder: (_) => DCRDetailScreen(id: dcr.id)));
                 if (mounted) { _loadDcrs(); _loadDocs(); _loadUnreadCount(); }
@@ -744,7 +745,7 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
             children: [
               Icon(Icons.folder_open_rounded, size: 48, color: Colors.grey.shade300),
               const SizedBox(height: 12),
-              Text(
+              LocalizedText(
                 'No records found',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.grey.shade600),
               ),
@@ -763,7 +764,7 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
             children: [
               Icon(Icons.error_outline_rounded, size: 44, color: Colors.red.shade300),
               const SizedBox(height: 12),
-              Text(
+              LocalizedText(
                 'Something went wrong',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.red.shade700),
               ),
@@ -773,7 +774,7 @@ class _DocumentControlScreenState extends State<DocumentControlScreen>
               ElevatedButton.icon(
                 onPressed: onRetry,
                 icon: const Icon(Icons.refresh_rounded, size: 16),
-                label: const Text('Retry'),
+                label: const LocalizedText('Retry'),
                 style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6366F1)),
               ),
             ],

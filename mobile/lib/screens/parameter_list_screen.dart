@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -271,7 +272,7 @@ class _ParameterListScreenState extends State<ParameterListScreen> {
                 fontWeight: FontWeight.bold,
               ),
             ),
-            Text(
+            LocalizedText(
               'Part: $partNo  •  Machine: $machineCode',
               style: const TextStyle(
                 color: Color(0xFF64748B),
@@ -585,7 +586,7 @@ class _ParameterListScreenState extends State<ParameterListScreen> {
                           size: 10,
                         ),
                         SizedBox(width: 3),
-                        Text(
+                        LocalizedText(
                           '◑ Critical',
                           style: TextStyle(
                             color: Color(0xFFDC2626),
@@ -813,7 +814,7 @@ class _ParameterListScreenState extends State<ParameterListScreen> {
                                 size: 10,
                               ),
                               SizedBox(width: 2),
-                              Text(
+                              LocalizedText(
                                 'Critical',
                                 style: TextStyle(
                                   color: Color(0xFFDC2626),
@@ -903,7 +904,7 @@ class _ParameterListScreenState extends State<ParameterListScreen> {
                                 ),
                               ],
                             )
-                          : const Text(
+                          : const LocalizedText(
                               'Tap to inspect',
                               style: TextStyle(
                                 color: Color(0xFF64748B),
@@ -999,7 +1000,7 @@ class _ParameterListScreenState extends State<ParameterListScreen> {
                       color: const Color(0xFFFEF2F2),
                       borderRadius: BorderRadius.circular(4),
                     ),
-                    child: const Text(
+                    child: const LocalizedText(
                       'CRITICAL',
                       style: TextStyle(
                         color: Color(0xFFDC2626),
@@ -1010,7 +1011,7 @@ class _ParameterListScreenState extends State<ParameterListScreen> {
                   ),
               ],
             ),
-            subtitle: Text(
+            subtitle: LocalizedText(
               'Spec: $spec  •  $technique',
               style: const TextStyle(color: Color(0xFF64748B), fontSize: 11.5),
             ),

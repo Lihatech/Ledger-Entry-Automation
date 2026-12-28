@@ -14,6 +14,7 @@ import 'screens/splash_screen.dart';
 import 'screens/messaging/messages_screen.dart';
 import 'screens/my_po_orders_screen.dart';
 import 'screens/tasks_screen.dart';
+import 'services/app_language.dart';
 
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -48,6 +49,7 @@ class VoiceInspectionApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => TaskProvider()),
         ChangeNotifierProvider(create: (_) => CompanyProvider()),
         ChangeNotifierProvider(create: (_) => MessagingProvider()),
+        ChangeNotifierProvider(create: (_) => AppLanguage()),
         ChangeNotifierProxyProvider<AuthProvider, NotificationProvider>(
           create: (_) => NotificationProvider(),
           update: (_, auth, notifications) {

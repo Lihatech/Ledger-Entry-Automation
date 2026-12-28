@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -44,18 +45,18 @@ class _DCRDetailScreenState extends State<DCRDetailScreen> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Reopen DCR?'),
-          content: const Text(
+          title: const LocalizedText('Reopen DCR?'),
+          content: const LocalizedText(
             'Old submissions remain in history. Attach the revised file again and complete fresh review and approval.',
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
+              child: const LocalizedText('Cancel'),
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Reopen'),
+              child: const LocalizedText('Reopen'),
             ),
           ],
         ),
@@ -132,15 +133,15 @@ class _DCRDetailScreenState extends State<DCRDetailScreen> {
                 if (_error != null)
                   Text(_error!, style: const TextStyle(color: Colors.red)),
                 const SizedBox(height: 16),
-                Text('What changed: ${dcr.changeSummary}'),
-                Text('Reason: ${dcr.reasonForChange}'),
-                Text('Current content: ${dcr.natureOfChange}'),
+                LocalizedText('What changed: ${dcr.changeSummary}'),
+                LocalizedText('Reason: ${dcr.reasonForChange}'),
+                LocalizedText('Current content: ${dcr.natureOfChange}'),
                 TextButton(
                   onPressed: () => _open(dcr.documentCloudinaryUrl),
-                  child: const Text('Open source document'),
+                  child: const LocalizedText('Open source document'),
                 ),
                 const Divider(),
-                const Text('Proposed document and supporting evidence'),
+                const LocalizedText('Proposed document and supporting evidence'),
                 ...dcr.attachments
                     .where((file) => file['generation'] == dcr.submissionNumber)
                     .map(
@@ -160,11 +161,11 @@ class _DCRDetailScreenState extends State<DCRDetailScreen> {
                       file['generation'] == dcr.submissionNumber &&
                       file['kind'] == 'revised',
                 ))
-                  const Text(
+                  const LocalizedText(
                     'No revised file. The requester must edit and resubmit before publication.',
                   ),
                 if (dcr.status == 'implemented')
-                  const Text('Approved revised file published successfully.'),
+                  const LocalizedText('Approved revised file published successfully.'),
                 if (canReview || canApprove)
                   FilledButton(
                     onPressed: () async {
@@ -192,7 +193,7 @@ class _DCRDetailScreenState extends State<DCRDetailScreen> {
                     ),
                   ),
                 const Divider(),
-                const Text('Submission and decision history'),
+                const LocalizedText('Submission and decision history'),
                 ...dcr.auditLog.map(
                   (event) => ListTile(
                     title: Text(

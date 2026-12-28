@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -164,14 +165,14 @@ class _ReportSheetScreenState extends State<ReportSheetScreen> with WidgetsBindi
     final sId = _sessionDoc?['session_id'] ?? widget.sessionId;
     if (sId == null || sId.toString().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No active report session found to export PDF.'), backgroundColor: Colors.orangeAccent),
+        const SnackBar(content: LocalizedText('No active report session found to export PDF.'), backgroundColor: Colors.orangeAccent),
       );
       return;
     }
 
     setState(() => _isDownloadingPdf = true);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('⏳ Generating & Downloading official PDF report...'), backgroundColor: Color(0xFF0284C7)),
+      const SnackBar(content: LocalizedText('⏳ Generating & Downloading official PDF report...'), backgroundColor: Color(0xFF0284C7)),
     );
 
     final provider = Provider.of<InspectionProvider>(context, listen: false);
@@ -201,7 +202,7 @@ class _ReportSheetScreenState extends State<ReportSheetScreen> with WidgetsBindi
         }
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('❌ Failed to download PDF report. Please try again.'), backgroundColor: Colors.redAccent),
+          const SnackBar(content: LocalizedText('❌ Failed to download PDF report. Please try again.'), backgroundColor: Colors.redAccent),
         );
       }
     }
@@ -249,7 +250,7 @@ class _ReportSheetScreenState extends State<ReportSheetScreen> with WidgetsBindi
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 1,
-        title: Text(
+        title: LocalizedText(
           'Live Report: $activeMachineCode',
           style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.bold, fontSize: 16),
         ),
@@ -337,7 +338,7 @@ class _ReportSheetScreenState extends State<ReportSheetScreen> with WidgetsBindi
                       children: [
                         const Padding(
                           padding: EdgeInsets.only(right: 8),
-                          child: Text(
+                          child: LocalizedText(
                             'OPERATION:',
                             style: TextStyle(
                               fontSize: 10,
@@ -409,7 +410,7 @@ class _ReportSheetScreenState extends State<ReportSheetScreen> with WidgetsBindi
                                     textAlign: TextAlign.center,
                                   ),
                                   const SizedBox(height: 8),
-                                  const Text(
+                                  const LocalizedText(
                                     'No live report has been started for this machine today.',
                                     style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
                                     textAlign: TextAlign.center,
@@ -423,7 +424,7 @@ class _ReportSheetScreenState extends State<ReportSheetScreen> with WidgetsBindi
                                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                                     ),
                                     icon: const Icon(Icons.refresh_rounded, size: 18),
-                                    label: const Text('REFRESH SHEET', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                                    label: const LocalizedText('REFRESH SHEET', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
                                   ),
                                 ],
                               ),
@@ -516,7 +517,7 @@ class _ReportSheetScreenState extends State<ReportSheetScreen> with WidgetsBindi
                                                   ),
                                                   const Text('REV: 02 (15.8.2013)', style: TextStyle(color: Color(0xFF64748B), fontSize: 8)),
                                                   const SizedBox(height: 2),
-                                                  const Text('LIVE VIEW', style: TextStyle(color: Color(0xFF7C3AED), fontWeight: FontWeight.w900, fontSize: 9)),
+                                                  const LocalizedText('LIVE VIEW', style: TextStyle(color: Color(0xFF7C3AED), fontWeight: FontWeight.w900, fontSize: 9)),
                                                 ],
                                               ),
                                             ),
@@ -702,7 +703,7 @@ class _ReportSheetScreenState extends State<ReportSheetScreen> with WidgetsBindi
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
-                                      Text(
+                                      LocalizedText(
                                         'Shift $shift · ${DateTime.now().hour}:${DateTime.now().minute.toString().padLeft(2, '0')}',
                                         style: const TextStyle(color: Color(0xFF64748B), fontSize: 11, fontWeight: FontWeight.w600),
                                       ),
@@ -726,7 +727,7 @@ class _ReportSheetScreenState extends State<ReportSheetScreen> with WidgetsBindi
                                         icon: _isDownloadingPdf
                                             ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                                             : const Icon(Icons.picture_as_pdf_rounded, size: 18),
-                                        label: const Text('EXPORT PDF', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                                        label: const LocalizedText('EXPORT PDF', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
                                         onPressed: _isDownloadingPdf ? null : _downloadPdfReport,
                                       ),
                                     ),
@@ -740,7 +741,7 @@ class _ReportSheetScreenState extends State<ReportSheetScreen> with WidgetsBindi
                                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                                         ),
                                         icon: const Icon(Icons.refresh_rounded, size: 18),
-                                        label: const Text('REFRESH', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                                        label: const LocalizedText('REFRESH', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
                                         onPressed: () => _fetchLiveReport(showLoading: true),
                                       ),
                                     ),
@@ -754,7 +755,7 @@ class _ReportSheetScreenState extends State<ReportSheetScreen> with WidgetsBindi
                                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                                         ),
                                         icon: const Icon(Icons.home_rounded, size: 18),
-                                        label: const Text('HOME', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                                        label: const LocalizedText('HOME', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
                                         onPressed: () => _navigateHome(context, auth),
                                       ),
                                     ),

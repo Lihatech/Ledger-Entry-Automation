@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
 import '../services/document_control_service.dart';
@@ -38,7 +39,7 @@ class _DocumentVersionsScreenState extends State<DocumentVersionsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Document version history')),
+    appBar: AppBar(title: const LocalizedText('Document version history')),
     body: FutureBuilder<Map<String, dynamic>>(
       future: _history,
       builder: (context, snapshot) {
@@ -56,7 +57,7 @@ class _DocumentVersionsScreenState extends State<DocumentVersionsScreen> {
             Text('${data['document_number']} — ${data['title']}'),
             OutlinedButton(
               onPressed: _downloading ? null : _download,
-              child: const Text('Download change report (PDF)'),
+              child: const LocalizedText('Download change report (PDF)'),
             ),
             ...versions.map(
               (version) => Card(
@@ -72,7 +73,7 @@ class _DocumentVersionsScreenState extends State<DocumentVersionsScreen> {
                       Text(
                         '${version['dcr_number'] ?? 'Initial document'} · ${version['file_name']}',
                       ),
-                      Text('What: ${version['what']}\nWhy: ${version['why']}'),
+                      LocalizedText('What: ${version['what']}\nWhy: ${version['why']}'),
                       Text(
                         'Uploaded: ${version['uploaded_by']?['name'] ?? ''} · ${version['uploaded_at']}',
                       ),
@@ -91,7 +92,7 @@ class _DocumentVersionsScreenState extends State<DocumentVersionsScreen> {
                             ),
                           ),
                         ),
-                        child: const Text('Open this version'),
+                        child: const LocalizedText('Open this version'),
                       ),
                     ],
                   ),

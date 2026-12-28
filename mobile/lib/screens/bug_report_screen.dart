@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -30,7 +31,7 @@ class _BugReportScreenState extends State<BugReportScreen> {
   Future<void> _submitReport() async {
     if (_messageController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter a description of the issue.')),
+        const SnackBar(content: LocalizedText('Please enter a description of the issue.')),
       );
       return;
     }
@@ -58,7 +59,7 @@ class _BugReportScreenState extends State<BugReportScreen> {
       if (response.statusCode == 201 || response.statusCode == 200) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Thank you! Your issue has been reported successfully.')),
+            const SnackBar(content: LocalizedText('Thank you! Your issue has been reported successfully.')),
           );
           Navigator.pop(context);
         }
@@ -122,7 +123,7 @@ class _BugReportScreenState extends State<BugReportScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Report an Issue', style: TextStyle(color: Colors.white)),
+        title: const LocalizedText('Report an Issue', style: TextStyle(color: Colors.white)),
         backgroundColor: const Color(0xFF0F172A),
         iconTheme: const IconThemeData(color: Colors.white),
       ),
@@ -131,7 +132,7 @@ class _BugReportScreenState extends State<BugReportScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            const LocalizedText(
               'Describe the issue or bug',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
@@ -140,7 +141,7 @@ class _BugReportScreenState extends State<BugReportScreen> {
               controller: _messageController,
               maxLines: 5,
               decoration: InputDecoration(
-                hintText: 'What went wrong? Please provide details...',
+                hint: LocalizedText('What went wrong? Please provide details...'),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
                 ),
@@ -148,7 +149,7 @@ class _BugReportScreenState extends State<BugReportScreen> {
               enabled: !_isSubmitting,
             ),
             const SizedBox(height: 24),
-            const Text(
+            const LocalizedText(
               'Screenshot (Optional)',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
@@ -172,7 +173,7 @@ class _BugReportScreenState extends State<BugReportScreen> {
             ElevatedButton.icon(
               onPressed: _isSubmitting ? null : _pickImage,
               icon: const Icon(Icons.image),
-              label: const Text('Attach Screenshot'),
+              label: const LocalizedText('Attach Screenshot'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFFF1F5F9),
                 foregroundColor: const Color(0xFF0F172A),
@@ -191,7 +192,7 @@ class _BugReportScreenState extends State<BugReportScreen> {
                 ),
                 child: _isSubmitting
                     ? const CircularProgressIndicator(color: Colors.white)
-                    : const Text('Submit Report', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    : const LocalizedText('Submit Report', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               ),
             ),
           ],

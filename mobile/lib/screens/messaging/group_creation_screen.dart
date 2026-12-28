@@ -1,3 +1,4 @@
+import '../../widgets/localized_text.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -131,7 +132,7 @@ class _GroupCreationScreenState extends State<GroupCreationScreen> {
     final groupName = _groupNameController.text.trim();
     if (groupName.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter a group name')),
+        const SnackBar(content: LocalizedText('Please enter a group name')),
       );
       return;
     }
@@ -163,7 +164,7 @@ class _GroupCreationScreenState extends State<GroupCreationScreen> {
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to create group. Please try again.')),
+          const SnackBar(content: LocalizedText('Failed to create group. Please try again.')),
         );
       }
     }
@@ -182,7 +183,7 @@ class _GroupCreationScreenState extends State<GroupCreationScreen> {
           child: TextField(
             controller: _searchController,
             decoration: InputDecoration(
-              hintText: 'Search users…',
+              hint: LocalizedText('Search users…'),
               prefixIcon: const Icon(Icons.search),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               filled: true,
@@ -305,7 +306,7 @@ class _GroupCreationScreenState extends State<GroupCreationScreen> {
               Expanded(
                 child: OutlinedButton(
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('Cancel'),
+                  child: const LocalizedText('Cancel'),
                 ),
               ),
               const SizedBox(width: 12),
@@ -315,7 +316,7 @@ class _GroupCreationScreenState extends State<GroupCreationScreen> {
                   onPressed: _selectedUsers.isEmpty
                       ? null
                       : () => setState(() => _step = 1),
-                  child: Text('Next (${_selectedUsers.length})'),
+                  child: LocalizedText('Next (${_selectedUsers.length})'),
                 ),
               ),
             ],
@@ -352,7 +353,7 @@ class _GroupCreationScreenState extends State<GroupCreationScreen> {
                 const SizedBox(height: 28),
 
                 // Group name
-                const Text('Group Name *',
+                const LocalizedText('Group Name *',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                 const SizedBox(height: 8),
                 TextField(
@@ -360,7 +361,7 @@ class _GroupCreationScreenState extends State<GroupCreationScreen> {
                   autofocus: true,
                   maxLength: 100,
                   decoration: InputDecoration(
-                    hintText: 'Enter group name',
+                    hint: LocalizedText('Enter group name'),
                     border:
                         OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                     contentPadding:
@@ -370,7 +371,7 @@ class _GroupCreationScreenState extends State<GroupCreationScreen> {
                 const SizedBox(height: 12),
 
                 // Description
-                const Text('Description',
+                const LocalizedText('Description',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                 const SizedBox(height: 8),
                 TextField(
@@ -378,7 +379,7 @@ class _GroupCreationScreenState extends State<GroupCreationScreen> {
                   maxLines: 3,
                   maxLength: 500,
                   decoration: InputDecoration(
-                    hintText: 'Optional description for the group',
+                    hint: LocalizedText('Optional description for the group'),
                     border:
                         OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                     contentPadding:
@@ -449,7 +450,7 @@ class _GroupCreationScreenState extends State<GroupCreationScreen> {
               Expanded(
                 child: OutlinedButton(
                   onPressed: _creating ? null : () => setState(() => _step = 0),
-                  child: const Text('Back'),
+                  child: const LocalizedText('Back'),
                 ),
               ),
               const SizedBox(width: 12),

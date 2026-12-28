@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -119,7 +120,7 @@ class _FirstPieceTrialSelectScreenState
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('⚠️ No parameters found to inspect for this trial.'),
+            content: LocalizedText('⚠️ No parameters found to inspect for this trial.'),
             backgroundColor: Colors.orangeAccent,
             behavior: SnackBarBehavior.floating,
           ),
@@ -157,7 +158,7 @@ class _FirstPieceTrialSelectScreenState
     } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
+          content: LocalizedText(
             'Failed to start session: ${provider.errorMessage ?? "Server error"}',
           ),
           backgroundColor: Colors.redAccent,
@@ -225,7 +226,7 @@ class _FirstPieceTrialSelectScreenState
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
+                  const LocalizedText(
                     'FIRST PIECE INSPECTION TRIALS',
                     style: TextStyle(
                       color: Color(0xFF475569),
@@ -427,7 +428,7 @@ class _FirstPieceTrialSelectScreenState
               if (isNotNeeded) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
-                    content: Text(
+                    content: LocalizedText(
                       'ℹ️ Setup is already passed. Corrective trial is not needed.',
                     ),
                     backgroundColor: Color(0xFF2563EB),

@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -233,7 +234,7 @@ class _SplashScreenState extends State<SplashScreen>
               },
             ),
             const SizedBox(height: 6),
-            const Text(
+            const LocalizedText(
               'Voice Inspection System',
               style: TextStyle(
                 color: Color(0xFF64748B),
@@ -252,7 +253,7 @@ class _SplashScreenState extends State<SplashScreen>
               ),
             ),
             const SizedBox(height: 16),
-            const Text(
+            const LocalizedText(
               'Checking session…',
               style: TextStyle(color: Color(0xFF475569), fontSize: 12),
             ),

@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -366,7 +367,7 @@ class _DailyProductionReportScreenState
     if (machineId == null || partId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
+          content: LocalizedText(
             'Please select a valid Machine and Part before submitting.',
           ),
           backgroundColor: Color(0xFFDC2626),
@@ -425,7 +426,7 @@ class _DailyProductionReportScreenState
                   size: 28,
                 ),
                 SizedBox(width: 10),
-                Text(
+                LocalizedText(
                   'Report Submitted',
                   style: TextStyle(
                     color: Color(0xFF0F172A),
@@ -449,7 +450,7 @@ class _DailyProductionReportScreenState
                   backgroundColor: const Color(0xFF059669),
                   foregroundColor: Colors.white,
                 ),
-                child: const Text('OK'),
+                child: const LocalizedText('OK'),
               ),
             ],
           ),
@@ -462,7 +463,7 @@ class _DailyProductionReportScreenState
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to submit: $msg'),
+            content: LocalizedText('Failed to submit: $msg'),
             backgroundColor: const Color(0xFFDC2626),
             behavior: SnackBarBehavior.floating,
           ),
@@ -477,7 +478,7 @@ class _DailyProductionReportScreenState
         _selectedTemplate == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Select a machine, part, and operation first.'),
+          content: LocalizedText('Select a machine, part, and operation first.'),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -523,7 +524,7 @@ class _DailyProductionReportScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
+          const LocalizedText(
             'Production station',
             style: TextStyle(
               color: Color(0xFF0F172A),
@@ -532,7 +533,7 @@ class _DailyProductionReportScreenState
             ),
           ),
           const SizedBox(height: 6),
-          const Text(
+          const LocalizedText(
             'Values are prefilled from the hourly report. Edit them here if needed, then proceed.',
             style: TextStyle(color: Color(0xFF64748B), fontSize: 14, height: 1.4),
           ),
@@ -543,7 +544,7 @@ class _DailyProductionReportScreenState
             initialValue: _selectedMachine?['id'] as int?,
             isExpanded: true,
             decoration: fieldDecoration,
-            hint: const Text('Select machine'),
+            hint: const LocalizedText('Select machine'),
             items: _allMachines.map<DropdownMenuItem<int>>((machine) {
               return DropdownMenuItem<int>(
                 value: machine['id'] as int,
@@ -640,7 +641,7 @@ class _DailyProductionReportScreenState
           ElevatedButton.icon(
             onPressed: hasStation ? _proceedWithStation : null,
             icon: const Icon(Icons.arrow_forward_rounded, size: 20),
-            label: const Text(
+            label: const LocalizedText(
               'Proceed to fill report',
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
             ),
@@ -714,7 +715,7 @@ class _DailyProductionReportScreenState
         title: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            LocalizedText(
               'DAILY PRODUCTION REPORT',
               style: TextStyle(
                 color: Color(0xFF0F172A),
@@ -723,7 +724,7 @@ class _DailyProductionReportScreenState
                 letterSpacing: 0.5,
               ),
             ),
-            Text(
+            LocalizedText(
               'End of Day Output & Rejection Log',
               style: TextStyle(color: Color(0xFF64748B), fontSize: 11),
             ),
@@ -763,7 +764,7 @@ class _DailyProductionReportScreenState
                           children: [
                             const Align(
                               alignment: Alignment.centerLeft,
-                              child: Text(
+                              child: LocalizedText(
                                 'STATION DETAILS',
                                 style: TextStyle(
                                   color: Color(0xFF64748B),
@@ -831,7 +832,7 @@ class _DailyProductionReportScreenState
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
+                                const LocalizedText(
                                   'Production Achievement',
                                   style: TextStyle(
                                     color: Color(0xFF64748B),
@@ -927,7 +928,7 @@ class _DailyProductionReportScreenState
                             borderRadius: BorderRadius.circular(4),
                             border: Border.all(color: const Color(0xFFE2E8F0)),
                           ),
-                          child: const Text(
+                          child: const LocalizedText(
                             'Auto-calculated',
                             style: TextStyle(
                               color: Color(0xFF64748B),
@@ -970,7 +971,7 @@ class _DailyProductionReportScreenState
                       const SizedBox(height: 18),
                       const Row(
                         children: [
-                          Text(
+                          LocalizedText(
                             'Rejection Breakdown',
                             style: TextStyle(
                               color: Color(0xFF334155),
@@ -979,7 +980,7 @@ class _DailyProductionReportScreenState
                             ),
                           ),
                           SizedBox(width: 6),
-                          Text(
+                          LocalizedText(
                             '(Must equal Incorrect Jobs)',
                             style: TextStyle(
                               color: Color(0xFF64748B),
@@ -1024,7 +1025,7 @@ class _DailyProductionReportScreenState
                       const SizedBox(height: 18),
 
                       // Remarks Input
-                      const Text(
+                      const LocalizedText(
                         'Remarks (Optional)',
                         style: TextStyle(
                           color: Color(0xFF334155),
@@ -1042,7 +1043,7 @@ class _DailyProductionReportScreenState
                           fontSize: 13,
                         ),
                         decoration: InputDecoration(
-                          hintText: 'e.g. Tool change or downtime notes.',
+                          hint: LocalizedText('e.g. Tool change or downtime notes.'),
                           hintStyle: const TextStyle(
                             color: Color(0xFF94A3B8),
                             fontSize: 12,

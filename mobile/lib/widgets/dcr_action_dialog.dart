@@ -1,3 +1,4 @@
+import 'localized_text.dart';
 import 'package:flutter/material.dart';
 import '../services/document_control_service.dart';
 
@@ -123,7 +124,7 @@ class _DCRActionDialogState extends State<DCRActionDialog> {
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('DCR Rejected. Requestor notified via in-app & email.'),
+            content: LocalizedText('DCR Rejected. Requestor notified via in-app & email.'),
             backgroundColor: Color(0xFFDC2626),
           ),
         );
@@ -198,14 +199,14 @@ class _DCRActionDialogState extends State<DCRActionDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Change: ${widget.dcr.changeTypeDisplay} • ${widget.dcr.existingRevision} ➔ ${widget.dcr.proposedRevision}',
+                  LocalizedText('Change: ${widget.dcr.changeTypeDisplay} • ${widget.dcr.existingRevision} ➔ ${widget.dcr.proposedRevision}',
                       style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: Color(0xFF334155))),
                   const SizedBox(height: 4),
-                  Text('Reason: ${widget.dcr.reasonForChange}',
+                  LocalizedText('Reason: ${widget.dcr.reasonForChange}',
                       style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
                   if (widget.dcr.natureOfChange.isNotEmpty) ...[
                     const SizedBox(height: 4),
-                    Text('Nature: ${widget.dcr.natureOfChange}',
+                    LocalizedText('Nature: ${widget.dcr.natureOfChange}',
                         style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
                   ],
                 ],
@@ -214,7 +215,7 @@ class _DCRActionDialogState extends State<DCRActionDialog> {
             const SizedBox(height: 14),
 
             if (!_isRejecting) ...[
-              const Text(
+              const LocalizedText(
                 'Approval Comments (Optional)',
                 style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: Color(0xFF334155)),
               ),
@@ -223,7 +224,7 @@ class _DCRActionDialogState extends State<DCRActionDialog> {
                 controller: _commentsCtrl,
                 maxLines: 2,
                 decoration: InputDecoration(
-                  hintText: 'Add remarks for the records / requestor...',
+                  hint: LocalizedText('Add remarks for the records / requestor...'),
                   hintStyle: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
                   filled: true,
                   fillColor: Colors.white,
@@ -232,7 +233,7 @@ class _DCRActionDialogState extends State<DCRActionDialog> {
                 ),
               ),
             ] else ...[
-              const Text(
+              const LocalizedText(
                 'Reason for Rejection * (Mandatory)',
                 style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: Color(0xFFDC2626)),
               ),
@@ -241,7 +242,7 @@ class _DCRActionDialogState extends State<DCRActionDialog> {
                 controller: _rejectReasonCtrl,
                 maxLines: 3,
                 decoration: InputDecoration(
-                  hintText: 'Specify clear reason why this DCR cannot be accepted...',
+                  hint: LocalizedText('Specify clear reason why this DCR cannot be accepted...'),
                   hintStyle: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
                   filled: true,
                   fillColor: const Color(0xFFFEF2F2),
@@ -265,7 +266,7 @@ class _DCRActionDialogState extends State<DCRActionDialog> {
               _isRejecting = true;
               _error = null;
             }),
-            child: const Text('Reject DCR', style: TextStyle(color: Color(0xFFDC2626), fontWeight: FontWeight.w700)),
+            child: const LocalizedText('Reject DCR', style: TextStyle(color: Color(0xFFDC2626), fontWeight: FontWeight.w700)),
           ),
           ElevatedButton(
             onPressed: _submitting ? null : _handleApprove,
@@ -284,7 +285,7 @@ class _DCRActionDialogState extends State<DCRActionDialog> {
               _isRejecting = false;
               _error = null;
             }),
-            child: const Text('Cancel Rejection'),
+            child: const LocalizedText('Cancel Rejection'),
           ),
           ElevatedButton(
             onPressed: _submitting ? null : _handleReject,
@@ -295,7 +296,7 @@ class _DCRActionDialogState extends State<DCRActionDialog> {
             ),
             child: _submitting
                 ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                : const Text('Confirm Rejection', style: TextStyle(fontWeight: FontWeight.w700)),
+                : const LocalizedText('Confirm Rejection', style: TextStyle(fontWeight: FontWeight.w700)),
           ),
         ],
       ],

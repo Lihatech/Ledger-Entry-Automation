@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -351,7 +352,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
           preferredSize: const Size.fromHeight(1.0),
           child: Container(color: const Color(0xFFE2E8F0), height: 1.0),
         ),
-        title: const Text(
+        title: const LocalizedText(
           'Session Summary',
           style: TextStyle(
             color: Color(0xFF0F172A),
@@ -435,7 +436,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Expanded(
-                          child: Text(
+                          child: LocalizedText(
                             'Part: ${provider.selectedPart?['part_number'] ?? '-'} (${provider.selectedPart?['part_name'] ?? provider.selectedPart?['part_number'] ?? '-'})',
                             style: const TextStyle(
                               color: Color(0xFF0F172A),
@@ -478,7 +479,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text(
+                    LocalizedText(
                       'Machine: ${provider.selectedMachine?['name'] ?? provider.selectedMachine?['machine_code'] ?? '—'}  •  Recorded: ${results.length} of ${provider.parameters.length} params',
                       style: const TextStyle(
                         color: Color(0xFF64748B),
@@ -573,7 +574,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
               ),
 
               const SizedBox(height: 20),
-              const Text(
+              const LocalizedText(
                 'RECORDED PARAMETERS CHECKLIST',
                 style: TextStyle(
                   color: Color(0xFF64748B),
@@ -668,7 +669,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
                                     color: const Color(0xFFFDE68A),
                                   ),
                                 ),
-                                child: const Text(
+                                child: const LocalizedText(
                                   'PENDING',
                                   style: TextStyle(
                                     color: Color(0xFFD97706),
@@ -745,7 +746,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
                           ),
                         ),
                         icon: const Icon(Icons.edit_rounded, size: 19),
-                        label: const Text(
+                        label: const LocalizedText(
                           'REVIEW / EDIT',
                           style: TextStyle(fontWeight: FontWeight.bold),
                         ),

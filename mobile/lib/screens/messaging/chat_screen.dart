@@ -1,3 +1,4 @@
+import '../../widgets/localized_text.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -406,7 +407,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
         if (message == null && mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Failed to upload image')),
+            const SnackBar(content: LocalizedText('Failed to upload image')),
           );
         } else if (message != null && mounted) {
           setState(() {
@@ -448,7 +449,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
           if (message == null && mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Failed to upload file')),
+              const SnackBar(content: LocalizedText('Failed to upload file')),
             );
           } else if (message != null && mounted) {
             setState(() {
@@ -469,7 +470,7 @@ class _ChatScreenState extends State<ChatScreen> {
       } else {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Could not read file data')),
+            const SnackBar(content: LocalizedText('Could not read file data')),
           );
         }
       }
@@ -481,13 +482,13 @@ class _ChatScreenState extends State<ChatScreen> {
     final fileName = attachment['file_name']?.toString() ?? 'file';
     if (id == null) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Downloading $fileName...'), duration: const Duration(seconds: 1)),
+      SnackBar(content: LocalizedText('Downloading $fileName...'), duration: const Duration(seconds: 1)),
     );
     final result = await _messagingService.downloadAttachmentToTemp(id, fileName);
     if (!mounted) return;
     if (result == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Failed to download file')),
+        const SnackBar(content: LocalizedText('Failed to download file')),
       );
       return;
     }
@@ -496,7 +497,7 @@ class _ChatScreenState extends State<ChatScreen> {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Saved to: $result')),
+        SnackBar(content: LocalizedText('Saved to: $result')),
       );
     }
   }
@@ -506,7 +507,7 @@ class _ChatScreenState extends State<ChatScreen> {
     showDialog(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        title: const Text('Edit Message'),
+        title: const LocalizedText('Edit Message'),
         content: TextField(
           controller: ctrl,
           maxLines: 3,
@@ -516,7 +517,7 @@ class _ChatScreenState extends State<ChatScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx),
-            child: const Text('Cancel'),
+            child: const LocalizedText('Cancel'),
           ),
           ElevatedButton(
             onPressed: () async {
@@ -535,11 +536,11 @@ class _ChatScreenState extends State<ChatScreen> {
                 });
               } else if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Failed to edit message')),
+                  const SnackBar(content: LocalizedText('Failed to edit message')),
                 );
               }
             },
-            child: const Text('Save'),
+            child: const LocalizedText('Save'),
           ),
         ],
       ),
@@ -553,7 +554,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _loadMessages();
     } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Failed to pin/unpin message')),
+        const SnackBar(content: LocalizedText('Failed to pin/unpin message')),
       );
     }
   }
@@ -579,7 +580,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       // (WebSocket broadcast will also deliver the update via onMessageReaction)
                     } else if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Failed to add reaction')),
+                        const SnackBar(content: LocalizedText('Failed to add reaction')),
                       );
                     }
                   },
@@ -711,7 +712,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Description', style: TextStyle(fontSize: 14, color: Colors.grey.shade600, fontWeight: FontWeight.w500)),
+                            LocalizedText('Description', style: TextStyle(fontSize: 14, color: Colors.grey.shade600, fontWeight: FontWeight.w500)),
                             const SizedBox(height: 8),
                             Text(desc, style: const TextStyle(fontSize: 16)),
                           ],
@@ -723,7 +724,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('Participants (${_participants.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                        LocalizedText('Participants (${_participants.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                         if (admin != null && admin['id'] == currentUserId)
                           TextButton.icon(
                             onPressed: () {
@@ -731,7 +732,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               _showAddMemberSheet();
                             },
                             icon: const Icon(Icons.person_add, size: 18),
-                            label: const Text('Add'),
+                            label: const LocalizedText('Add'),
                           ),
                       ],
                     ),
@@ -761,14 +762,14 @@ class _ChatScreenState extends State<ChatScreen> {
                                 margin: const EdgeInsets.only(left: 8),
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(color: Colors.blue.shade100, borderRadius: BorderRadius.circular(4)),
-                                child: Text('Admin', style: TextStyle(fontSize: 10, color: Colors.blue.shade800, fontWeight: FontWeight.bold)),
+                                child: LocalizedText('Admin', style: TextStyle(fontSize: 10, color: Colors.blue.shade800, fontWeight: FontWeight.bold)),
                               )
                             else if (isCreator && !isAdmin)
                               Container(
                                 margin: const EdgeInsets.only(left: 8),
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(color: Colors.blue.shade100, borderRadius: BorderRadius.circular(4)),
-                                child: Text('Creator', style: TextStyle(fontSize: 10, color: Colors.blue.shade800, fontWeight: FontWeight.bold)),
+                                child: LocalizedText('Creator', style: TextStyle(fontSize: 10, color: Colors.blue.shade800, fontWeight: FontWeight.bold)),
                               ),
                           ],
                         ),
@@ -786,8 +787,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                   }
                                 },
                                 itemBuilder: (_) => const [
-                                  PopupMenuItem(value: 'admin', child: Text('Make Admin')),
-                                  PopupMenuItem(value: 'remove', child: Text('Remove', style: TextStyle(color: Colors.red))),
+                                  PopupMenuItem(value: 'admin', child: LocalizedText('Make Admin')),
+                                  PopupMenuItem(value: 'remove', child: LocalizedText('Remove', style: TextStyle(color: Colors.red))),
                                 ],
                               )
                             : null,
@@ -809,24 +810,24 @@ class _ChatScreenState extends State<ChatScreen> {
     showDialog(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        title: const Text('Edit Group Info'),
+        title: const LocalizedText('Edit Group Info'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: nameCtrl,
-              decoration: const InputDecoration(labelText: 'Group Name'),
+              decoration: const InputDecoration(label: LocalizedText('Group Name')),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: descCtrl,
               maxLines: 2,
-              decoration: const InputDecoration(labelText: 'Description'),
+              decoration: const InputDecoration(label: LocalizedText('Description')),
             ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogCtx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialogCtx), child: const LocalizedText('Cancel')),
           ElevatedButton(
             onPressed: () async {
               if (nameCtrl.text.trim().isEmpty) return;
@@ -840,7 +841,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 _loadMessages();
               }
             },
-            child: const Text('Save'),
+            child: const LocalizedText('Save'),
           ),
         ],
       ),
@@ -909,7 +910,7 @@ class _ChatScreenState extends State<ChatScreen> {
           children: [
             Text(widget.conversationName, style: const TextStyle(fontSize: 16)),
             if (!_isGroup && _otherUserId != null && _onlineUsers[_otherUserId] == true)
-              const Text('Online', style: TextStyle(fontSize: 12, color: Colors.green, fontWeight: FontWeight.normal)),
+              const LocalizedText('Online', style: TextStyle(fontSize: 12, color: Colors.green, fontWeight: FontWeight.normal)),
           ],
         ),
         actions: [
@@ -922,16 +923,16 @@ class _ChatScreenState extends State<ChatScreen> {
                 final confirm = await showDialog<bool>(
                   context: context,
                   builder: (context) => AlertDialog(
-                    title: const Text('Clear History'),
-                    content: const Text('Are you sure you want to clear this chat history? This will only clear it for you.'),
+                    title: const LocalizedText('Clear History'),
+                    content: const LocalizedText('Are you sure you want to clear this chat history? This will only clear it for you.'),
                     actions: [
                       TextButton(
                         onPressed: () => Navigator.pop(context, false),
-                        child: const Text('Cancel'),
+                        child: const LocalizedText('Cancel'),
                       ),
                       TextButton(
                         onPressed: () => Navigator.pop(context, true),
-                        child: const Text('Clear', style: TextStyle(color: Colors.red)),
+                        child: const LocalizedText('Clear', style: TextStyle(color: Colors.red)),
                       ),
                     ],
                   ),
@@ -949,16 +950,16 @@ class _ChatScreenState extends State<ChatScreen> {
                 final confirm = await showDialog<bool>(
                   context: context,
                   builder: (context) => AlertDialog(
-                    title: const Text('Leave Group'),
-                    content: const Text('Are you sure you want to leave this group?'),
+                    title: const LocalizedText('Leave Group'),
+                    content: const LocalizedText('Are you sure you want to leave this group?'),
                     actions: [
                       TextButton(
                         onPressed: () => Navigator.pop(context, false),
-                        child: const Text('Cancel'),
+                        child: const LocalizedText('Cancel'),
                       ),
                       TextButton(
                         onPressed: () => Navigator.pop(context, true),
-                        child: const Text('Leave', style: TextStyle(color: Colors.red)),
+                        child: const LocalizedText('Leave', style: TextStyle(color: Colors.red)),
                       ),
                     ],
                   ),
@@ -973,7 +974,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   } else {
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Failed to leave group')),
+                        const SnackBar(content: LocalizedText('Failed to leave group')),
                       );
                     }
                   }
@@ -987,12 +988,12 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
               const PopupMenuItem<String>(
                 value: 'clear',
-                child: Text('Clear History', style: TextStyle(color: Colors.red)),
+                child: LocalizedText('Clear History', style: TextStyle(color: Colors.red)),
               ),
               if (_isGroup && isParticipant)
                 const PopupMenuItem<String>(
                   value: 'leave',
-                  child: Text('Leave Group', style: TextStyle(color: Colors.red)),
+                  child: LocalizedText('Leave Group', style: TextStyle(color: Colors.red)),
                 ),
             ],
           ),
@@ -1092,7 +1093,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               final success = await _messagingService.deleteMessage(message['id'].toString());
                               if (!success && mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Failed to unsend message')),
+                                  const SnackBar(content: LocalizedText('Failed to unsend message')),
                                 );
                               }
                             },
@@ -1115,7 +1116,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                   widget.conversationId, message['id'].toString(), emoji);
                               if (!success && mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Failed to remove reaction')),
+                                  const SnackBar(content: LocalizedText('Failed to remove reaction')),
                                 );
                               }
                             },
@@ -1222,7 +1223,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       controller: _messageController,
                       onChanged: _onTyping,
                       decoration: const InputDecoration(
-                        hintText: 'Type a message...',
+                        hint: LocalizedText('Type a message...'),
                         border: InputBorder.none,
                         contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                       ),
@@ -1244,7 +1245,7 @@ class _ChatScreenState extends State<ChatScreen> {
               width: double.infinity,
               padding: const EdgeInsets.all(16),
               color: Colors.grey[200],
-              child: const Text(
+              child: const LocalizedText(
                 'You can\'t send messages to this group because you\'re no longer a participant.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.black54),
@@ -1369,14 +1370,14 @@ class _ForwardConversationSheetState extends State<_ForwardConversationSheet> {
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
-            const Text('Forward to...', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+            const LocalizedText('Forward to...', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: TextField(
                 controller: _searchCtrl,
                 decoration: InputDecoration(
-                  hintText: 'Search conversations...',
+                  hint: LocalizedText('Search conversations...'),
                   prefixIcon: const Icon(Icons.search),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                   filled: true,

@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -454,8 +455,8 @@ class _RunChartEntryScreenState extends State<RunChartEntryScreen> {
                     autofocus: true,
                     maxLines: 3,
                     decoration: InputDecoration(
-                      labelText: 'Reason *',
-                      hintText: 'Enter why this process condition occurred',
+                      label: LocalizedText('Reason *'),
+                      hint: LocalizedText('Enter why this process condition occurred'),
                       errorText: validationError,
                       border: const OutlineInputBorder(),
                     ),
@@ -467,7 +468,7 @@ class _RunChartEntryScreenState extends State<RunChartEntryScreen> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('CANCEL'),
+                child: const LocalizedText('CANCEL'),
               ),
               FilledButton(
                 onPressed: () {
@@ -478,7 +479,7 @@ class _RunChartEntryScreenState extends State<RunChartEntryScreen> {
                   }
                   Navigator.pop(ctx, text);
                 },
-                child: const Text('SAVE REASON'),
+                child: const LocalizedText('SAVE REASON'),
               ),
             ],
           );
@@ -514,7 +515,7 @@ class _RunChartEntryScreenState extends State<RunChartEntryScreen> {
         actions: [
           FilledButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('ACKNOWLEDGE'),
+            child: const LocalizedText('ACKNOWLEDGE'),
           ),
         ],
       ),
@@ -552,13 +553,13 @@ class _RunChartEntryScreenState extends State<RunChartEntryScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Complete run chart?'),
-        content: const Text(
+        title: const LocalizedText('Complete run chart?'),
+        content: const LocalizedText(
           'This closes the current shift report. Its readings and graph will be available in the web Reports archive.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('CANCEL')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('COMPLETE')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const LocalizedText('CANCEL')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const LocalizedText('COMPLETE')),
         ],
       ),
     );
@@ -569,7 +570,7 @@ class _RunChartEntryScreenState extends State<RunChartEntryScreen> {
       if (!mounted) return;
       setState(() => _report = completed);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Run chart completed and saved.')),
+        const SnackBar(content: LocalizedText('Run chart completed and saved.')),
       );
       Navigator.pop(context, true);
     } catch (e) {
@@ -686,7 +687,7 @@ class _RunChartEntryScreenState extends State<RunChartEntryScreen> {
                       fontWeight: FontWeight.w800,
                     ),
                     decoration: InputDecoration(
-                      hintText: 'Measured value',
+                      hint: LocalizedText('Measured value'),
                       suffixText: unit,
                       errorText: _error,
                       filled: true,
@@ -739,7 +740,7 @@ class _RunChartEntryScreenState extends State<RunChartEntryScreen> {
                   children: [
                     Icon(Icons.check_circle, color: Color(0xFF059669)),
                     SizedBox(width: 10),
-                    Expanded(child: Text('Completed run chart. This report is now available in the web Reports archive.')),
+                    Expanded(child: LocalizedText('Completed run chart. This report is now available in the web Reports archive.')),
                   ],
                 ),
               ),
@@ -759,7 +760,7 @@ class _RunChartEntryScreenState extends State<RunChartEntryScreen> {
             ],
             if (readings.isNotEmpty) ...[
               const SizedBox(height: 14),
-              const Text(
+              const LocalizedText(
                 'Latest readings',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
               ),
@@ -822,7 +823,7 @@ class _RunChartEntryScreenState extends State<RunChartEntryScreen> {
         Row(
           children: [
             const Expanded(
-              child: Text(
+              child: LocalizedText(
                 'Run Chart (Stop Light Control Chart)',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
               ),

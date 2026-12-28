@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -16,7 +17,7 @@ class SupervisorInfoScreen extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 1,
-        title: const Text('Supervisor Console', style: TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.bold)),
+        title: const LocalizedText('Supervisor Console', style: TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.bold)),
         actions: [
           IconButton(
             icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
@@ -56,12 +57,12 @@ class SupervisorInfoScreen extends StatelessWidget {
                     style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
+                  const LocalizedText(
                     'Supervisor Review & Monitoring Web Dashboard',
                     style: TextStyle(color: Colors.blueGrey, fontSize: 14),
                   ),
                   const SizedBox(height: 16),
-                  const Text(
+                  const LocalizedText(
                     'Full Supervisor tools (F02 PDF Generation, Targeted Parameter Rejections, Live Analytics, and Approval Workflows) are hosted on the Web Dashboard.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.4),
@@ -97,7 +98,7 @@ class SupervisorInfoScreen extends StatelessWidget {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               ),
               icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
-              label: const Text('LOGOUT FROM TERMINAL', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+              label: const LocalizedText('LOGOUT FROM TERMINAL', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
               onPressed: () async {
                 await auth.logout();
                 if (context.mounted) {

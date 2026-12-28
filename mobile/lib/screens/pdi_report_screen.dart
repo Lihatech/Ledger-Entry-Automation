@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
@@ -300,7 +301,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
     final company = _resolvedCompanyName;
     if (company.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select or enter Company Name')),
+        const SnackBar(content: LocalizedText('Please select or enter Company Name')),
       );
       return;
     }
@@ -333,7 +334,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
         if (!_isAllFiveComplete) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Fill all parameters for all 5 parts (X1–X5) before submitting.'),
+              content: LocalizedText('Fill all parameters for all 5 parts (X1–X5) before submitting.'),
               backgroundColor: Color(0xFFD97706),
             ),
           );
@@ -343,7 +344,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Complete PDI report (X1–X5) submitted for review'),
+            content: LocalizedText('Complete PDI report (X1–X5) submitted for review'),
             backgroundColor: Color(0xFF059669),
           ),
         );
@@ -401,7 +402,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                const LocalizedText(
                   'Pre-Dispatch Inspection',
                   style: TextStyle(
                     color: Color(0xFF0F172A),
@@ -444,7 +445,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        const LocalizedText(
           'PDI PART SAMPLES (X1 - X5)',
           style: TextStyle(
             color: Color(0xFF475569),
@@ -558,7 +559,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
           icon: const Icon(Icons.arrow_back_ios_rounded, color: Color(0xFF0F172A)),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text(
+        title: const LocalizedText(
           'PDI Report',
           style: TextStyle(
             color: Color(0xFF0F172A),
@@ -607,7 +608,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
                         DropdownButtonFormField<String>(
                           value: _selectedCompany,
                           decoration: InputDecoration(
-                            labelText: 'Company Name *',
+                            label: LocalizedText('Company Name *'),
                             filled: true,
                             fillColor: const Color(0xFFF8FAFC),
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -619,7 +620,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
                                 )),
                             const DropdownMenuItem<String>(
                               value: _customCompanyKey,
-                              child: Text('+ Enter other company...'),
+                              child: LocalizedText('+ Enter other company...'),
                             ),
                           ],
                           onChanged: (value) => setState(() => _selectedCompany = value),
@@ -629,7 +630,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
                           TextField(
                             controller: _customCompanyController,
                             decoration: InputDecoration(
-                              labelText: 'Enter Company Name *',
+                              label: LocalizedText('Enter Company Name *'),
                               filled: true,
                               fillColor: const Color(0xFFF8FAFC),
                               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -640,7 +641,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
                         DropdownButtonFormField<int>(
                           value: _partId,
                           decoration: InputDecoration(
-                            labelText: 'Part *',
+                            label: LocalizedText('Part *'),
                             filled: true,
                             fillColor: const Color(0xFFF8FAFC),
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -656,7 +657,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
                           DropdownButtonFormField<int>(
                             value: _templateId,
                             decoration: InputDecoration(
-                              labelText: 'Final Inspection Operation',
+                              label: LocalizedText('Final Inspection Operation'),
                               filled: true,
                               fillColor: const Color(0xFFF8FAFC),
                               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -676,7 +677,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
                         TextField(
                           controller: _invoiceController,
                           decoration: InputDecoration(
-                            labelText: 'Invoice / Challan No. (optional)',
+                            label: LocalizedText('Invoice / Challan No. (optional)'),
                             filled: true,
                             fillColor: const Color(0xFFF8FAFC),
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -694,7 +695,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(color: const Color(0xFFE2E8F0)),
                       ),
-                      child: const Text(
+                      child: const LocalizedText(
                         'No Final Inspection parameters found. Upload and approve a Control Plan with "No Machine (PDI / Final)" assigned to Final Inspection operations.',
                         style: TextStyle(color: Color(0xFF475569), fontSize: 13),
                       ),
@@ -788,9 +789,9 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
                                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                                     ),
                                     items: const [
-                                      DropdownMenuItem(value: 'pass', child: Text('Pass')),
-                                      DropdownMenuItem(value: 'fail', child: Text('Fail')),
-                                      DropdownMenuItem(value: 'na', child: Text('Not applicable')),
+                                      DropdownMenuItem(value: 'pass', child: LocalizedText('Pass')),
+                                      DropdownMenuItem(value: 'fail', child: LocalizedText('Fail')),
+                                      DropdownMenuItem(value: 'na', child: LocalizedText('Not applicable')),
                                     ],
                                     onChanged: (value) => setState(() => _visualJudgements[key] = value ?? 'pass'),
                                   )
@@ -822,7 +823,7 @@ class _PdiReportScreenState extends State<PdiReportScreen> {
                     if (_sample == 5 && !canSubmitAll)
                       const Padding(
                         padding: EdgeInsets.only(bottom: 8),
-                        child: Text(
+                        child: LocalizedText(
                           'Fill all parameters for all 5 parts (X1–X5) to unlock Submit Report.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: Color(0xFF64748B), fontSize: 12),

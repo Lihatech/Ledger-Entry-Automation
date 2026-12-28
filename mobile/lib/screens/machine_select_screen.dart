@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -119,11 +120,11 @@ class _MachineSelectScreenState extends State<MachineSelectScreen> {
             const Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                LocalizedText(
                   'Select Machine',
                   style: TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.bold, fontSize: 17),
                 ),
-                Text(
+                LocalizedText(
                   'Shop Floor Stations',
                   style: TextStyle(color: Color(0xFF64748B), fontSize: 11),
                 ),
@@ -181,7 +182,7 @@ class _MachineSelectScreenState extends State<MachineSelectScreen> {
                     });
                   },
                   decoration: const InputDecoration(
-                    hintText: 'Search machine by code or name...',
+                    hint: LocalizedText('Search machine by code or name...'),
                     hintStyle: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
                     prefixIcon: Icon(Icons.search_rounded, color: Color(0xFF2563EB)),
                     border: InputBorder.none,
@@ -200,7 +201,7 @@ class _MachineSelectScreenState extends State<MachineSelectScreen> {
                     children: [
                       Icon(Icons.sensors_rounded, color: Color(0xFF059669), size: 16),
                       SizedBox(width: 6),
-                      Text(
+                      LocalizedText(
                         'ACTIVE MACHINES ON FLOOR',
                         style: TextStyle(color: Color(0xFF475569), fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.0),
                       ),
@@ -250,7 +251,7 @@ class _MachineSelectScreenState extends State<MachineSelectScreen> {
                       children: [
                         Icon(Icons.search_off_rounded, color: Color(0xFF94A3B8), size: 48),
                         SizedBox(height: 12),
-                        Text('No matching machines found', style: TextStyle(color: Color(0xFF64748B), fontSize: 15, fontWeight: FontWeight.w500)),
+                        LocalizedText('No matching machines found', style: TextStyle(color: Color(0xFF64748B), fontSize: 15, fontWeight: FontWeight.w500)),
                       ],
                     ),
                   ),
@@ -326,7 +327,7 @@ class _MachineSelectScreenState extends State<MachineSelectScreen> {
                                             const SizedBox(width: 8),
                                             const Icon(Icons.fiber_manual_record, color: Color(0xFF059669), size: 8),
                                             const SizedBox(width: 4),
-                                            const Text('ONLINE', style: TextStyle(color: Color(0xFF059669), fontSize: 10, fontWeight: FontWeight.bold)),
+                                            const LocalizedText('ONLINE', style: TextStyle(color: Color(0xFF059669), fontSize: 10, fontWeight: FontWeight.bold)),
                                           ],
                                         ),
                                         const SizedBox(height: 6),
@@ -335,7 +336,7 @@ class _MachineSelectScreenState extends State<MachineSelectScreen> {
                                           style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.bold, fontSize: 15),
                                         ),
                                         const SizedBox(height: 2),
-                                        Text(
+                                        LocalizedText(
                                           'Process: $mType',
                                           style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
                                         ),

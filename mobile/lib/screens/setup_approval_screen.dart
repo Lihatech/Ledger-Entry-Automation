@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:provider/provider.dart';
@@ -205,7 +206,7 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
           } else {
             if (mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('No speech detected. Please try again.')),
+                const SnackBar(content: LocalizedText('No speech detected. Please try again.')),
               );
             }
           }
@@ -231,7 +232,7 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
       if (!hasMicPermission) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Microphone permission required for voice inspection.')),
+            const SnackBar(content: LocalizedText('Microphone permission required for voice inspection.')),
           );
         }
         return;
@@ -259,7 +260,7 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
   Future<void> _startSequentialVoiceMode() async {
     if (_processParams.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No process parameters available for voice entry.')),
+        const SnackBar(content: LocalizedText('No process parameters available for voice entry.')),
       );
       return;
     }
@@ -300,8 +301,8 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('VOICE INSPECTION', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
-                        Text('Process Parameters Voice Mode', style: TextStyle(color: Color(0xFF818CF8), fontSize: 11)),
+                        LocalizedText('VOICE INSPECTION', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+                        LocalizedText('Process Parameters Voice Mode', style: TextStyle(color: Color(0xFF818CF8), fontSize: 11)),
                       ],
                     ),
                   ),
@@ -336,7 +337,7 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
                           ),
                           const SizedBox(height: 6),
                           Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14), textAlign: TextAlign.center),
-                          if (spec.isNotEmpty) Text('Target Spec: $spec $unit', style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11)),
+                          if (spec.isNotEmpty) LocalizedText('Target Spec: $spec $unit', style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11)),
                         ],
                       ),
                     ),
@@ -351,7 +352,7 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
                       style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
                       textAlign: TextAlign.center,
                       decoration: InputDecoration(
-                        hintText: 'Speak or type reading...',
+                        hint: LocalizedText('Speak or type reading...'),
                         hintStyle: const TextStyle(color: Color(0xFF475569), fontSize: 13),
                         filled: true,
                         fillColor: const Color(0xFF0F172A),
@@ -364,7 +365,7 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(dialogCtx),
-                  child: const Text('Exit Voice Mode', style: TextStyle(color: Color(0xFF64748B))),
+                  child: const LocalizedText('Exit Voice Mode', style: TextStyle(color: Color(0xFF64748B))),
                 ),
                 ElevatedButton.icon(
                   onPressed: () async {
@@ -380,7 +381,7 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
                     } else {
                       Navigator.pop(dialogCtx);
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('🎉 Voice inspection completed for all process parameters!'), backgroundColor: Color(0xFF10B981)),
+                        const SnackBar(content: LocalizedText('🎉 Voice inspection completed for all process parameters!'), backgroundColor: Color(0xFF10B981)),
                       );
                     }
                   },
@@ -399,7 +400,7 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
   Future<void> _submitSetupApproval() async {
     if (_processParams.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('No process parameters configured for this operation.'),
+        content: LocalizedText('No process parameters configured for this operation.'),
         backgroundColor: Colors.orangeAccent, behavior: SnackBarBehavior.floating,
       ));
       return;
@@ -415,7 +416,7 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
     }
     if (emptyRequired.isNotEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Required params missing for 1PC#1: ${emptyRequired.join(", ")}'),
+        content: LocalizedText('Required params missing for 1PC#1: ${emptyRequired.join(", ")}'),
         backgroundColor: Colors.orangeAccent, duration: const Duration(seconds: 4), behavior: SnackBarBehavior.floating,
       ));
       return;
@@ -459,13 +460,13 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
         title: const Column(children: [
           Icon(Icons.verified_rounded, color: Color(0xFF10B981), size: 52),
           SizedBox(height: 10),
-          Text('SETUP APPROVAL\nSUBMITTED', style: TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.w900, fontSize: 18, letterSpacing: 1.0), textAlign: TextAlign.center),
+          LocalizedText('SETUP APPROVAL\nSUBMITTED', style: TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.w900, fontSize: 18, letterSpacing: 1.0), textAlign: TextAlign.center),
         ]),
-        content: const Text('Process parameter readings for 1PC#1, 1PC#2 & 1PC#3 have been submitted.\n\nThe supervisor will be notified for Setup Approval review.', style: TextStyle(color: Colors.white70, fontSize: 13), textAlign: TextAlign.center),
+        content: const LocalizedText('Process parameter readings for 1PC#1, 1PC#2 & 1PC#3 have been submitted.\n\nThe supervisor will be notified for Setup Approval review.', style: TextStyle(color: Colors.white70, fontSize: 13), textAlign: TextAlign.center),
         actions: [SizedBox(width: double.infinity, child: ElevatedButton(
           onPressed: () { Navigator.pop(ctx); Navigator.pop(context); },
           style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF10B981), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-          child: const Text('CLOSE', style: TextStyle(fontWeight: FontWeight.bold)),
+          child: const LocalizedText('CLOSE', style: TextStyle(fontWeight: FontWeight.bold)),
         ))],
       ),
     );
@@ -489,7 +490,7 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
         title: const Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.settings_suggest_rounded, color: Color(0xFF818CF8), size: 18),
           SizedBox(width: 8),
-          Text('SET UP APPROVAL', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 0.8)),
+          LocalizedText('SET UP APPROVAL', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 0.8)),
         ]),
         actions: [IconButton(icon: const Icon(Icons.refresh_rounded, color: Color(0xFF38BDF8)), onPressed: _loadData)],
         bottom: TabBar(
@@ -508,7 +509,7 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
           ? const Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
               CircularProgressIndicator(color: Color(0xFF818CF8)),
               SizedBox(height: 16),
-              Text('Loading...', style: TextStyle(color: Colors.white70, fontSize: 13)),
+              LocalizedText('Loading...', style: TextStyle(color: Colors.white70, fontSize: 13)),
             ]))
           : _errorMessage != null
               ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -516,7 +517,7 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
                   const SizedBox(height: 12),
                   Text(_errorMessage!, style: const TextStyle(color: Colors.white70, fontSize: 13), textAlign: TextAlign.center),
                   const SizedBox(height: 20),
-                  ElevatedButton.icon(onPressed: _loadData, icon: const Icon(Icons.refresh_rounded), label: const Text('RETRY'),
+                  ElevatedButton.icon(onPressed: _loadData, icon: const Icon(Icons.refresh_rounded), label: const LocalizedText('RETRY'),
                     style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF38BDF8), foregroundColor: Colors.black)),
                 ])))
               : Column(children: [
@@ -547,7 +548,7 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
             borderRadius: BorderRadius.circular(6),
             border: Border.all(color: const Color(0xFF818CF8).withValues(alpha: 0.5)),
           ),
-          child: Text('Inspector: $inspector', style: const TextStyle(color: Color(0xFF818CF8), fontSize: 10, fontWeight: FontWeight.bold)),
+          child: LocalizedText('Inspector: $inspector', style: const TextStyle(color: Color(0xFF818CF8), fontSize: 10, fontWeight: FontWeight.bold)),
         ),
       ]),
     );
@@ -558,9 +559,9 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
       return const Center(child: Padding(padding: EdgeInsets.all(32), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
         Icon(Icons.info_outline_rounded, color: Color(0xFF38BDF8), size: 48),
         SizedBox(height: 12),
-        Text('No product parameters found.', style: TextStyle(color: Colors.white70, fontSize: 14), textAlign: TextAlign.center),
+        LocalizedText('No product parameters found.', style: TextStyle(color: Colors.white70, fontSize: 14), textAlign: TextAlign.center),
         SizedBox(height: 8),
-        Text('Complete at least one First PC Trial (1PC#1) to see measurements here.', style: TextStyle(color: Color(0xFF64748B), fontSize: 12), textAlign: TextAlign.center),
+        LocalizedText('Complete at least one First PC Trial (1PC#1) to see measurements here.', style: TextStyle(color: Color(0xFF64748B), fontSize: 12), textAlign: TextAlign.center),
       ])));
     }
     return SingleChildScrollView(
@@ -578,8 +579,8 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
                 headingRowColor: WidgetStateProperty.all(const Color(0xFF1E293B)),
                 dataRowMinHeight: 46, dataRowMaxHeight: 60, horizontalMargin: 14, columnSpacing: 14,
                 columns: const [
-                  DataColumn(label: Text('PARAMETER', style: TextStyle(color: Color(0xFF38BDF8), fontWeight: FontWeight.bold, fontSize: 10))),
-                  DataColumn(label: Text('SPEC', style: TextStyle(color: Color(0xFF94A3B8), fontWeight: FontWeight.bold, fontSize: 10))),
+                  DataColumn(label: LocalizedText('PARAMETER', style: TextStyle(color: Color(0xFF38BDF8), fontWeight: FontWeight.bold, fontSize: 10))),
+                  DataColumn(label: LocalizedText('SPEC', style: TextStyle(color: Color(0xFF94A3B8), fontWeight: FontWeight.bold, fontSize: 10))),
                   DataColumn(label: Text('1PC#1', style: TextStyle(color: Color(0xFF38BDF8), fontWeight: FontWeight.bold, fontSize: 10))),
                   DataColumn(label: Text('1PC#2', style: TextStyle(color: Color(0xFFF59E0B), fontWeight: FontWeight.bold, fontSize: 10))),
                   DataColumn(label: Text('1PC#3', style: TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.bold, fontSize: 10))),
@@ -616,7 +617,7 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
           decoration: BoxDecoration(color: const Color(0xFF38BDF8).withValues(alpha: 0.08), borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFF38BDF8).withValues(alpha: 0.3))),
           child: const Row(children: [
             Icon(Icons.info_rounded, color: Color(0xFF38BDF8), size: 16), SizedBox(width: 8),
-            Expanded(child: Text('Product parameter values are read-only - populated from actual First PC Inspection measurements.', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11))),
+            Expanded(child: LocalizedText('Product parameter values are read-only - populated from actual First PC Inspection measurements.', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11))),
           ]),
         ),
       ]),
@@ -633,9 +634,9 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
       return const Center(child: Padding(padding: EdgeInsets.all(32), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
         Icon(Icons.settings_rounded, color: Color(0xFF818CF8), size: 48),
         SizedBox(height: 12),
-        Text('No process parameters configured for this operation.', style: TextStyle(color: Colors.white70, fontSize: 14), textAlign: TextAlign.center),
+        LocalizedText('No process parameters configured for this operation.', style: TextStyle(color: Colors.white70, fontSize: 14), textAlign: TextAlign.center),
         SizedBox(height: 8),
-        Text('A Quality Engineer must configure process parameters in the Master Setup first.', style: TextStyle(color: Color(0xFF64748B), fontSize: 12), textAlign: TextAlign.center),
+        LocalizedText('A Quality Engineer must configure process parameters in the Master Setup first.', style: TextStyle(color: Color(0xFF64748B), fontSize: 12), textAlign: TextAlign.center),
       ])));
     }
     return SingleChildScrollView(
@@ -684,12 +685,12 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    LocalizedText(
                       'VOICE INSPECTION FOR PROCESS PARAMS',
                       style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
                     ),
                     SizedBox(height: 2),
-                    Text(
+                    LocalizedText(
                       'Hands-free speech entry for 1PC#1, 1PC#2 & 1PC#3',
                       style: TextStyle(color: Color(0xFFC7D2FE), fontSize: 11),
                     ),
@@ -700,7 +701,7 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
               ElevatedButton.icon(
                 onPressed: _startSequentialVoiceMode,
                 icon: const Icon(Icons.record_voice_over_rounded, size: 16),
-                label: const Text('START VOICE', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                label: const LocalizedText('START VOICE', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF818CF8),
                   foregroundColor: Colors.white,
@@ -720,7 +721,7 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
           decoration: BoxDecoration(color: const Color(0xFF818CF8).withValues(alpha: 0.08), borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFF818CF8).withValues(alpha: 0.3))),
           child: const Row(children: [
             Icon(Icons.settings_suggest_rounded, color: Color(0xFF818CF8), size: 16), SizedBox(width: 8),
-            Expanded(child: Text('Enter or speak actual process settings verified during each trial setup. Checked by Supervisor during Setup Approval.', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11))),
+            Expanded(child: LocalizedText('Enter or speak actual process settings verified during each trial setup. Checked by Supervisor during Setup Approval.', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11))),
           ]),
         ),
         const SizedBox(height: 80),
@@ -749,11 +750,11 @@ class _SetupApprovalScreenState extends State<SetupApprovalScreen>
           ),
           const SizedBox(width: 8),
           Expanded(child: Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12), overflow: TextOverflow.ellipsis)),
-          if (isRequired) const Text('* Required', style: TextStyle(color: Color(0xFFEF4444), fontSize: 10)),
+          if (isRequired) const LocalizedText('* Required', style: TextStyle(color: Color(0xFFEF4444), fontSize: 10)),
         ]),
         if (spec.isNotEmpty) ...[
           const SizedBox(height: 4),
-          Text('Target: $spec${unit.isNotEmpty ? " $unit" : ""}', style: const TextStyle(color: Color(0xFF64748B), fontSize: 10)),
+          LocalizedText('Target: $spec${unit.isNotEmpty ? " $unit" : ""}', style: const TextStyle(color: Color(0xFF64748B), fontSize: 10)),
         ],
         const SizedBox(height: 10),
         Row(children: [

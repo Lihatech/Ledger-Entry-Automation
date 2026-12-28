@@ -1,3 +1,4 @@
+import '../widgets/localized_text.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -84,7 +85,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     if (url == null || url.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No document file attached or permission pending.')),
+          const SnackBar(content: LocalizedText('No document file attached or permission pending.')),
         );
       }
       return;
@@ -93,7 +94,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     setState(() => _isDownloading = true);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('⏳ Opening document...'),
+        content: LocalizedText('⏳ Opening document...'),
         duration: Duration(seconds: 2),
       ),
     );
@@ -115,7 +116,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     if (!opened && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('⏳ Downloading document directly to device...'),
+          content: LocalizedText('⏳ Downloading document directly to device...'),
           duration: Duration(seconds: 3),
         ),
       );
@@ -135,7 +136,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('❌ Could not download or open document file.'),
+              content: LocalizedText('❌ Could not download or open document file.'),
               backgroundColor: Colors.redAccent,
             ),
           );
@@ -169,7 +170,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           decoration: InputDecoration(labelText: action == 'reject' ? 'Reason (required)' : 'Comment (optional)'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const LocalizedText('Cancel')),
           TextButton(onPressed: () {
             if (action != 'reject' || comment.isNotEmpty) Navigator.pop(dialogContext, true);
           }, child: Text(title)),
@@ -204,7 +205,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           icon: const Icon(Icons.verified_outlined),
           label: Text(canReview ? 'Review and recommend' : 'Approve document'),
         ),
-        OutlinedButton(onPressed: _acting ? null : () => _documentAction('reject'), child: const Text('Reject')),
+        OutlinedButton(onPressed: _acting ? null : () => _documentAction('reject'), child: const LocalizedText('Reject')),
       ]),
     );
   }
@@ -259,7 +260,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                       _buildInfoCard(),
                       const SizedBox(height: 16),
                       _workflowActions(auth),
-                      OutlinedButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DocumentVersionsScreen(documentId: widget.documentId))), child: const Text('Version history / change report')),
+                      OutlinedButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DocumentVersionsScreen(documentId: widget.documentId))), child: const LocalizedText('Version history / change report')),
                       if (canSubmitDCR) _buildDCRActionBanner(),
                       if (canSubmitDCR) const SizedBox(height: 16),
                       if (_doc?.cloudinaryUrl != null) _buildFileCard(),
@@ -375,11 +376,11 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                LocalizedText(
                   'Need modifications?',
                   style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: Color(0xFF0F172A)),
                 ),
-                Text(
+                LocalizedText(
                   'Raise Form DKI/MR/F/05 Change Request',
                   style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
                 ),
@@ -399,7 +400,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
               elevation: 0,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
-            child: const Text('Request DCR', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+            child: const LocalizedText('Request DCR', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
           ),
         ],
       ),
@@ -495,7 +496,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       children: [
         const Padding(
           padding: EdgeInsets.only(bottom: 12),
-          child: Text('Activity Log', style: TextStyle(
+          child: LocalizedText('Activity Log', style: TextStyle(
               fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF0F172A))),
         ),
         if (_historyLoading)
@@ -508,7 +509,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
             decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: const Color(0xFFE2E8F0))),
             padding: const EdgeInsets.all(24),
-            child: const Center(child: Text('No activity recorded yet.',
+            child: const Center(child: LocalizedText('No activity recorded yet.',
                 style: TextStyle(color: Color(0xFF94A3B8), fontSize: 14))),
           )
         else
@@ -538,7 +539,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                             style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
                       ]),
                       const SizedBox(height: 3),
-                      Text('By ${a.performedByName}',
+                      LocalizedText('By ${a.performedByName}',
                           style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
                       if (a.comment.isNotEmpty) ...[
                         const SizedBox(height: 4),
@@ -561,7 +562,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             Icon(Icons.error_outline_rounded, size: 44, color: Colors.red.shade300),
             const SizedBox(height: 12),
-            Text('Failed to load document', style: TextStyle(
+            LocalizedText('Failed to load document', style: TextStyle(
                 fontSize: 15, fontWeight: FontWeight.w700, color: Colors.red.shade700)),
             const SizedBox(height: 8),
             Text(_error ?? '', textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: Color(0xFF64748B))),
@@ -569,7 +570,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
             ElevatedButton.icon(
               onPressed: _loadDoc,
               icon: const Icon(Icons.refresh_rounded, size: 16),
-              label: const Text('Retry'),
+              label: const LocalizedText('Retry'),
               style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6366F1)),
             ),
           ]),
