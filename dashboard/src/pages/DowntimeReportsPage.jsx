@@ -125,16 +125,15 @@ export default function DowntimeReportsPage() {
     }
   }, [activeTab, viewMode, fetchDowntimeHistory]);
 
+  const getRowKey = (row) => row.id ?? row.production_report_id ?? row.production_report;
+
   // Handle cell edit for downtime fields
-  const handleCellChange = (index, field, val) => {
-    setReports((prev) => {
-      const updated = [...prev];
-      updated[index] = {
-        ...updated[index],
-        [field]: val,
-      };
-      return updated;
-    });
+  const handleCellChange = (rowKey, field, val) => {
+    setReports((prev) =>
+      prev.map((item) =>
+        getRowKey(item) === rowKey ? { ...item, [field]: val } : item
+      )
+    );
   };
 
   // Compute mathematical expected downtime
@@ -544,6 +543,7 @@ export default function DowntimeReportsPage() {
                     {/* TABLE BODY */}
                     <tbody>
                       {pendingReports.map((r, idx) => {
+                        const rowKey = getRowKey(r) ?? idx;
                         const rowTotal = getRowTotal(r);
                         const isSubmitted = r.status === 'COMPLETED';
 
@@ -599,31 +599,31 @@ export default function DowntimeReportsPage() {
 
                             {/* View users are read-only; Manage users can correct submitted rows. */}
                             <td style={{ padding: '2px 1px', border: '1px solid #CBD5E1' }}>
-                              <input type="number" min="0" value={r.no_load ?? 0} onChange={(e) => handleCellChange(idx, 'no_load', e.target.value)} disabled={!canManageDowntime} style={inputStyle} />
+                              <input type="number" min="0" value={r.no_load ?? 0} onChange={(e) => handleCellChange(rowKey, 'no_load', e.target.value)} disabled={!canManageDowntime} style={inputStyle} />
                             </td>
                             <td style={{ padding: '2px 1px', border: '1px solid #CBD5E1' }}>
-                              <input type="number" min="0" value={r.no_operator ?? 0} onChange={(e) => handleCellChange(idx, 'no_operator', e.target.value)} disabled={!canManageDowntime} style={inputStyle} />
+                              <input type="number" min="0" value={r.no_operator ?? 0} onChange={(e) => handleCellChange(rowKey, 'no_operator', e.target.value)} disabled={!canManageDowntime} style={inputStyle} />
                             </td>
                             <td style={{ padding: '2px 1px', border: '1px solid #CBD5E1' }}>
-                              <input type="number" min="0" value={r.um ?? 0} onChange={(e) => handleCellChange(idx, 'um', e.target.value)} disabled={!canManageDowntime} style={inputStyle} />
+                              <input type="number" min="0" value={r.um ?? 0} onChange={(e) => handleCellChange(rowKey, 'um', e.target.value)} disabled={!canManageDowntime} style={inputStyle} />
                             </td>
                             <td style={{ padding: '2px 1px', border: '1px solid #CBD5E1' }}>
-                              <input type="number" min="0" value={r.setting ?? 0} onChange={(e) => handleCellChange(idx, 'setting', e.target.value)} disabled={!canManageDowntime} style={inputStyle} />
+                              <input type="number" min="0" value={r.setting ?? 0} onChange={(e) => handleCellChange(rowKey, 'setting', e.target.value)} disabled={!canManageDowntime} style={inputStyle} />
                             </td>
                             <td style={{ padding: '2px 1px', border: '1px solid #CBD5E1' }}>
-                              <input type="number" min="0" value={r.inspection_wait ?? 0} onChange={(e) => handleCellChange(idx, 'inspection_wait', e.target.value)} disabled={!canManageDowntime} style={inputStyle} />
+                              <input type="number" min="0" value={r.inspection_wait ?? 0} onChange={(e) => handleCellChange(rowKey, 'inspection_wait', e.target.value)} disabled={!canManageDowntime} style={inputStyle} />
                             </td>
                             <td style={{ padding: '2px 1px', border: '1px solid #CBD5E1' }}>
-                              <input type="number" min="0" value={r.tool_change ?? 0} onChange={(e) => handleCellChange(idx, 'tool_change', e.target.value)} disabled={!canManageDowntime} style={inputStyle} />
+                              <input type="number" min="0" value={r.tool_change ?? 0} onChange={(e) => handleCellChange(rowKey, 'tool_change', e.target.value)} disabled={!canManageDowntime} style={inputStyle} />
                             </td>
                             <td style={{ padding: '2px 1px', border: '1px solid #CBD5E1' }}>
-                              <input type="number" min="0" value={r.power_off ?? 0} onChange={(e) => handleCellChange(idx, 'power_off', e.target.value)} disabled={!canManageDowntime} style={inputStyle} />
+                              <input type="number" min="0" value={r.power_off ?? 0} onChange={(e) => handleCellChange(rowKey, 'power_off', e.target.value)} disabled={!canManageDowntime} style={inputStyle} />
                             </td>
                             <td style={{ padding: '2px 1px', border: '1px solid #CBD5E1' }}>
-                              <input type="number" min="0" value={r.rework ?? 0} onChange={(e) => handleCellChange(idx, 'rework', e.target.value)} disabled={!canManageDowntime} style={inputStyle} />
+                              <input type="number" min="0" value={r.rework ?? 0} onChange={(e) => handleCellChange(rowKey, 'rework', e.target.value)} disabled={!canManageDowntime} style={inputStyle} />
                             </td>
                             <td style={{ padding: '2px 1px', border: '1px solid #CBD5E1' }}>
-                              <input type="number" min="0" value={r.tool_problem ?? 0} onChange={(e) => handleCellChange(idx, 'tool_problem', e.target.value)} disabled={!canManageDowntime} style={inputStyle} />
+                              <input type="number" min="0" value={r.tool_problem ?? 0} onChange={(e) => handleCellChange(rowKey, 'tool_problem', e.target.value)} disabled={!canManageDowntime} style={inputStyle} />
                             </td>
 
                             {/* TOTAL DOWN TIME */}
@@ -645,7 +645,7 @@ export default function DowntimeReportsPage() {
                                 <input
                                   type="text"
                                   value={r.remarks || ''}
-                                  onChange={(e) => handleCellChange(idx, 'remarks', e.target.value)}
+                                  onChange={(e) => handleCellChange(rowKey, 'remarks', e.target.value)}
                                   placeholder="Justify diff..."
                                   disabled={!canManageDowntime}
                                   style={{ ...inputStyle, width: '75px', textAlign: 'left', padding: '2px 4px' }}
