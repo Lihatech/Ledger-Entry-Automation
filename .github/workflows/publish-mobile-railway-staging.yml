@@ -161,7 +161,7 @@ jobs:
           elif [ -z "$LATEST_VER" ]; then
             echo "action=release" >> "$GITHUB_OUTPUT"
           else
-            CHANGED=$(git diff --name-only HEAD~1 HEAD -- mobile/pubspec.yaml mobile/pubspec.lock mobile/android mobile/shorebird.yaml || true)
+            CHANGED=$(git diff --name-only HEAD~1 HEAD -- mobile/pubspec.yaml mobile/pubspec.lock mobile/android mobile/assets mobile/shorebird.yaml || true)
             if [ -n "$CHANGED" ]; then
               echo "action=release" >> "$GITHUB_OUTPUT"
             else
@@ -182,6 +182,7 @@ jobs:
             --flutter-version=3.44.6 \
             --no-confirm \
             -- \
+            --no-tree-shake-icons \
             --build-number "${{ steps.version.outputs.version_code }}" \
             --dart-define=API_BASE_URL="$API_BASE_URL"
 
@@ -195,8 +196,10 @@ jobs:
           shorebird patch android \
             --flavor railway \
             --release-version="${{ steps.mode.outputs.latest_release_version }}" \
+            --track=stable \
             --no-confirm \
             -- \
+            --no-tree-shake-icons \
             --dart-define=API_BASE_URL="$API_BASE_URL"
 
       - name: Publish APK and manifest to Railway bucket
