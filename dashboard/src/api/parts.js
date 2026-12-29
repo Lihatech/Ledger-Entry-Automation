@@ -74,6 +74,9 @@ export const getTemplateParameters = (templateId) =>
 export const createParameter = (templateId, paramData) =>
   axios.post(`/api/parts/templates/${templateId}/parameters/`, paramData);
 
+export const bulkCreateParameters = (templateId, parameters) =>
+  axios.post(`/api/parts/templates/${templateId}/parameters/bulk/`, { parameters });
+
 export const updateParameter = (paramId, paramData) =>
   axios.put(`/api/parts/parameters/${paramId}/`, paramData);
 
