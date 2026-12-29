@@ -5,7 +5,7 @@ from .views import (
     TemplateListCreateView, TemplateDetailView, TemplatePublishView, ActiveTemplateView,
     TemplateSubmitReviewView, TemplateReviewActionView, TemplateApproveActionView,
     TemplateChangeRequestListCreateView, TemplateChangeRequestReviewView, TemplateChangeRequestApproveView,
-    ParameterListCreateView, ParameterDetailView, AllParameterListView,
+    ParameterListCreateView, BulkParameterCreateView, ParameterDetailView, AllParameterListView,
     ProcessParameterListCreateView, ProcessParameterDetailView, AllProcessParameterListView,
     DrawingViewSet, ControlPlanViewSet,
     ControlPlanImportParseView, ControlPlanImportApproveView,
@@ -34,8 +34,9 @@ urlpatterns = [
     path('change-requests/<int:pk>/approve/',        TemplateChangeRequestApproveView.as_view(), name='template-dcr-approve'),
     path('templates/<int:pk>/',                      TemplateDetailView.as_view(),         name='template-detail'),
     path('parameters/all/',                          AllParameterListView.as_view(),    name='parameter-all'),
-    path('templates/<int:template_id>/parameters/',  ParameterListCreateView.as_view(), name='parameter-list'),
-    path('parameters/<int:pk>/',                     ParameterDetailView.as_view(),     name='parameter-detail'),
+    path('templates/<int:template_id>/parameters/',      ParameterListCreateView.as_view(), name='parameter-list'),
+    path('templates/<int:template_id>/parameters/bulk/', BulkParameterCreateView.as_view(), name='parameter-bulk-create'),
+    path('parameters/<int:pk>/',                         ParameterDetailView.as_view(),     name='parameter-detail'),
 
     # Process Parameters (Setup Approval Only)
     path('process-parameters/all/',                          AllProcessParameterListView.as_view(), name='process-parameter-all'),

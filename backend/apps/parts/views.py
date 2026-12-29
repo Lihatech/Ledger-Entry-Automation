@@ -759,6 +759,67 @@ class ParameterListCreateView(generics.ListCreateAPIView):
         return [HasAccess(OPERATIONAL_READ)]
 
 
+class BulkParameterCreateView(APIView):
+    """
+    POST /api/parts/templates/<template_id>/parameters/bulk/
+    Create multiple InspectionParameters in a single atomic transaction
+    (used by the Inline Excel-Like Grid & Clipboard Paste UI).
+    """
+    permission_classes = [HasAccess(('quality.parameters.manage', 'development.parameters.manage'))]
+
+    def post(self, request, template_id):
+        template = get_object_or_404(InspectionTemplate, pk=template_id)
+        if template.status in (InspectionTemplate.Status.APPROVED, InspectionTemplate.Status.UNDER_REVIEW, InspectionTemplate.Status.REVIEWED):
+            return Response(
+                {'error': 'Cannot bulk-add parameters directly to a locked/approved template. Submit a DCR instead.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        rows = request.data.get('parameters')
+        if not isinstance(rows, list) or not rows:
+            return Response({'error': 'parameters must be a non-empty list.'}, status=status.HTTP_400_BAD_REQUEST)
+        if len(rows) > 200:
+            return Response({'error': 'Maximum 200 parameters per bulk request.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        serializer = InspectionParameterSerializer(data=rows, many=True)
+        serializer.is_valid(raise_exception=True)
+
+        from django.db.models import Max
+        created_params = []
+        with transaction.atomic():
+            base_seq = (template.parameters.aggregate(Max('sequence_order'))['sequence_order__max'] or 0) + 1
+            for idx, (validated, raw_row) in enumerate(zip(serializer.validated_data, rows)):
+                seq = validated.get('sequence_order') or (base_seq + idx)
+                param = InspectionParameter(
+                    template=template,
+                    parameter_code=validated.get('parameter_code') or f"P{seq}",
+                    parameter_name=validated['parameter_name'],
+                    unit=validated.get('unit') or 'mm',
+                    nominal_value=validated.get('nominal_value', 0),
+                    upper_tolerance=validated.get('upper_tolerance', 0),
+                    lower_tolerance=validated.get('lower_tolerance', 0),
+                    measurement_type=validated.get('measurement_type') or InspectionParameter.MeasurementType.DIMENSIONAL,
+                    is_critical=bool(validated.get('is_critical', False)),
+                    sequence_order=seq,
+                    measurement_technique=validated.get('measurement_technique', ''),
+                    sample_size=validated.get('sample_size', ''),
+                    control_method=validated.get('control_method', ''),
+                    voice_prompt=validated.get('voice_prompt', ''),
+                )
+                param.save()
+                if raw_row.get('send_to_operator'):
+                    _sync_operator_parameter(template, param, True, request.user)
+                created_params.append(param)
+
+        return Response(
+            {
+                'created_count': len(created_params),
+                'parameters': InspectionParameterSerializer(created_params, many=True).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
 class ParameterDetailView(generics.RetrieveUpdateDestroyAPIView):
     """GET/PUT/DELETE /api/parts/parameters/<id>/"""
     serializer_class   = InspectionParameterSerializer
