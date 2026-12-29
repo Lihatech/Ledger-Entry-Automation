@@ -1,6 +1,18 @@
 name: Ledger Automation APK Build & Publish
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'mobile/lib/**'
+      - 'mobile/pubspec.yaml'
+      - 'mobile/pubspec.lock'
+      - 'mobile/android/**'
+      - 'mobile/assets/**'
+      - 'mobile/shorebird.yaml'
+      - 'scripts/publish_mobile_release.py'
+      - '.github/workflows/publish-mobile-railway-staging.yml'
   workflow_dispatch:
     inputs:
       api_base_url:
@@ -86,7 +98,7 @@ jobs:
           } > mobile/android/key.properties
 
       - name: Apply company logo
-        if: ${{ inputs.logo_url != '' }}
+        if: ${{ inputs.logo_url }}
         run: |
           curl --fail --location "${{ inputs.logo_url }}" -o mobile/assets/images/new_app_icon.png
 
@@ -95,7 +107,7 @@ jobs:
         run: flutter pub get
 
       - name: Generate launcher icons
-        if: ${{ inputs.logo_url != '' }}
+        if: ${{ inputs.logo_url }}
         working-directory: mobile
         run: dart run flutter_launcher_icons
 
