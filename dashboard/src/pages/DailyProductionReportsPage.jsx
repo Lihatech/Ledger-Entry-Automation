@@ -3,6 +3,8 @@ import Header from '../components/layout/Header';
 import Breadcrumbs from '../components/layout/Breadcrumbs';
 import api, { BASE_URL } from '../api/axios';
 import { useCompany } from '../context/CompanyContext';
+import { useAuth } from '../context/AuthContext';
+import { can } from '../utils/access';
 import { useWebSocket } from '../context/WebSocketContext';
 import {
   BarChart3,
@@ -17,6 +19,7 @@ import {
   AlertTriangle,
   Search,
   Eye,
+  Trash2,
   Building2,
   Cog,
   Layers,
@@ -35,6 +38,8 @@ const getTodayLocalDate = () => {
 
 export default function DailyProductionReportsPage() {
   const { companyName, companyCode } = useCompany();
+  const { user } = useAuth();
+  const canDeleteReport = can(user, 'production.daily.manage');
   const ws = useWebSocket();
   const wsEvents = ws?.events ?? [];
   const lastEventIdRef = useRef(0);
@@ -43,6 +48,7 @@ export default function DailyProductionReportsPage() {
   const [parts, setParts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
 
   // Filters
   const [dateFilter, setDateFilter] = useState(getTodayLocalDate);
@@ -145,6 +151,32 @@ export default function DailyProductionReportsPage() {
     } catch (err) {
       console.error('Failed to export PDF', err);
       alert('Failed to download PDF.');
+    }
+  };
+
+  // Delete Daily Production Report
+  const handleDeleteReport = async (row) => {
+    const reportId = row.id || row.report_id;
+    if (!reportId || deletingId) return;
+
+    const label = `${row.machine_code || row.machine_name || 'Machine'} · ${row.date || ''} (${row.shift || ''})`;
+    if (!window.confirm(`Delete Daily Production Report for ${label}? This will remove the record from the database so the operator can submit it again.`)) {
+      return;
+    }
+
+    setDeletingId(reportId);
+    try {
+      await api.delete(`/api/inspections/daily-production-reports/${reportId}/`);
+      setReports((prev) => prev.filter((r) => (r.id || r.report_id) !== reportId));
+      if (selectedReport && (selectedReport.id || selectedReport.report_id) === reportId) {
+        setSelectedReport(null);
+      }
+    } catch (err) {
+      console.error('Failed to delete Daily Production Report', err);
+      const msg = err?.response?.data?.detail || err?.response?.data?.error || 'Failed to delete Daily Production Report.';
+      alert(msg);
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -371,6 +403,17 @@ export default function DailyProductionReportsPage() {
                             >
                               <Download size={16} />
                             </button>
+                            {canDeleteReport && (
+                              <button
+                                className="btn btn-ghost btn-sm"
+                                title="Delete Entry"
+                                disabled={deletingId === (row.id || row.report_id)}
+                                onClick={() => handleDeleteReport(row)}
+                                style={{ color: '#DC2626', padding: '6px' }}
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
