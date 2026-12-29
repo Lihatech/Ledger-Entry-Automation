@@ -1,8 +1,9 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { can } from '../utils/access';
 import AdminParametersView from '../components/parameters/AdminParametersView';
+const BulkParameterGridModal = lazy(() => import('../components/parameters/BulkParameterGridModal'));
 import {
   getParts,
   createPart,
@@ -231,6 +232,7 @@ export default function ParametersPage() {
   const [viewMode, setViewMode] = useState('blocks'); // 'blocks' | 'table'
   const [ruleMode, setRuleMode] = useState('rule1'); // 'rule1', 'rule2', 'rule3'
   const [showAddParamModal, setShowAddParamModal] = useState(false);
+  const [showBulkGridModal, setShowBulkGridModal] = useState(false);
   const [editingParam, setEditingParam] = useState(null);
   const [paramForm, setParamForm] = useState({
     parameter_code: '',
@@ -1683,20 +1685,38 @@ export default function ParametersPage() {
 
                 {/* Add Parameter Button */}
                 {activeParamTab === 'product' ? (
-                  <button
-                    type="button"
-                    onClick={handleOpenAddParamWithLockCheck}
-                    style={{
-                      padding: '8px 14px', fontWeight: 600, borderRadius: 6, fontSize: 12.5,
-                      background: '#0F172A',
-                      border: '1px solid #0F172A', color: '#FFFFFF', cursor: 'pointer',
-                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                      display: 'flex', alignItems: 'center', gap: 6,
-                    }}
-                  >
-                    {isApproved ? <Lock size={13} /> : <Plus size={13} />}
-                    <span>{isApproved ? 'Request Product Parameter (DCR)' : 'Add Product Parameter'}</span>
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    {!isApproved && (
+                      <button
+                        type="button"
+                        onClick={() => setShowBulkGridModal(true)}
+                        title="Add multiple parameters at once using an Excel-like inline grid or Ctrl+V paste"
+                        style={{
+                          padding: '8px 13px', fontWeight: 600, borderRadius: 6, fontSize: 12.5,
+                          background: '#FFFFFF',
+                          border: '1px solid #0F172A', color: '#0F172A', cursor: 'pointer',
+                          display: 'flex', alignItems: 'center', gap: 6,
+                        }}
+                      >
+                        <FileText size={13} />
+                        <span>Bulk Grid / Paste</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleOpenAddParamWithLockCheck}
+                      style={{
+                        padding: '8px 14px', fontWeight: 600, borderRadius: 6, fontSize: 12.5,
+                        background: '#0F172A',
+                        border: '1px solid #0F172A', color: '#FFFFFF', cursor: 'pointer',
+                        boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
+                        display: 'flex', alignItems: 'center', gap: 6,
+                      }}
+                    >
+                      {isApproved ? <Lock size={13} /> : <Plus size={13} />}
+                      <span>{isApproved ? 'Request Product Parameter (DCR)' : 'Add Product Parameter'}</span>
+                    </button>
+                  </div>
                 ) : (
                   <button
                     type="button"
@@ -3014,6 +3034,19 @@ export default function ParametersPage() {
         )}
 
         {/* Modal 4: Add / Edit Parameter */}
+        {showBulkGridModal && selectedTemplate && (
+          <Suspense fallback={null}>
+            <BulkParameterGridModal
+              template={selectedTemplate}
+              existingCount={parameters.length}
+              onClose={() => setShowBulkGridModal(false)}
+              onSaved={async () => {
+                await loadParameters();
+              }}
+            />
+          </Suspense>
+        )}
+
         {showAddParamModal && selectedTemplate && (
           <div className="modal-overlay" onClick={() => setShowAddParamModal(false)}>
             <div className="modal-content parameter-rule-editor-modal" onClick={(e) => e.stopPropagation()}>
@@ -3658,7 +3691,7 @@ export default function ParametersPage() {
                   </div>
                 </div>
 
-                <div className="modal-footer" style={{ padding: '14px 20px', background: '#F8FAFC', borderTop: '1px solid #E2E8F0', display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                <div className="modal-footer" style={{ padding: '14px 20px', background: '#F8FAFC', borderTop: '1px solid #E2E8F0', display: 'flex', justifyContent: 'flex-end', gap: 10, flexShrink: 0 }}>
                   <button
                     type="button"
                     className="btn btn-ghost"
@@ -3953,8 +3986,8 @@ export default function ParametersPage() {
         {/* ── Modal: Initiate Document Change Request (DCR - Form DKI/MR/F/05) ── */}
         {showDCRModal && (
           <div className="modal-overlay" onClick={() => !isSubmittingDCR && setShowDCRModal(false)}>
-            <div className="modal-content" style={{ maxWidth: 580, borderRadius: 16, overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
-              <div className="modal-header" style={{ background: '#0F172A', color: '#fff', padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div className="modal-content" style={{ maxWidth: 580, borderRadius: 16, padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', maxHeight: '90vh' }} onClick={(e) => e.stopPropagation()}>
+              <div className="modal-header" style={{ background: '#0F172A', color: '#fff', padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <FileText size={18} color="#38BDF8" />
@@ -3974,8 +4007,8 @@ export default function ParametersPage() {
                 )}
               </div>
 
-              <form onSubmit={handleSubmitDCR}>
-                <div className="modal-body" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <form onSubmit={handleSubmitDCR} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+                <div className="modal-body" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: 14, flex: 1, minHeight: 0, overflowY: 'auto' }}>
                   {/* Context header */}
                   <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 8, padding: '10px 14px', fontSize: 12 }}>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
@@ -4186,7 +4219,7 @@ export default function ParametersPage() {
                   </div>
                 </div>
 
-                <div className="modal-footer" style={{ padding: '14px 20px', background: '#F8FAFC', borderTop: '1px solid #E2E8F0', display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                <div className="modal-footer" style={{ padding: '14px 20px', background: '#F8FAFC', borderTop: '1px solid #E2E8F0', display: 'flex', justifyContent: 'flex-end', gap: 10, flexShrink: 0 }}>
                   <button type="button" className="btn btn-ghost" disabled={isSubmittingDCR} onClick={() => setShowDCRModal(false)}>
                     Cancel
                   </button>
@@ -4207,8 +4240,8 @@ export default function ParametersPage() {
         {/* ── Modal: Review DCR (Form DKI/MR/F/05) ── */}
         {showDCRReviewModal && selectedDCR && (
           <div className="modal-overlay" onClick={() => !isProcessingDCRReview && setShowDCRReviewModal(false)}>
-            <div className="modal-content" style={{ maxWidth: 520, borderRadius: 16, overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
-              <div className="modal-header" style={{ background: '#0F172A', color: '#fff', padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div className="modal-content" style={{ maxWidth: 520, borderRadius: 16, padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', maxHeight: '90vh' }} onClick={(e) => e.stopPropagation()}>
+              <div className="modal-header" style={{ background: '#0F172A', color: '#fff', padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
                 <div>
                   <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#F8FAFC', display: 'flex', alignItems: 'center', gap: 8 }}>
                     <Eye size={18} /> Review Document Change Request
@@ -4222,7 +4255,7 @@ export default function ParametersPage() {
                 )}
               </div>
 
-              <div className="modal-body" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div className="modal-body" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: 14, flex: 1, minHeight: 0, overflowY: 'auto' }}>
                 <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 8, padding: '12px 14px', fontSize: 12 }}>
                   <div style={{ marginBottom: 4 }}><strong>Parameter:</strong> {selectedDCR.parameter_code ? `[${selectedDCR.parameter_code}] ` : ''}{selectedDCR.parameter_name}</div>
                   <div style={{ marginBottom: 4 }}><span style={{ color: '#64748B' }}>Change Type:</span> <strong style={{ textTransform: 'uppercase' }}>{selectedDCR.change_type}</strong></div>
