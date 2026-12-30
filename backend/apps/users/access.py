@@ -61,8 +61,12 @@ ACCESS_GROUPS = [
         _permission('support.manage', 'Report and manage issues', *ISSUE_MANAGE),
     ]),
     ('Production', [
-        _permission('production.view', 'View production reports', *PRODUCTION_VIEW),
-        _permission('production.manage', 'Manage production reports', *PRODUCTION_MANAGE_ACTIONS),
+        _permission('production.view', 'View daily production and JH reports', *(PRODUCTION_VIEW - {'production.downtime.view'})),
+        _permission('production.manage', 'Manage daily production and JH reports', *(PRODUCTION_MANAGE_ACTIONS - {'production.downtime.manage'})),
+    ]),
+    ('Downtime Reports (Web and Mobile)', [
+        _permission('production.downtime.view', 'View downtime reports on web and mobile'),
+        _permission('production.downtime.manage', 'Edit and submit downtime reports on web and mobile'),
     ]),
     ('Quality Analyzer', [
         _permission('quality.view', 'View quality reports and analysis', *QUALITY_VIEW),

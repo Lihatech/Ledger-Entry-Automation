@@ -43,6 +43,8 @@ class AuthProvider with ChangeNotifier {
   bool get isLoading => _isLoading;
 
   bool hasAccess(String key) => _permissions.contains(key);
+  bool get canViewDowntime => hasAccess('production.downtime.view');
+  bool get canManageDowntime => canViewDowntime && hasAccess('production.downtime.manage');
   bool _isApprovedMobileRole(String? role) =>
       role == 'operator' || role == 'inspector';
   // Mobile access is role-based. Dashboard permissions must not turn a
