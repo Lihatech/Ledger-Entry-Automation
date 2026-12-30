@@ -24,6 +24,7 @@ import 'bug_report_screen.dart';
 import 'run_chart_screen.dart';
 import 'pdi_report_screen.dart';
 import 'my_po_orders_screen.dart';
+import 'downtime_reports_screen.dart';
 import '../services/app_language.dart';
 
 class AppHomeScreen extends StatefulWidget {
@@ -59,6 +60,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
       AppUpdateService.checkAndPrompt(context);
+      context.read<AuthProvider>().refreshProfile();
     }
   }
 
@@ -72,6 +74,8 @@ class _AppHomeScreenState extends State<AppHomeScreen>
       listen: false,
     );
     final auth = Provider.of<AuthProvider>(context, listen: false);
+    await auth.refreshProfile();
+    if (!mounted) return;
     try {
       final provider = inspectionProvider;
       final machineId = provider.selectedMachine?['id'];
@@ -1307,7 +1311,8 @@ class _AppHomeScreenState extends State<AppHomeScreen>
               childAspectRatio: MediaQuery.sizeOf(context).width < 380
                   ? 0.82
                   : 1.05,
-              children: auth.isOperator
+              children: [
+                ...(auth.isOperator
                   ? [
                       // Operator Card 1: Machine (with 1 to 8 hr entry)
                       _buildSoftPastelCard(
@@ -1469,6 +1474,25 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                         },
                       ),
 
+                      // Authorized operators may also enter PDI readings when assigned.
+                      _buildSoftPastelCard(
+                        title: language.isMarathi ? 'PDI रिपोर्ट' : 'PDI Report',
+                        description: language.isMarathi
+                            ? 'पाच जॉबचे प्री-डिस्पॅच इन्स्पेक्शन रीडिंग्स नोंदवा'
+                            : 'Record five-job pre-dispatch inspection readings',
+                        icon: Icons.fact_check_rounded,
+                        bgColor: const Color(0xFFFFF7ED),
+                        borderColor: const Color(0xFFFFEDD5),
+                        iconColor: const Color(0xFFEA580C),
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const PdiReportScreen(),
+                            ),
+                          );
+                        },
+                      ),
                     ]
                   : [
                       // Inspector / Supervisor Card 1: Machine
@@ -1608,7 +1632,19 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                           );
                         },
                       ),
-                    ],
+                    ]),
+                if (auth.canViewDowntime)
+                  _buildSoftPastelCard(
+                    title: language.translate('Downtime Reports'),
+                    description: language.translate('Review machine downtime and record lost minutes'),
+                    icon: Icons.timer_outlined,
+                    bgColor: const Color(0xFFFFF7ED),
+                    borderColor: const Color(0xFFFED7AA),
+                    iconColor: const Color(0xFFEA580C),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => const DowntimeReportsScreen())),
+                  ),
+              ],
             ),
 
             const SizedBox(height: 28),
