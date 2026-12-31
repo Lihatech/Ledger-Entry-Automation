@@ -128,7 +128,10 @@ class AccessControlTests(TestCase):
         self.client.force_authenticate(User.objects.create_user(
             username='access_supervisor', password='password', role='supervisor'))
         self.assertNotEqual(self.client.post('/api/parts/', {}, format='json').status_code, 403)
-        role.permissions = [key for key in role.permissions if key != 'quality.parts.manage']
+        role.permissions = [
+            key for key in role.permissions
+            if key not in ('quality.parts.manage', 'development.parameters.manage')
+        ]
         role.save(update_fields=['permissions'])
         self.assertEqual(self.client.post('/api/parts/', {}, format='json').status_code, 403)
 
