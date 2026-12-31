@@ -343,6 +343,12 @@ Future<Map<String, dynamic>?> showOperationSettingsSheet(
   BuildContext context, {
   required Map<String, dynamic> template,
 }) {
+  final nameCtrl = TextEditingController(
+    text: (template['name'] ?? '').toString(),
+  );
+  final opNumCtrl = TextEditingController(
+    text: (template['operation_number'] ?? 10).toString(),
+  );
   final targetCtrl = TextEditingController(
     text: (template['target_parameter_count'] ?? 5).toString(),
   );
@@ -360,6 +366,17 @@ Future<Map<String, dynamic>?> showOperationSettingsSheet(
       subtitle: template['name']?.toString() ?? 'Operation',
       child: Column(
         children: [
+          TextFormField(
+            controller: nameCtrl,
+            decoration: _fieldDecoration('Operation Name'),
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: opNumCtrl,
+            keyboardType: TextInputType.number,
+            decoration: _fieldDecoration('Operation Number'),
+          ),
+          const SizedBox(height: 12),
           TextFormField(
             controller: targetCtrl,
             keyboardType: TextInputType.number,
@@ -382,7 +399,11 @@ Future<Map<String, dynamic>?> showOperationSettingsSheet(
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
               onPressed: () {
+                final trimmedName = nameCtrl.text.trim();
                 Navigator.pop(ctx, {
+                  if (trimmedName.isNotEmpty) 'name': trimmedName,
+                  'operation_number': int.tryParse(opNumCtrl.text.trim()) ??
+                      (template['operation_number'] ?? 10),
                   'target_parameter_count': int.tryParse(targetCtrl.text.trim()) ?? 5,
                   'cycle_time_mins': double.tryParse(cycleCtrl.text.trim()) ?? 0,
                 });
