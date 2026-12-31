@@ -70,6 +70,7 @@ ACCESS_GROUPS = [
     ]),
     ('Quality Analyzer', [
         _permission('quality.view', 'View quality reports and analysis', *QUALITY_VIEW),
+        _permission('oee.view', 'View OEE report and Excel export'),
         _permission('calibration.view', 'View calibration equipment and plans'),
         _permission('calibration.manage', 'Manage calibration equipment and plans'),
     ]),
@@ -125,7 +126,13 @@ MANAGE_IMPLIES_VIEW = {
     'quality.templates.manage': {'quality.setup.view'},
     'quality.parameters.manage': {'quality.analytics.view'},
     'calibration.manage': {'calibration.view'},
-    'development.parameters.manage': {'development.parameters.view'},
+    'development.parameters.manage': {
+        'development.parameters.view',
+        'quality.parts.manage',
+        'quality.templates.manage',
+        'quality.parameters.manage',
+        'quality.machines.manage',
+    },
     'development.drawings.manage': {'development.drawings.view'},
     'development.control_plans.manage': {'development.control_plans.view'},
     'users.create': {'users.view'},

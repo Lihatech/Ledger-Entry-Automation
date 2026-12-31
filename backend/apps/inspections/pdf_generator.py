@@ -522,10 +522,10 @@ def generate_daily_production_pdf(report) -> str:
 
     styles = getSampleStyleSheet()
 
-    title_style = ParagraphStyle('Title', fontName='Helvetica-Bold', fontSize=14, alignment=1)
-    subtitle_style = ParagraphStyle('SubTitle', fontName='Helvetica-Bold', fontSize=10, alignment=1)
-    doc_ref_style = ParagraphStyle('DocRef', fontName='Helvetica-Bold', fontSize=8, alignment=2)
-    mmpl_style = ParagraphStyle('MMPL', fontName='Helvetica-Bold', fontSize=16, textColor=colors.white, alignment=1)
+    title_style = ParagraphStyle('Title', fontName='Helvetica-Bold', fontSize=14, leading=18, spaceAfter=4, alignment=1)
+    subtitle_style = ParagraphStyle('SubTitle', fontName='Helvetica-Bold', fontSize=9.5, leading=12, alignment=1)
+    doc_ref_style = ParagraphStyle('DocRef', fontName='Helvetica-Bold', fontSize=8, leading=11, alignment=2)
+    mmpl_style = ParagraphStyle('MMPL', fontName='Helvetica-Bold', fontSize=16, leading=20, textColor=colors.white, alignment=1)
     cell_style = ParagraphStyle('Cell', fontName='Helvetica', fontSize=9, alignment=1)
     bold_cell = ParagraphStyle('BoldCell', fontName='Helvetica-Bold', fontSize=9, alignment=1)
     bold_left = ParagraphStyle('BoldLeft', fontName='Helvetica-Bold', fontSize=9, alignment=0)
@@ -582,15 +582,34 @@ def generate_daily_production_pdf(report) -> str:
     elements.append(Spacer(1, 15))
 
     # 3. Production Summary Table
+    target = float(report.production_target or 0)
+    completed = float(report.jobs_completed or 0)
+    correct = float(report.correct_jobs or 0)
+    incorrect = float(report.incorrect_jobs or 0)
+    cr = float(report.cr_count or 0)
+    mr = float(report.mr_count or 0)
+    rw = float(report.rw_count or 0)
+
+    def _pct(num, den):
+        return f"{(num / den * 100):.1f}%" if den > 0 else "—"
+
+    variance = int(completed - target)
+    if target <= 0:
+        completed_note = "No target set"
+    elif variance >= 0:
+        completed_note = f"{_pct(completed, target)} of Target (+{variance} extra)" if variance > 0 else "100.0% of Target"
+    else:
+        completed_note = f"{_pct(completed, target)} of Target ({abs(variance)} short)"
+
     prod_table_data = [
-        [Paragraph("<font color='white'><b>PRODUCTION FIELD</b></font>", bold_cell), Paragraph("<font color='white'><b>VALUE / COUNT</b></font>", bold_cell), Paragraph("<font color='white'><b>REMARKS / STATUS</b></font>", bold_cell)],
-        [Paragraph("Production Target", bold_left), Paragraph(str(report.production_target), cell_style), Paragraph("Target Shift Output", left_style)],
-        [Paragraph("Jobs Completed", bold_left), Paragraph(str(report.jobs_completed), cell_style), Paragraph("Total Produced", left_style)],
-        [Paragraph("Correct Jobs (Pass)", bold_left), Paragraph(str(report.correct_jobs), cell_style), Paragraph("Accepted Units", left_style)],
-        [Paragraph("Incorrect Jobs (Rejections)", bold_left), Paragraph(str(report.incorrect_jobs), cell_style), Paragraph("Total Defective / Rejected", left_style)],
-        [Paragraph("  ├ Customer Rejection (CR)", left_style), Paragraph(str(report.cr_count), cell_style), Paragraph("CR Quantity", left_style)],
-        [Paragraph("  ├ Machine Rejection (MR)", left_style), Paragraph(str(report.mr_count), cell_style), Paragraph("MR Quantity", left_style)],
-        [Paragraph("  └ Rework (RW)", left_style), Paragraph(str(report.rw_count), cell_style), Paragraph("RW Quantity", left_style)],
+        [Paragraph("<font color='white'><b>PRODUCTION FIELD</b></font>", bold_cell), Paragraph("<font color='white'><b>VALUE / COUNT</b></font>", bold_cell), Paragraph("<font color='white'><b>% / STATUS</b></font>", bold_cell)],
+        [Paragraph("Production Target", bold_left), Paragraph(str(report.production_target), cell_style), Paragraph("Planned Output" if target > 0 else "Not Set", left_style)],
+        [Paragraph("Jobs Completed", bold_left), Paragraph(str(report.jobs_completed), cell_style), Paragraph(completed_note, left_style)],
+        [Paragraph("Correct Jobs (Pass)", bold_left), Paragraph(str(report.correct_jobs), cell_style), Paragraph(f"{_pct(correct, completed)} Pass Rate" if completed > 0 else "—", left_style)],
+        [Paragraph("Incorrect Jobs (Rejections)", bold_left), Paragraph(str(report.incorrect_jobs), cell_style), Paragraph(f"{_pct(incorrect, completed)} Rejection Rate" if completed > 0 else "—", left_style)],
+        [Paragraph("  ├ Customer Rejection (CR)", left_style), Paragraph(str(report.cr_count), cell_style), Paragraph(f"{_pct(cr, completed)} of Completed" if completed > 0 else "—", left_style)],
+        [Paragraph("  ├ Machine Rejection (MR)", left_style), Paragraph(str(report.mr_count), cell_style), Paragraph(f"{_pct(mr, completed)} of Completed" if completed > 0 else "—", left_style)],
+        [Paragraph("  └ Rework (RW)", left_style), Paragraph(str(report.rw_count), cell_style), Paragraph(f"{_pct(rw, completed)} of Completed" if completed > 0 else "—", left_style)],
         [Paragraph("<b>PRODUCTION ACHIEVEMENT %</b>", bold_left), Paragraph(f"<b>{report.achievement_percentage}%</b>", bold_cell), Paragraph(f"<b>{'TARGET MET' if report.achievement_percentage >= 100 else 'UNDER TARGET'}</b>", bold_cell)],
     ]
     prod_table = Table(prod_table_data, colWidths=[300, 200, 300])

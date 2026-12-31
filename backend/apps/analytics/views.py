@@ -517,7 +517,7 @@ class MonthlyOEEReportView(APIView):
     Generates and returns the Monthly OEE Excel Report.
     """
     permission_classes = [HasAccess]
-    access_key = 'quality.analytics.view'
+    access_key = ('oee.view', 'quality.analytics.view')
 
     def get(self, request):
         import calendar
@@ -531,11 +531,6 @@ class MonthlyOEEReportView(APIView):
 
         if not machine_code:
             return Response({"error": "machine parameter is required."}, status=400)
-
-        oee_cache_key = f"analytics:oee:{machine_code}:{start_str or ''}:{end_str or ''}:{year_str or ''}:{month_str or ''}:{request.query_params.get('shift', '')}"
-        cached_oee = cache.get(oee_cache_key)
-        if cached_oee is not None:
-            return Response(cached_oee)
 
         if start_str and end_str:
             try:
@@ -605,7 +600,7 @@ class OEEDataAPIView(APIView):
     Returns the calculated OEE data in JSON format for the frontend viewer.
     """
     permission_classes = [HasAccess]
-    access_key = 'quality.analytics.view'
+    access_key = ('oee.view', 'quality.analytics.view')
 
     def get(self, request):
         from datetime import date, datetime, timedelta
@@ -620,11 +615,6 @@ class OEEDataAPIView(APIView):
 
         if not machine_code:
             return Response({"error": "machine parameter is required."}, status=400)
-
-        oee_cache_key = f"analytics:oee:{machine_code}:{start_str or ''}:{end_str or ''}:{year_str or ''}:{month_str or ''}:{request.query_params.get('shift', '')}"
-        cached_oee = cache.get(oee_cache_key)
-        if cached_oee is not None:
-            return Response(cached_oee)
 
         if start_str and end_str:
             try:
@@ -666,7 +656,7 @@ class OEEDataAPIView(APIView):
         reports_qs = DailyProductionReport.objects.filter(
             date__range=[start_date, end_date],
             status=DailyProductionReport.Status.SUBMITTED
-        ).select_related('downtime_report', 'part', 'machine', 'machine__plant', 'machine__plant__factory').order_by('date', 'machine__machine_code', 'shift')
+        ).select_related('downtime_report', 'part', 'operator', 'machine', 'machine__plant', 'machine__plant__factory').order_by('date', 'machine__machine_code', 'shift')
 
         if not is_all_machines:
             reports_qs = reports_qs.filter(machine__machine_code=machine_code)
@@ -767,11 +757,16 @@ class OEEDataAPIView(APIView):
                     quality_rate = (total_qty - rejection) / total_qty if total_qty > 0 else 0
                     oee = availability * performance * quality_rate
 
+                    operator_name = ""
+                    if report and report.operator:
+                        operator_name = report.operator.get_full_name().strip() or report.operator.username
+
                     data.append({
                         "id": report.id if report else str(uuid.uuid4()),
                         "has_report": report is not None,
                         "machine_code": m_code,
                         "machine_name": m_name,
+                        "operator_name": operator_name,
                         "shift": shift_val,
                         "date": date_str,
                         "available_time": available_time,
@@ -801,5 +796,4 @@ class OEEDataAPIView(APIView):
             "month_name": calendar.month_name[month],
             "data": data
         }
-        cache.set(oee_cache_key, payload, timeout=120)
         return Response(payload)
