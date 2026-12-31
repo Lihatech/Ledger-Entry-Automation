@@ -150,6 +150,28 @@ class _MasterParametersScreenState extends State<MasterParametersScreen>
     await _loadTemplates();
   }
 
+  List<Map<String, dynamic>> _dedupeOperations(
+    List<Map<String, dynamic>> raw,
+  ) {
+    int priority(Map<String, dynamic> t) {
+      final type = (t['inspection_type'] ?? '').toString().toLowerCase();
+      if (type == 'first_piece') return 0;
+      if (type == 'final') return 1;
+      if (type == 'hourly') return 2;
+      return 3;
+    }
+
+    final byName = <String, Map<String, dynamic>>{};
+    for (final t in raw) {
+      final key = (t['name'] ?? '').toString().trim().toLowerCase();
+      final existing = byName[key];
+      if (existing == null || priority(t) < priority(existing)) {
+        byName[key] = t;
+      }
+    }
+    return byName.values.toList();
+  }
+
   Future<void> _loadTemplates() async {
     if (_selectedPartNumber == null) {
       setState(() {
@@ -162,11 +184,12 @@ class _MasterParametersScreenState extends State<MasterParametersScreen>
       return;
     }
 
-    final templates = await MasterParametersService.getTemplates(
+    final rawTemplates = await MasterParametersService.getTemplates(
       _selectedPartNumber!,
       machineId: _selectedMachineId,
       type: 'all',
     );
+    final templates = _dedupeOperations(rawTemplates);
     if (!mounted) return;
     setState(() {
       _templates = templates;
@@ -738,10 +761,16 @@ class _MasterParametersScreenState extends State<MasterParametersScreen>
             label: 'Operation',
             value: _selectedTemplateId,
             options: _templates
-                .map((t) => (
-                      value: t['id'] as dynamic,
-                      label: '${t['name']} (${_typeLabel((t['inspection_type'] ?? '').toString())})',
-                    ))
+                .map((t) {
+                  final name = (t['name'] ?? '').toString();
+                  final isFinal =
+                      (t['inspection_type'] ?? '').toString().toLowerCase() ==
+                          'final';
+                  return (
+                    value: t['id'] as dynamic,
+                    label: isFinal ? '$name (Final)' : name,
+                  );
+                })
                 .toList(),
             onChanged: (v) async {
               setState(() => _selectedTemplateId = v as int?);
