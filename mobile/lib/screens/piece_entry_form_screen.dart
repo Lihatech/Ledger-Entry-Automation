@@ -709,9 +709,12 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
         .toList();
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0B1120),
+      backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0F172A),
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        foregroundColor: const Color(0xFF0F172A),
+        iconTheme: const IconThemeData(color: Color(0xFF0F172A)),
         elevation: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -720,20 +723,20 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
             Text(
               '1ST PC #${widget.pieceNumber} Entry (Attempt #${widget.attemptNumber})',
               style: const TextStyle(
-                color: Colors.white,
+                color: Color(0xFF0F172A),
                 fontWeight: FontWeight.bold,
                 fontSize: 15,
               ),
             ),
             Text(
               '$partNumber ($partName) · $machineCode',
-              style: const TextStyle(color: Color(0xFF38BDF8), fontSize: 11),
+              style: const TextStyle(color: Color(0xFF2563EB), fontSize: 11, fontWeight: FontWeight.w600),
             ),
           ],
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.home_rounded, color: Color(0xFF38BDF8)),
+            icon: const Icon(Icons.home_rounded, color: Color(0xFF2563EB)),
             onPressed: () => Navigator.pop(context),
           ),
         ],
@@ -743,9 +746,19 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
           // Banner
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            color: widget.isReadOnly
-                ? const Color(0xFF064E3B)
-                : const Color(0xFF1E293B),
+            decoration: BoxDecoration(
+              color: widget.isReadOnly
+                  ? const Color(0xFFECFDF5)
+                  : const Color(0xFFEFF6FF),
+              border: Border(
+                top: const BorderSide(color: Color(0xFFE2E8F0)),
+                bottom: BorderSide(
+                  color: widget.isReadOnly
+                      ? const Color(0xFFA7F3D0)
+                      : const Color(0xFFBFDBFE),
+                ),
+              ),
+            ),
             child: Row(
               children: [
                 Icon(
@@ -755,10 +768,10 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
                             ? Icons.build_circle_rounded
                             : Icons.assignment_turned_in_rounded),
                   color: widget.isReadOnly
-                      ? const Color(0xFF34D399)
+                      ? const Color(0xFF059669)
                       : (widget.attemptNumber > 1
-                            ? const Color(0xFFF59E0B)
-                            : const Color(0xFF10B981)),
+                            ? const Color(0xFFD97706)
+                            : const Color(0xFF2563EB)),
                   size: 20,
                 ),
                 const SizedBox(width: 10),
@@ -769,10 +782,12 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
                         : (widget.attemptNumber == 1
                               ? 'Fill all Product & Process parameters for PC #${widget.pieceNumber} and tap Submit.'
                               : 'Attempt #${widget.attemptNumber}: Re-entering ${provider.parameters.length} failed field(s). Passed fields locked.'),
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: widget.isReadOnly
+                          ? const Color(0xFF065F46)
+                          : const Color(0xFF1E3A8A),
                       fontSize: 12,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -810,10 +825,11 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: const Color(0xFF0F172A),
+              color: Colors.white,
+              border: const Border(top: BorderSide(color: Color(0xFFE2E8F0))),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.3),
+                  color: Colors.black.withValues(alpha: 0.05),
                   blurRadius: 10,
                   offset: const Offset(0, -3),
                 ),
@@ -824,9 +840,9 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
                 onPressed:
                     (_isSubmitting || widget.isReadOnly) ? null : _submitPieceForm,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF10B981),
-                  disabledBackgroundColor: const Color(0xFF334155),
-                  disabledForegroundColor: const Color(0xFFCBD5E1),
+                  backgroundColor: const Color(0xFF059669),
+                  disabledBackgroundColor: const Color(0xFFE2E8F0),
+                  disabledForegroundColor: const Color(0xFF64748B),
                   foregroundColor: Colors.white,
                   minimumSize: const Size(double.infinity, 52),
                   shape: RoundedRectangleBorder(
@@ -868,12 +884,12 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
   Widget _buildSectionHeader(String title, IconData icon) {
     return Row(
       children: [
-        Icon(icon, color: const Color(0xFF38BDF8), size: 18),
+        Icon(icon, color: const Color(0xFF2563EB), size: 18),
         const SizedBox(width: 8),
         Text(
           title,
           style: const TextStyle(
-            color: Color(0xFF38BDF8),
+            color: Color(0xFF2563EB),
             fontWeight: FontWeight.bold,
             fontSize: 13,
             letterSpacing: 0.5,
@@ -899,29 +915,29 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
     final controller = _controllers[code] ?? TextEditingController();
     final isRecording = _activeRecordingCode == code;
 
-    Color borderColor = const Color(0xFF1E293B);
+    Color borderColor = const Color(0xFFE2E8F0);
     Color statusColor = const Color(0xFF64748B);
     String statusText = 'PENDING';
 
     if (isCarriedForward) {
-      borderColor = const Color(0xFF10B981).withValues(alpha: 0.5);
-      statusColor = const Color(0xFF10B981);
+      borderColor = const Color(0xFF059669).withValues(alpha: 0.5);
+      statusColor = const Color(0xFF059669);
       statusText = 'PASSED (LOCKED)';
     } else if (widget.isReadOnly) {
       borderColor = isFailedFromPrev
-          ? const Color(0xFFEF4444).withValues(alpha: 0.6)
-          : const Color(0xFF10B981).withValues(alpha: 0.5);
+          ? const Color(0xFFDC2626).withValues(alpha: 0.6)
+          : const Color(0xFF059669).withValues(alpha: 0.5);
       statusColor = isFailedFromPrev
-          ? const Color(0xFFEF4444)
-          : const Color(0xFF10B981);
+          ? const Color(0xFFDC2626)
+          : const Color(0xFF059669);
       statusText = isFailedFromPrev ? 'OUT OF SPEC (LOCKED)' : 'SUBMITTED (LOCKED)';
     } else if (isFailedFromPrev) {
-      borderColor = const Color(0xFFEF4444);
-      statusColor = const Color(0xFFEF4444);
+      borderColor = const Color(0xFFDC2626);
+      statusColor = const Color(0xFFDC2626);
       statusText = 'FAILED — RETRY';
     } else if (controller.text.isNotEmpty) {
       borderColor = const Color(0xFF2563EB);
-      statusColor = const Color(0xFF38BDF8);
+      statusColor = const Color(0xFF2563EB);
       statusText = 'FILLED';
     }
 
@@ -929,9 +945,16 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFF0F172A),
+        color: Colors.white,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: borderColor, width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -942,7 +965,7 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
                 child: Text(
                   '$code — $name',
                   style: const TextStyle(
-                    color: Colors.white,
+                    color: Color(0xFF0F172A),
                     fontWeight: FontWeight.bold,
                     fontSize: 14,
                   ),
@@ -956,13 +979,13 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFEF4444).withValues(alpha: 0.2),
+                    color: const Color(0xFFDC2626).withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: const LocalizedText(
                     'CRITICAL',
                     style: TextStyle(
-                      color: Color(0xFFEF4444),
+                      color: Color(0xFFDC2626),
                       fontSize: 9,
                       fontWeight: FontWeight.bold,
                     ),
@@ -971,7 +994,7 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: statusColor.withValues(alpha: 0.15),
+                  color: statusColor.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
@@ -988,7 +1011,7 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
           const SizedBox(height: 4),
           Text(
             _formatSpecSubtitle(param),
-            style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+            style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
           ),
           const SizedBox(height: 10),
 
@@ -1004,8 +1027,8 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
                   ),
                   style: TextStyle(
                     color: isFieldLocked
-                        ? const Color(0xFF10B981)
-                        : Colors.white,
+                        ? const Color(0xFF059669)
+                        : const Color(0xFF0F172A),
                     fontWeight: FontWeight.bold,
                   ),
                   decoration: InputDecoration(
@@ -1013,20 +1036,28 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
                         ? 'Submitted'
                         : 'Enter value (e.g. 25.02)',
                     hintStyle: const TextStyle(
-                      color: Color(0xFF64748B),
+                      color: Color(0xFF94A3B8),
                       fontSize: 13,
                     ),
                     filled: true,
                     fillColor: isFieldLocked
-                        ? const Color(0xFF1E293B).withValues(alpha: 0.5)
-                        : const Color(0xFF1E293B),
+                        ? const Color(0xFFF1F5F9)
+                        : const Color(0xFFF8FAFC),
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 12,
                     ),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide.none,
+                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                    ),
+                    disabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
                     ),
                   ),
                   onChanged: (val) {
@@ -1045,15 +1076,17 @@ class _PieceEntryFormScreenState extends State<PieceEntryFormScreen> {
                     : () => _recordVoiceForField(code, param),
                 style: IconButton.styleFrom(
                   backgroundColor: isRecording
-                      ? const Color(0xFFEF4444)
+                      ? const Color(0xFFDC2626)
                       : (isFieldLocked
-                            ? const Color(0xFF334155)
+                            ? const Color(0xFFE2E8F0)
                             : const Color(0xFF2563EB)),
+                  disabledBackgroundColor: const Color(0xFFE2E8F0),
                   padding: const EdgeInsets.all(12),
                 ),
-                icon: isRecording
-                    ? const Icon(Icons.stop_rounded, color: Colors.white)
-                    : const Icon(Icons.mic_rounded, color: Colors.white),
+                icon: Icon(
+                  isRecording ? Icons.stop_rounded : Icons.mic_rounded,
+                  color: isFieldLocked ? const Color(0xFF94A3B8) : Colors.white,
+                ),
               ),
             ],
           ),

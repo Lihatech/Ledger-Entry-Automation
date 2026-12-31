@@ -130,7 +130,9 @@ class TemplateListCreateView(generics.ListCreateAPIView):
                 Q(machine__plant_id=self.request.user.plant_id)
             ).distinct()
         inspection_type = self.request.query_params.get('type')
-        if inspection_type:
+        if inspection_type and inspection_type.lower() == 'all':
+            pass
+        elif inspection_type:
             qs = qs.filter(inspection_type=inspection_type)
         else:
             user_role = str(getattr(self.request.user, 'role', '') or '').lower()
@@ -147,12 +149,15 @@ class TemplateListCreateView(generics.ListCreateAPIView):
         from urllib.parse import unquote
         part_number = unquote(self.kwargs['part_number'])
         part = Part.objects.get(part_number=part_number)
+        template_name = (serializer.validated_data.get('name') or '').strip()
+        effective_type = serializer.validated_data['inspection_type']
+        if template_name.lower() == 'final inspection':
+            effective_type = InspectionTemplate.InspectionType.FINAL
         # Auto-increment version
         last_version = InspectionTemplate.objects.filter(
             part=part,
-            inspection_type=serializer.validated_data['inspection_type']
+            inspection_type=effective_type,
         ).count()
-        template_name = (serializer.validated_data.get('name') or '').strip()
         operation_key = None
         if template_name:
             sibling = InspectionTemplate.objects.filter(
@@ -166,6 +171,7 @@ class TemplateListCreateView(generics.ListCreateAPIView):
             'part': part,
             'created_by': self.request.user,
             'version': last_version + 1,
+            'inspection_type': effective_type,
         }
         # Existing clients do not send a machine. Preserve their behavior by
         # assigning the part's current primary machine automatically.

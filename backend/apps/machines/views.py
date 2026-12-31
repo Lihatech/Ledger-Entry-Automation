@@ -238,7 +238,7 @@ class PlantListCreateView(generics.ListCreateAPIView):
     def get_permissions(self):
         if self.request.method == 'POST':
             return [HasAccess('quality.machines.manage')]
-        return [HasAccess(('inventory.manage', *OPERATIONAL_READ))]
+        return [HasAccess(('inventory.manage', 'oee.view', *OPERATIONAL_READ))]
 
 
 class PlantDetailView(generics.RetrieveUpdateDestroyAPIView):
@@ -279,7 +279,7 @@ class MachineListCreateView(generics.ListCreateAPIView):
     def get_permissions(self):
         if self.request.method == 'POST':
             return [HasAccess('quality.machines.manage')]
-        return [HasAccess(('inventory.manage', *OPERATIONAL_READ))]
+        return [HasAccess(('inventory.manage', 'oee.view', *OPERATIONAL_READ))]
 
 
 class MachineDetailView(generics.RetrieveUpdateDestroyAPIView):

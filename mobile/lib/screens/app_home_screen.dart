@@ -25,6 +25,9 @@ import 'run_chart_screen.dart';
 import 'pdi_report_screen.dart';
 import 'my_po_orders_screen.dart';
 import 'downtime_reports_screen.dart';
+import 'master_parameters_screen.dart';
+import 'daily_production_reports_screen.dart';
+import 'oee_report_screen.dart';
 import '../services/app_language.dart';
 
 class AppHomeScreen extends StatefulWidget {
@@ -1643,6 +1646,69 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                     iconColor: const Color(0xFFEA580C),
                     onTap: () => Navigator.push(context, MaterialPageRoute(
                       builder: (_) => const DowntimeReportsScreen())),
+                  ),
+                // Master Parameters (controlled via HR module -> Master Database access)
+                if (auth.hasAccess('development.parameters.view') ||
+                    auth.hasAccess('development.parameters.manage'))
+                  _buildSoftPastelCard(
+                    title: language.isMarathi ? 'मास्टर पॅरामीटर्स' : 'Master Parameters',
+                    description: language.isMarathi
+                        ? 'मशीन, पार्ट, ऑपरेशन, पॅरामीटर्स आणि DCR मोबाईलवरून मॅनेज करा'
+                        : 'Manage machines, parts, operations, parameters & DCRs',
+                    icon: Icons.tune_rounded,
+                    bgColor: const Color(0xFFECFEFF),
+                    borderColor: const Color(0xFFA5F3FC),
+                    iconColor: const Color(0xFF0891B2),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const MasterParametersScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                // Daily Production Reports (controlled via HR module -> Production access)
+                if (auth.hasAccess('production.daily.view') ||
+                    auth.hasAccess('production.daily.manage'))
+                  _buildSoftPastelCard(
+                    title: language.isMarathi ? 'दैनिक प्रोडक्शन रिपोर्ट्स' : 'Daily Production',
+                    description: language.isMarathi
+                        ? 'दैनिक उत्पादन, पास/फेल, PDF/CSV रिपोर्ट्स आणि डिलीट व्यवस्थापित करा'
+                        : 'View daily output, rejections, PDF/CSV exports & manage entries',
+                    icon: Icons.bar_chart_rounded,
+                    bgColor: const Color(0xFFFFF7ED),
+                    borderColor: const Color(0xFFFFEDD5),
+                    iconColor: const Color(0xFFEA580C),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const DailyProductionReportsScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                // OEE Report (controlled via HR module -> OEE Report access)
+                if (auth.hasAccess('oee.view') ||
+                    auth.hasAccess('quality.analytics.view'))
+                  _buildSoftPastelCard(
+                    title: language.isMarathi ? 'OEE रिपोर्ट' : 'OEE Report',
+                    description: language.isMarathi
+                        ? 'उपलब्धता, कामगिरी, गुणवत्ता, ट्रेंड चार्ट आणि Excel डाउनलोड करा'
+                        : 'Availability, performance, quality, trend chart & Excel export',
+                    icon: Icons.insights_rounded,
+                    bgColor: const Color(0xFFECFDF5),
+                    borderColor: const Color(0xFFA7F3D0),
+                    iconColor: const Color(0xFF059669),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const OeeReportScreen(),
+                        ),
+                      );
+                    },
                   ),
               ],
             ),

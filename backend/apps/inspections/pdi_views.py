@@ -200,10 +200,10 @@ class PDIFinalOptionsView(APIView):
             InspectionTemplate.objects.select_related('part', 'part__machine', 'machine')
             .prefetch_related('parameters')
             .filter(
+                Q(inspection_type='final') | Q(name__iexact='final inspection'),
                 is_active=True,
                 is_published=True,
                 status='approved',
-                inspection_type='final',
                 part__is_active=True,
             )
             .order_by('part__part_number', 'operation_number', 'name')
