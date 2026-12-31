@@ -517,7 +517,7 @@ class MonthlyOEEReportView(APIView):
     Generates and returns the Monthly OEE Excel Report.
     """
     permission_classes = [HasAccess]
-    access_key = ('oee.view', 'quality.analytics.view')
+    access_key = 'oee.view'
 
     def get(self, request):
         import calendar
@@ -600,7 +600,7 @@ class OEEDataAPIView(APIView):
     Returns the calculated OEE data in JSON format for the frontend viewer.
     """
     permission_classes = [HasAccess]
-    access_key = ('oee.view', 'quality.analytics.view')
+    access_key = 'oee.view'
 
     def get(self, request):
         from datetime import date, datetime, timedelta
