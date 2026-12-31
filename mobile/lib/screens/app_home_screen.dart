@@ -1359,6 +1359,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                       ),
 
                       // Operator Card 3: Daily Production Report (Form F19)
+                      if (auth.hasAccess('production.daily.manage'))
                       _buildSoftPastelCard(
                         title: language.isMarathi ? 'डेली प्रॉडक्शन रिपोर्ट' : 'Daily Production Report',
                         description:
@@ -1379,6 +1380,8 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                       ),
 
                       // Operator Card 4: JH-Inspection (Autonomous Maintenance Checklist)
+                      if (auth.hasAccess('production.jh.view') ||
+                          auth.hasAccess('production.jh.submit'))
                       _buildSoftPastelCard(
                         title: language.isMarathi ? 'JH इन्स्पेक्शन' : 'JH-Inspection',
                         description: language.isMarathi
@@ -1399,6 +1402,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                       ),
 
                       // Operator Card 5: Document Control
+                      if (auth.hasAccess('document.view'))
                       _buildSoftPastelCard(
                         title: language.isMarathi ? 'डॉक्युमेंट कंट्रोल' : 'Document Control',
                         description: language.isMarathi
@@ -1419,6 +1423,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                       ),
 
                       // Operator Card 6: Task Manager
+                      if (auth.hasAccess('tasks.view'))
                       _buildSoftPastelCard(
                         title: language.isMarathi ? 'टास्क मॅनेजर' : 'Task Manager',
                         description: language.isMarathi
@@ -1578,6 +1583,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                       ),
 
                       // Inspector / Supervisor Card 5: Document Control
+                      if (auth.hasAccess('document.view'))
                       _buildSoftPastelCard(
                         title: language.isMarathi ? 'डॉक्युमेंट कंट्रोल' : 'Document Control',
                         description: language.isMarathi
@@ -1598,6 +1604,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                       ),
 
                       // Inspector / Supervisor Card 6: Task Manager
+                      if (auth.hasAccess('tasks.view'))
                       _buildSoftPastelCard(
                         title: language.isMarathi ? 'टास्क मॅनेजर' : 'Task Manager',
                         description: language.isMarathi
@@ -1648,8 +1655,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                       builder: (_) => const DowntimeReportsScreen())),
                   ),
                 // Master Parameters (controlled via HR module -> Master Database access)
-                if (auth.hasAccess('development.parameters.view') ||
-                    auth.hasAccess('development.parameters.manage'))
+                if (auth.hasAccess('development.parameters.view'))
                   _buildSoftPastelCard(
                     title: language.isMarathi ? 'मास्टर पॅरामीटर्स' : 'Master Parameters',
                     description: language.isMarathi
@@ -1669,8 +1675,7 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                     },
                   ),
                 // Daily Production Reports (controlled via HR module -> Production access)
-                if (auth.hasAccess('production.daily.view') ||
-                    auth.hasAccess('production.daily.manage'))
+                if (auth.hasAccess('production.daily.view'))
                   _buildSoftPastelCard(
                     title: language.isMarathi ? 'दैनिक प्रोडक्शन रिपोर्ट्स' : 'Daily Production',
                     description: language.isMarathi
@@ -1689,9 +1694,8 @@ class _AppHomeScreenState extends State<AppHomeScreen>
                       );
                     },
                   ),
-                // OEE Report (controlled via HR module -> OEE Report access)
-                if (auth.hasAccess('oee.view') ||
-                    auth.hasAccess('quality.analytics.view'))
+                // OEE Report (controlled strictly via HR module -> oee.view checkbox)
+                if (auth.hasAccess('oee.view'))
                   _buildSoftPastelCard(
                     title: language.isMarathi ? 'OEE रिपोर्ट' : 'OEE Report',
                     description: language.isMarathi
