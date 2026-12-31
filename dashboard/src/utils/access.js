@@ -45,7 +45,7 @@ export function canOpenPath(user, path) {
     ['/reports/daily-production', ['production.daily.view']],
     ['/reports/downtime', ['production.downtime.view']],
     ['/production', ['production.daily.view', 'production.downtime.view', 'production.jh.view']],
-    ['/reports/oee', ['oee.view', 'quality.analytics.view']],
+    ['/reports/oee', ['oee.view']],
     ['/reports/setup-approval', ['quality.setup.view']],
     ['/reports/run-chart', ['quality.reports.view']],
     ['/reports', ['quality.reports.view']],
