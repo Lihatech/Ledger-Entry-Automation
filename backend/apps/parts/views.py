@@ -1,6 +1,6 @@
 import logging
 from decimal import Decimal
-from django.db.models import Q
+from django.db.models import Max, Q
 from django.utils import timezone
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
@@ -691,11 +691,24 @@ def _sync_operator_parameter(template, param, send_to_operator, user, previous_n
         return
 
     if not hourly_tmpl:
+        hourly_op_num = template.operation_number or 10
+        if InspectionTemplate.objects.filter(
+            part=template.part,
+            inspection_type=InspectionTemplate.InspectionType.HOURLY,
+            version=1,
+            operation_number=hourly_op_num,
+        ).exists():
+            max_op = InspectionTemplate.objects.filter(
+                part=template.part,
+                inspection_type=InspectionTemplate.InspectionType.HOURLY,
+                version=1,
+            ).aggregate(m=Max('operation_number'))['m'] or 0
+            hourly_op_num = max_op + 10
         create_kwargs = dict(
             part=template.part,
             machine=template.machine,
             name=template.name,
-            operation_number=template.operation_number,
+            operation_number=hourly_op_num,
             cycle_time_mins=template.cycle_time_mins,
             inspection_type=InspectionTemplate.InspectionType.HOURLY,
             version=1,
