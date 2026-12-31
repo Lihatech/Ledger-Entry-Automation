@@ -1,222 +1,250 @@
-# Inspection Hub — Voice-Driven Machine Inspection, Jishu Hozen (JH) & Ledger Automation System
+# Inspection Hub — Manufacturing Quality, Production & Ledger Automation
 
-An enterprise-grade, real-time quality control, autonomous maintenance, and ledger automation platform designed for modern manufacturing floors (IATF 16949 / ISO 9001 compliant).
+An end-to-end quality control, production tracking, autonomous maintenance, and shopfloor automation platform built for manufacturing plants (IATF 16949 / ISO 9001 workflows).
 
-Operators record physical part measurements hands-free using voice recognition powered by **Faster-Whisper (CTranslate2)**, conduct daily **Jishu Hozen (JH)** autonomous maintenance checklists, access **Controlled Quality Documents (L1:L4 SOPs)**, and communicate via real-time shopfloor messaging—all fully synchronized between the **Flutter Android Mobile App** and the **React Vite Supervisor Dashboard**.
+Operators record part measurements hands-free using **Faster-Whisper** voice recognition, submit **Jishu Hozen (JH)** autonomous maintenance checklists, log **Daily Production** and **Downtime**, view **PDI / Run Chart / Setup Approval** reports, and collaborate via real-time messaging—fully synchronized between the **Flutter Mobile App** and the **React Supervisor Dashboard**.
 
-> **Architecture Note:** As of September 2026, the system runs on a **PostgreSQL-only** database architecture. MongoDB was fully deprecated and all inspection data is now stored using PostgreSQL JSONB fields.
+> **Database Architecture:** PostgreSQL-only (inspection readings, voice logs, and report snapshots are stored in PostgreSQL JSONB fields). MongoDB has been fully removed.
 
 ---
 
-## 🏗️ High-Level System Architecture
+## Live Demo
+
+- **Dashboard URL:** [https://dashboard-production-6c50126c.up.railway.app/login](https://dashboard-production-6c50126c.up.railway.app/login)
+- **Demo Username:** `admin`
+- **Demo Password:** `test123`
+
+> **Tip:** Log in as `admin` to explore HR Access Control, Production Module, Quality Analyzer, Master Database, Document Control, PPC, Inventory, and real-time Messaging.
+
+---
+
+## Screenshots
+
+### HR & Personnel Directory
+![HR and Personnel Directory](DOC/screenshots/hr-access-control.png)
+
+### User & Role Management
+![User and Role Management](DOC/screenshots/user-management.png)
+
+### Production Module
+![Production Module](DOC/screenshots/production-module.png)
+
+### Quality Analyzer
+![Quality Analyzer](DOC/screenshots/quality-analyzer.png)
+
+### Master Database & Parameters Builder
+![Master Parameters](DOC/screenshots/master-parameters.png)
+
+### Document Control (L1–L4 & DCR)
+![Document Control](DOC/screenshots/document-control.png)
+
+---
+
+## System Architecture
 
 ```mermaid
 flowchart TB
-    subgraph Clients["Shopfloor Clients"]
-        Mobile["📱 Operator & Inspector App\n(Flutter Android APK: Inspection_Hub.apk)"]
-        Dashboard["🖥️ Manager & Supervisor Dashboard\n(React 19 + Vite)"]
+    subgraph Clients["Clients"]
+        Mobile["Flutter Mobile App\n(Android APK, English + Marathi, Light Theme)"]
+        Dashboard["React 19 + Vite 8 Dashboard\n(Web Control Center)"]
     end
 
-    subgraph Server["Backend & Realtime Infrastructure (Railway / ASGI)"]
-        API["⚙️ Django REST API 6.0\n(Python 3.12+)"]
-        ASGI["⚡ Daphne / ASGI Server\n(WebSockets for Live Inspection & Chat)"]
-        Whisper["🎙️ Faster-Whisper STT Engine\n(CTranslate2 int8 CPU Cache)"]
-        JHParser["📋 JH Checklist Parser Engine\n(Excel/PDF Hindi & English Unicode)"]
-        DocEngine["📑 Document Control & DCR Engine\n(Cloudinary & ISO Lifecycle)"]
+    subgraph Backend["Backend & Realtime (Railway / ASGI)"]
+        API["Django 6 + DRF API\n(14 Modular Apps)"]
+        ASGI["Daphne / Django Channels\n(WebSockets: Live Inspections, PPC & Chat)"]
+        Whisper["Faster-Whisper STT\n(Voice-to-Measurement Engine)"]
+        Scheduler["In-App Workers\n(Daily S3 Backup & Reminders)"]
     end
 
-    subgraph Data["Persistence & Messaging"]
-        Postgres[("🐘 PostgreSQL\nAll Data: Master Records, Auth, JH Checklists,\nInspection Sessions & Voice Logs (JSONB)")]
-        Redis[(🔴 Redis\nJob Cache & Channels Layer)]
+    subgraph Storage["Data, Media & Messaging"]
+        Postgres[("PostgreSQL\nMaster Data, Auth, Inspections (JSONB), JH, POs")]
+        Redis[("Redis\nChannels Layer & Cache")]
+        S3[("S3-Compatible Storage\nMedia Uploads + Daily DB Backups")]
+        FCM["Firebase Cloud Messaging\nPush Notifications"]
     end
 
-    Mobile -->|Audio & REST| API
-    Mobile -->|WSS Realtime Chat| ASGI
-    Mobile -->|Async Voice Job| Whisper
-    Whisper --> API
+    Mobile -->|REST + Audio| API
+    Mobile -->|WSS| ASGI
+    Dashboard -->|REST + WSS| ASGI
+    API --> Whisper
     API --> Postgres
-    API --> JHParser
-    API --> DocEngine
+    API --> S3
     ASGI <--> Redis
-    Dashboard <-->|REST + WebSockets| ASGI
+    Scheduler --> S3
+    API --> FCM
 ```
 
 ---
 
-## 🔑 Default Test Credentials
+## Modules Overview
 
-For quick evaluation both locally and on live cloud environments:
-
-### 🌐 Live Production / Local Credentials
-For security reasons, production and local credentials are not published in this repository. 
-
-- **Live Production:** Please contact your system administrator to provision your role-based accounts (Admin, Supervisor, Inspector, or Operator).
-- **Local Development:** Run `python backend/create_test_users.py` to seed your local database with default test accounts.
-
----
-
-## 🌟 Major System Modules
-
-### 1. 📋 Jishu Hozen (Autonomous Maintenance - Form QF/MF-08)
-* **Official Master Template Generation:** Auto-generates standard Form QF/MF-08 blank Excel workbooks (.xlsx) with machine code, ISO warning badges, and pre-filled standards.
-* **Multi-Lingual Checklist Parser:** Ingests Excel and PDF checklists with full support for pure Hindi Unicode and English. Automatically detects tool types (`VISUAL`, `TOOL`), actions (`Clean`, `Lubricate`, `Retighten`), and safety ranks (`A`, `B`, `C`).
-* **Machine-Wise Checklist Isolation:** Strict machine-scoped checklists. Each machine can maintain its own isolated checklist version while machines without custom checklists safely inherit factory defaults.
-* **Atomic Version Control:** Checklists follow strict monotonic versioning (`v1` $\rightarrow$ `v2`) with deactivation of old items and atomic rollback/restore.
-* **Shopfloor Shift Execution:** Operators record shift evaluations (`OK`, `NOT_OK`, `CORRECTED`) with automatic health calculation (`ALL_OK`, `HAS_ISSUES`, `CORRECTED`) and idempotent resubmission protection.
-* **31-Day Compliance Matrix:** Monthly grid plotting each day × shift (8-hour 3-shift or 12-hour 2-shift layouts).
-* **Official Excel Export:** Exports official Form QF/MF-08 monthly workbooks complete with ISO badges (`BREAK DOWN`, `ACCIDENT`, `DEFECT`), step status, and standard visual symbols (`✓`, `✕`, `⊗`).
-
-### 2. 📑 Controlled Quality Document Register (L1 : L4)
-* **ISO 9001 / IATF 16949 Hierarchy:**
-  * **L1:** Quality Manuals (Company Policies & Apex Manual)
-  * **L2:** Standard Operating Procedures (SOPs / QSP)
-  * **L3:** Work Instructions (Machine & Quality Check Instructions)
-  * **L4:** Forms & Records (Templates, DCRs & Formats)
-* **Document Lifecycle Workflow:** `Draft` $\rightarrow$ `Under Review` $\rightarrow$ `Awaiting Approval` $\rightarrow$ `Approved` (Active Master) $\rightarrow$ `Obsolete`.
-* **Document Change Request (DCR):** Built-in change request system for requesting revisions and tracking change reasons.
-* **Dedicated Status Tracking:** The Document Register features a dedicated, color-coded **Status** column (`Draft`, `Under Review`, `Approved`, `Obsolete`), separating document lifecycle state from action buttons (`DCR`, `Download`).
-* **Mobile Document Viewing & Downloading:** Android 11+ intent queries package visibility, encrypted JWT token authentication, and direct in-app download fallback for shopfloor operators.
-
-### 3. 🎙️ First-Piece Voice-Driven Inspection
-* **Hands-Free Shopfloor Entry:** Operators speak dimensional and visual measurements hands-free. Powered by **Faster-Whisper (CTranslate2)** with local CPU int8 model caching.
-* **Multi-Rule Parameter Tolerance Validation:**
-  * **Range:** `Lower Limit <= Measured Value <= Upper Limit`
-  * **Visual:** Validates binary standards (`OK`/`NOT_OK`, `PASS`/`REJECT`).
-  * **Min / Max Limits:** Validates surface roughness ($\le 0.8 \mu m$) or minimum wall thickness.
-* **Corrective Retrials (1ST PC #1, #2, #3):** Automatic re-measuring and logging for failed parameters with setup approval workflows.
-* **Live WebSocket Broadcast:** Instant Out-of-Control (OOC) alerts and progress bars streamed to the supervisor dashboard.
-
-### 4. 💬 Shopfloor Messaging & Real-Time Communication
-* **Cross-Platform Sync:** Web Dashboard and Flutter Mobile App connect to unified WebSockets (`/ws/messaging/`).
-* **Feature Set:** Direct 1-on-1 chats, group creation, unread count badges, read receipts (`✓✓`), typing indicators, file/image attachments, and presence tracking.
-* **Secure Storage Integration:** Uses Android's `EncryptedSharedPreferences` aligned with `ApiService` token storage for seamless authentication.
-
-### 5. 📏 Gauge Calibration & Tool Management
-* Tracks factory measuring instruments, vernier calipers, micrometers, and gauges.
-* Monitors calibration cycles, overdue warnings, and calibration certificate attachments.
+| Module | Dashboard | Mobile | Key Capabilities |
+|---|:---:|:---:|---|
+| **HR & Access Control** | ✅ | Enforced | Account registry, role bundles, per-user grants/denials, shift assignments |
+| **Master Database / Parameters** | ✅ | ✅ | Machine → Part → Operation → Product/Process params, Visual specs, bulk entry, review/approve lock & DCRs |
+| **1st Piece & Hourly Inspection** | ✅ | ✅ | Voice-driven entry (Faster-Whisper), tolerance checks, corrective retrials, setup approval |
+| **Live Daily Report (Form F02)** | ✅ | ✅ | Real-time WebSocket inspection feed & live shift monitoring |
+| **Daily Production Reports (Form F19)** | ✅ | ✅ | Shift output, target achievement %, CR/MR/RW rejections, PDF/CSV export, delete (manage perm) |
+| **Downtime Reports (Form QF/MF-06)** | ✅ | ✅ | Category-wise downtime minutes, consolidated reports & exports |
+| **JH-Inspection (Form QF/MF-08)** | ✅ | ✅ | Autonomous maintenance checklists, Hindi/English parser, 31-day compliance matrix, Excel export |
+| **OEE Report** | ✅ | ✅ | Availability/Performance/Quality KPIs, All Machines, dynamic shifts, operator name, Excel `.xlsx` export |
+| **PDI / Final Inspection** | ✅ | ✅ | Five-job pre-dispatch inspection reports synced with `Final Inspection` operations |
+| **Run Chart** | ✅ | ✅ | Piece-by-piece critical parameter tracking & PDF export |
+| **Gauge Calibration** | ✅ | — | Equipment registry, calibration schedules, results & overdue alerts |
+| **Document Control (L1–L4)** | ✅ | ✅ | Quality manuals, SOPs, work instructions, approval workflow & DCRs |
+| **Development** | ✅ | — | Drawings & Control Plans management |
+| **PPC / PO Manager & Marketing** | ✅ | My PO Orders | Production orders, phase routing, partial handovers, delivery tracking |
+| **Inventory & Store** | ✅ | — | Stock receipts, reconciliation & part-grouped inventory |
+| **Task Manager** | ✅ | ✅ | Task allocation, accept/complete workflow, attachments & notifications |
+| **Messaging** | ✅ | ✅ | 1-on-1 and group chats, read receipts, typing indicators & attachments |
+| **Support / Bug Reports** | ✅ | ✅ | Issue reporting with screenshots stored on S3 |
 
 ---
 
-## 📱 Mobile App (Android APK)
+## HR Access Control
 
-The compiled, production-ready release APK is provided via GitHub Releases:
-* **File:** Download `Inspection_Hub.apk` from the **[Releases](../../releases)** page.
-* **Target Backend:** Connected to Railway production API (`https://backend-production-343b4.up.railway.app/api`).
-* **Android Support:** Android 8.0 through Android 14+ (API levels 26 to 34+).
+Permissions are managed centrally in **HR → Manage Roles / User Access** (`backend/apps/users/access.py`) and enforced across Backend, Dashboard (`dashboard/src/utils/access.js`), and Mobile (`mobile/lib/screens/app_home_screen.dart`).
 
-### To Install on Android:
-1. Download `Inspection_Hub.apk` from the GitHub Releases page to your phone.
-2. Open the file in your phone's File Manager and tap **Install** (Allow *"Install unknown apps"* if prompted).
-3. Log in with your assigned credentials.
-
----
-
-## 🛠️ Technology Stack
-
-| Layer | Technology | Details |
-|---|---|---|
-| **Backend Framework** | Django 6.0 + Django REST Framework | Python 3.12, modular app architecture |
-| **Realtime Server** | Daphne + Django Channels | ASGI WebSockets for live feed & messaging |
-| **Speech-to-Text** | Faster-Whisper (CTranslate2) | CPU int8 quantization with pre-warmed `.hf_cache` |
-| **Database** | PostgreSQL (with JSONB) | All data — master records, auth, JH checklists, inspection sessions & voice logs stored in JSONB fields with GIN indexes |
-| **Cache & Broker** | Redis | Channel layer for WebSockets and async jobs |
-| **Supervisor Web** | React 19 + Vite | Recharts, Lucide Icons, Pure CSS design tokens |
-| **Shopfloor Mobile** | Flutter 3.x (Dart) | Material 3 dark-mode UI, secure storage |
-| **Cloud Hosting** | Railway | 24/7 cloud backend deployment |
+**9 Access Groups:**
+- **Common Access** — Messages, Documents, Tasks, Support/Issues
+- **Production** — Daily Production & JH Reports (`production.view`, `production.manage`)
+- **Downtime Reports (Web & Mobile)** — `production.downtime.view`, `production.downtime.manage`
+- **Quality Analyzer** — Quality reports/analysis, **OEE Report (`oee.view`, isolated strictly)**, Calibration
+- **Master Database** — `master_database.view`, `master_database.manage` (auto-grants required part/machine/template/parameter manage actions)
+- **Development** — Drawings & Control Plans
+- **Users and Roles** — HR & account administration
+- **Inventory Management** — View & manage store inventory
+- **Purchase Order Management** — PO Manager view & manage
 
 ---
 
-## 📂 Repository Layout
+## Technology Stack
 
-```
-Ledger_entry_automation/
-├── Inspection_Hub.apk         # Compiled production Android Release APK
-├── backend/                   # Django REST & ASGI Server
+| Layer | Technology |
+|---|---|
+| **Backend** | Django 6.0, Django REST Framework, Python 3.12+ |
+| **Realtime** | Daphne + Django Channels + Redis |
+| **Database** | PostgreSQL (with JSONB) |
+| **Voice STT** | Faster-Whisper (CTranslate2 CPU int8) |
+| **Storage & Backups** | S3-compatible object storage (media uploads + automated daily DB backup thread) |
+| **Dashboard** | React 19, Vite 8, React Router 7, Recharts, Lucide React, Axios, Sentry |
+| **Mobile** | Flutter (Dart SDK ^3.12), Provider, Secure Storage, Firebase Messaging (FCM), Sentry |
+| **Hosting & CI/CD** | Railway (Backend, Postgres, Redis, Dashboard, S3 buckets) + GitHub Actions |
+
+---
+
+## Repository Layout
+
+```text
+Ledger-Entry-Automation/
+├── backend/
 │   ├── apps/
-│   │   ├── users/             # Auth, JWT, Roles & Permissions
-│   │   ├── machines/          # Factory, Plant & Machine metadata
-│   │   ├── parts/             # Parts, templates & engineering tolerances
-│   │   ├── inspections/       # JH Inspection, First-Piece sessions, Excel generator
-│   │   │                      # (inspection data stored in PostgreSQL JSONB)
-│   │   ├── document_control/  # L1-L4 Quality SOPs, DCRs & approval workflows
-│   │   ├── messaging/         # WebSockets, chat conversations & presence
-│   │   ├── calibration/       # Instrument calibration tracking
-│   │   ├── voice/             # Faster-Whisper engine, number parser & VoiceLog model
-│   │   ├── analytics/         # OEE, downtime & parameter analytics
-│   │   └── dashboard/         # WebSocket consumers & live analytics
-│   ├── test_jh_flow.py        # 61-test automated JH inspection test suite
+│   │   ├── analytics/          # OEE, run chart & inspection analytics
+│   │   ├── calibration/        # Instruments & calibration schedules
+│   │   ├── dashboard/          # WebSocket consumers & daily S3 backup scheduler
+│   │   ├── document_control/   # L1–L4 documents, approvals & DCRs
+│   │   ├── inspections/        # 1st Piece, Hourly, PDI, JH, DPR, Downtime & PDF/Excel exports
+│   │   ├── inventory/          # Store inventory & reconciliation
+│   │   ├── machines/           # Factories, plants, shifts & machines
+│   │   ├── messaging/          # Real-time WebSocket chat
+│   │   ├── parts/              # Parts, operations, templates, parameters & template DCRs
+│   │   ├── purchase/           # PO Manager, PPC routing & Marketing orders
+│   │   ├── support/            # Bug reports & mobile update endpoint
+│   │   ├── tasks/              # Task allocation & tracking
+│   │   ├── users/              # Auth, JWT, HR roles & access control
+│   │   └── voice/              # Faster-Whisper transcription & parsing
+│   ├── config/                 # Django settings, ASGI/WSGI, URLs & email backend
 │   ├── manage.py
 │   └── requirements.txt
-├── dashboard/                 # React 19 + Vite Web Application
-│   ├── src/
-│   │   ├── pages/             # Document Register, JH Matrix, Analytics, Chat
-│   │   ├── components/        # Layout, modals, badges, viewers
-│   │   └── api/               # Axios services & API endpoints
-│   └── package.json
-├── mobile/                    # Flutter Mobile Application
-│   ├── lib/
-│   │   ├── screens/           # JH Checklist, Operator Home, Inspector Terminal, Chat
-│   │   ├── services/          # ApiService, MessagingService, DocumentControlService
-│   │   └── providers/         # Auth, Inspection, Messaging state management
-│   ├── android/               # Native Android configurations & Manifest
-│   └── pubspec.yaml
-└── DOC/                       # Internal architecture & migration documentation
+├── dashboard/                  # React 19 + Vite 8 web app
+│   ├── src/pages/              # Module hubs & report screens
+│   ├── src/components/         # Reusable layouts, modals & widgets
+│   ├── src/api/                # Axios API clients
+│   └── src/utils/access.js     # Route & permission gating
+├── mobile/                     # Flutter mobile app (Android/iOS/Web)
+│   ├── lib/screens/            # Floor inspection, DPR, OEE, Master Params, JH, Tasks, Chat
+│   ├── lib/widgets/            # Reusable forms & Master Parameters sheets
+│   ├── lib/services/           # REST, WebSocket, Marathi localization & update services
+│   └── lib/providers/          # Auth, Company, Inspection & Messaging state
+├── playwright-tests/           # Browser automation scripts
+├── DOC/                        # Technical plans, audits & screenshots
+└── .github/workflows/          # CI backend tests, APK builds & deployment workflows
 ```
 
 ---
 
-## 🧪 Running Automated Tests
+## Local Development Setup
 
-### Jishu Hozen (JH) 61-Test Verification Suite:
-The backend includes a comprehensive, isolated end-to-end test suite verifying the complete JH lifecycle across 10 distinct phases:
-```bash
-cd backend
-venv\Scripts\python.exe test_jh_flow.py
-```
-*Expected Result:* `TEST SUMMARY: 61 Passed, 0 Failed (Total: 61)`
-
-### Django System Verification:
-```bash
-cd backend
-venv\Scripts\python.exe manage.py check
-```
-
-### Dashboard Production Build Verification:
-```bash
-cd dashboard
-npm run build
-```
-
----
-
-## 🚀 Local Development Setup
-
-### 1. Backend Setup:
+### 1. Backend
 ```bash
 cd backend
 python -m venv venv
-venv\Scripts\activate
+venv\Scripts\activate      # Windows (or: source venv/bin/activate)
 pip install -r requirements.txt
 python manage.py migrate
-python manage.py runserver 0.0.0.0:8000
+python manage.py runserver 0.0.0.0:8000 --noreload
 ```
 
-### 2. Dashboard Setup:
+### 2. Dashboard
 ```bash
 cd dashboard
 npm install
 npm run dev
 ```
 
-### 3. Mobile Setup:
+### 3. Mobile
 ```bash
 cd mobile
 flutter pub get
-flutter run
+flutter run --dart-define=API_BASE_URL=http://localhost:8000/api
+```
+
+### Key Environment Variables (`backend/.env`)
+- **Core:** `SECRET_KEY`, `DEBUG`, `ALLOWED_HOSTS`, `FRONTEND_URL`, `CORS_ALLOWED_ORIGINS`
+- **Database & Cache:** `DATABASE_URL` (or `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`), `USE_REDIS`, `REDIS_URL`
+- **Media Storage (S3):** `AWS_STORAGE_BUCKET_NAME`, `AWS_S3_REGION_NAME`, `AWS_S3_ENDPOINT_URL`, `AWS_S3_ADDRESSING_STYLE`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`
+- **Daily DB Backups (S3):** `BACKUP_ENABLED`, `BACKUP_BUCKET_NAME`, `BACKUP_ENDPOINT_URL`, `BACKUP_ACCESS_KEY_ID`, `BACKUP_SECRET_ACCESS_KEY`, `BACKUP_REGION`, `BACKUP_RETENTION_DAYS`, `BACKUP_HOUR_UTC`
+- **Voice & Observability:** `WHISPER_MODEL`, `WHISPER_BACKEND`, `OPENAI_API_KEY`, `SENTRY_DSN`
+- **Email:** `EMAIL_BACKEND`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL`, `SUPPORT_EMAIL`
+
+*(Never commit real secrets or API keys.)*
+
+---
+
+## Testing & Verification
+
+### Backend Test Suite (matches GitHub Actions CI)
+```bash
+cd backend
+python manage.py test apps
+```
+
+### Dashboard Production Build
+```bash
+cd dashboard
+npm run build
+```
+
+### Mobile Static Analysis
+```bash
+cd mobile
+flutter analyze
 ```
 
 ---
 
-## 📝 License
+## Additional Documentation
+
+- [Railway Deployment Guide](RAILWAY_DEPLOYMENT.md)
+- [AWS S3 Media Storage](AWS_S3_MEDIA_STORAGE.md)
+- [Plant Acceptance Test Plan](PLANT_ACCEPTANCE_TEST_PLAN.md)
+- [Task Management Improvement Plan](DOC/TASK_MANAGEMENT_IMPROVEMENT_PLAN.md)
+- [AI Mailbox Management Plan](DOC/AI_MAILBOX_MANAGEMENT_PLAN.md)
+- [Quick Start Railway](DOC/QUICK_START_RAILWAY.md)
+- [Testing Checklist](DOC/TESTING_CHECKLIST.md)
+
+---
+
+## License
 
 Distributed under the MIT License. See `LICENSE` for more information.
