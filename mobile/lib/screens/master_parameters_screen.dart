@@ -345,15 +345,6 @@ class _MasterParametersScreenState extends State<MasterParametersScreen>
     final t = _selectedTemplate;
     if (t == null) return;
 
-    if (_isApproved) {
-      await _handleRaiseDcr(
-        initialChangeType: existing == null ? 'addition' : 'modification',
-        initialTargetType: isProcess ? 'process' : 'product',
-        initialParam: existing,
-      );
-      return;
-    }
-
     final list = isProcess ? _processParams : _productParams;
     final data = await showParameterFormSheet(
       context,
@@ -386,14 +377,6 @@ class _MasterParametersScreenState extends State<MasterParametersScreen>
     required bool isProcess,
     required Map<String, dynamic> param,
   }) async {
-    if (_isApproved) {
-      await _handleRaiseDcr(
-        initialChangeType: 'deletion',
-        initialTargetType: isProcess ? 'process' : 'product',
-        initialParam: param,
-      );
-      return;
-    }
     final ok = await _confirm(
       'Delete Parameter',
       'Delete ${param['parameter_code']} ${param['parameter_name']}?',
@@ -1084,11 +1067,11 @@ class _MasterParametersScreenState extends State<MasterParametersScreen>
             const SizedBox(height: 6),
             const Row(
               children: [
-                Icon(Icons.lock_outline_rounded, size: 14, color: Color(0xFF0369A1)),
+                Icon(Icons.verified_outlined, size: 14, color: Color(0xFF0369A1)),
                 SizedBox(width: 4),
                 Expanded(
                   child: Text(
-                    'Approved & locked. Any change opens a DCR (Form DKI/MR/F/05).',
+                    'Approved · Changes save directly to the database.',
                     style: TextStyle(fontSize: 11.5, color: Color(0xFF0369A1), fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -1123,13 +1106,11 @@ class _MasterParametersScreenState extends State<MasterParametersScreen>
                       onPressed: () => _handleAddOrEditParam(isProcess: isProcess),
                       icon: const Icon(Icons.add_rounded, size: 18),
                       label: LocalizedText(
-                        _isApproved
-                            ? 'Request New via DCR'
-                            : (isProcess ? 'Add Process Param' : 'Add Parameter'),
+                        isProcess ? 'Add Process Param' : 'Add Parameter',
                       ),
                     ),
                   ),
-                  if (!isProcess && !_isApproved) ...[
+                  if (!isProcess) ...[
                     const SizedBox(width: 8),
                     OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
@@ -1220,13 +1201,13 @@ class _MasterParametersScreenState extends State<MasterParametersScreen>
               ),
               if (canManage) ...[
                 IconButton(
-                  tooltip: _isApproved ? 'Request Edit (DCR)' : 'Edit',
+                  tooltip: 'Edit',
                   onPressed: () => _handleAddOrEditParam(isProcess: isProcess, existing: p),
                   icon: const Icon(Icons.edit_outlined, size: 19, color: _kPrimary),
                   visualDensity: VisualDensity.compact,
                 ),
                 IconButton(
-                  tooltip: _isApproved ? 'Request Delete (DCR)' : 'Delete',
+                  tooltip: 'Delete',
                   onPressed: () => _handleDeleteParam(isProcess: isProcess, param: p),
                   icon: const Icon(Icons.delete_outline_rounded, size: 19, color: Color(0xFFDC2626)),
                   visualDensity: VisualDensity.compact,
