@@ -203,7 +203,6 @@ class RunChartOperationsView(APIView):
 
         templates = (
             _run_chart_template_queryset(request).filter(
-                Q(machine=machine) | Q(machine__isnull=True, part__machine=machine),
                 parameters__is_critical=True,
             )
             .select_related('part', 'machine')
@@ -296,17 +295,21 @@ class RunChartOpenReportView(APIView):
         if shift_error:
             return Response({'error': shift_error}, status=status.HTTP_400_BAD_REQUEST)
 
-        parameter = InspectionParameter.objects.select_related(
+        parameter_qs = InspectionParameter.objects.select_related(
             'template__part__machine', 'template__machine'
         ).filter(
             pk=parameter_id,
             template_id=template_id,
             is_critical=True,
             template__status=InspectionTemplate.Status.APPROVED,
-        ).filter(
-            Q(template__machine_id=machine_id) |
-            Q(template__machine__isnull=True, template__part__machine_id=machine_id)
-        ).first()
+        )
+        plant_id = getattr(request.user, 'plant_id', None)
+        if plant_id:
+            parameter_qs = parameter_qs.filter(
+                Q(template__machine__plant_id=plant_id) |
+                Q(template__machine__isnull=True, template__part__machine__plant_id=plant_id)
+            )
+        parameter = parameter_qs.first()
         if not parameter:
             return Response(
                 {'error': 'Critical parameter is not available for the selected machine and operation.'},

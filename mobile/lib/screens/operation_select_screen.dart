@@ -134,7 +134,6 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
           provider.selectedPart?['part_number'] != null) {
         rawTemplates = await ApiService.getTemplatesByPart(
           provider.selectedPart!['part_number'],
-          machineId: machineId,
         );
       } else {
         rawTemplates = [];

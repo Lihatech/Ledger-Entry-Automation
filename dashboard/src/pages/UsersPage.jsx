@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Search, X } from 'lucide-react';
 import Header from '../components/layout/Header';
 import Breadcrumbs from '../components/layout/Breadcrumbs';
 import LoadingSpinner from '../components/common/LoadingSpinner';
@@ -34,6 +35,24 @@ export default function UsersPage() {
   const [showModal, setShowModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [roleFilter, setRoleFilter] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const filteredUsers = searchQuery.trim()
+    ? users.filter((u) => {
+        const q = searchQuery.trim().toLowerCase();
+        return [
+          u.employee_id,
+          u.full_name,
+          u.username,
+          u.email,
+          u.phone,
+          u.role,
+          u.plant_name,
+        ]
+          .filter(Boolean)
+          .some((val) => String(val).toLowerCase().includes(q));
+      })
+    : users;
 
   const [deleteTargetUser, setDeleteTargetUser] = useState(null);
   const [deleting, setDeleting]                 = useState(false);
@@ -429,9 +448,46 @@ export default function UsersPage() {
           <div className="section-header" style={{ marginBottom: 20 }}>
             <h3 className="section-title">
               <span className="dot" />
-              Account Registry ({users.length})
+              Account Registry ({filteredUsers.length})
             </h3>
-            <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                <Search
+                  size={15}
+                  style={{ position: 'absolute', left: 10, color: '#64748B', pointerEvents: 'none' }}
+                />
+                <input
+                  type="text"
+                  className="form-input"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search name, username, emp ID..."
+                  style={{
+                    width: 240,
+                    padding: '6px 30px 6px 32px',
+                    fontSize: 13,
+                  }}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => setSearchQuery('')}
+                    style={{
+                      position: 'absolute',
+                      right: 8,
+                      border: 'none',
+                      background: 'transparent',
+                      color: '#64748B',
+                      cursor: 'pointer',
+                      padding: 2,
+                      display: 'flex',
+                    }}
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
               <select
                 className="form-select"
                 value={roleFilter}
@@ -464,9 +520,13 @@ export default function UsersPage() {
 
           {loading ? (
             <LoadingSpinner message="Fetching user accounts from database..." />
-          ) : users.length === 0 ? (
+          ) : filteredUsers.length === 0 ? (
             <div className="empty-state">
-              <div className="empty-state-text">No accounts found. Click "+ Create User / Account" to add one!</div>
+              <div className="empty-state-text">
+                {searchQuery.trim()
+                  ? `No accounts matching "${searchQuery.trim()}".`
+                  : 'No accounts found. Click "+ Create User / Account" to add one!'}
+              </div>
             </div>
           ) : (
             <div className="table-wrapper">
@@ -486,7 +546,7 @@ export default function UsersPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {users.map((u) => (
+                  {filteredUsers.map((u) => (
                     <tr key={u.id}>
                       <td className="font-mono font-bold text-blue">{u.employee_id || `EMP-${u.id}`}</td>
                       <td>{u.full_name || u.username}</td>

@@ -16,8 +16,10 @@ class PartSelectScreen extends StatefulWidget {
 }
 
 class _PartSelectScreenState extends State<PartSelectScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
   bool _isLoading = true;
   List<dynamic> _parts = [];
+  String _query = '';
   String? _error;
 
   @override
@@ -26,13 +28,32 @@ class _PartSelectScreenState extends State<PartSelectScreen> {
     _loadParts();
   }
 
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadParts() async {
     try {
       final provider = Provider.of<InspectionProvider>(context, listen: false);
       final machineId = provider.selectedMachine?['id'];
 
       if (machineId != null) {
-        final loaded = await ApiService.getPartsByMachine(machineId);
+        final loaded = await ApiService.getPartsByMachine(
+          machineId,
+          includeAll: true,
+        );
+        // Keep parts assigned to the selected machine at the top for fast access.
+        final int? mId = int.tryParse('$machineId');
+        loaded.sort((a, b) {
+          final aMatch = int.tryParse('${a['machine']}') == mId;
+          final bMatch = int.tryParse('${b['machine']}') == mId;
+          if (aMatch != bMatch) return aMatch ? -1 : 1;
+          final aName = (a['part_name'] ?? '').toString().toLowerCase();
+          final bName = (b['part_name'] ?? '').toString().toLowerCase();
+          return aName.compareTo(bName);
+        });
         if (mounted) {
           setState(() {
             _parts = loaded;
@@ -51,7 +72,7 @@ class _PartSelectScreenState extends State<PartSelectScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = 'Failed to load parts for selected machine.';
+          _error = 'Failed to load parts.';
           _isLoading = false;
         });
       }
@@ -173,6 +194,53 @@ class _PartSelectScreenState extends State<PartSelectScreen> {
 
               const SizedBox(height: 14),
 
+              // Simple Search Bar (Part Name, Part Number, or Drawing No)
+              TextField(
+                controller: _searchCtrl,
+                onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+                decoration: InputDecoration(
+                  hintText: language.isMarathi
+                      ? 'पार्ट नाव किंवा नंबर शोधा...'
+                      : 'Search part name or number...',
+                  prefixIcon: const Icon(
+                    Icons.search_rounded,
+                    color: Color(0xFF64748B),
+                  ),
+                  suffixIcon: _query.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() => _query = '');
+                          },
+                        )
+                      : null,
+                  filled: true,
+                  fillColor: Colors.white,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(
+                      color: Color(0xFF4F46E5),
+                      width: 1.5,
+                    ),
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 14),
+
               if (_isLoading)
                 const Expanded(
                   child: Center(
@@ -192,10 +260,32 @@ class _PartSelectScreenState extends State<PartSelectScreen> {
                 )
               else
                 Expanded(
-                  child: ListView.builder(
-                    itemCount: _parts.length,
-                    itemBuilder: (context, index) {
-                      final p = _parts[index];
+                  child: Builder(
+                    builder: (context) {
+                      final filtered = _query.isEmpty
+                          ? _parts
+                          : _parts.where((p) {
+                              final no = (p['part_number'] ?? '').toString().toLowerCase();
+                              final name = (p['part_name'] ?? '').toString().toLowerCase();
+                              final dwg = (p['drawing_number'] ?? '').toString().toLowerCase();
+                              return no.contains(_query) ||
+                                  name.contains(_query) ||
+                                  dwg.contains(_query);
+                            }).toList();
+                      if (filtered.isEmpty) {
+                        return Center(
+                          child: Text(
+                            language.isMarathi
+                                ? 'कोणताही पार्ट सापडला नाही.'
+                                : 'No matching part found.',
+                            style: const TextStyle(color: Color(0xFF64748B)),
+                          ),
+                        );
+                      }
+                      return ListView.builder(
+                        itemCount: filtered.length,
+                        itemBuilder: (context, index) {
+                          final p = filtered[index];
                       final partNo = p['part_number']?.toString() ?? '—';
                       final partName =
                           p['part_name']?.toString() ?? 'Unnamed part';
@@ -295,9 +385,11 @@ class _PartSelectScreenState extends State<PartSelectScreen> {
                           ),
                         ),
                       );
-                    },
-                  ),
+                      },
+                    );
+                  },
                 ),
+              ),
             ],
           ),
         ),
