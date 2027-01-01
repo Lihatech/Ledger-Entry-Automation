@@ -7,7 +7,7 @@ import 'marathi_ui.dart';
 /// English factory/UI words, written in Devanagari: सेव करा, पार्ट सिलेक्ट करा.
 class AppLanguage extends ChangeNotifier {
   static const _preferenceKey = 'app_language';
-  String _language = 'mr';
+  String _language = 'en';
 
   String get language => _language;
   bool get isMarathi => _language == 'mr';
@@ -159,7 +159,17 @@ class LanguageMenuButton extends StatelessWidget {
     final language = context.watch<AppLanguage>();
     return PopupMenuButton<String>(
       tooltip: language.t('language'),
-      icon: const Icon(Icons.translate_rounded, color: Color(0xFF2563EB)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(language.isMarathi ? 'मराठी' : 'English',
+              style: const TextStyle(color: Color(0xFF2563EB), fontWeight: FontWeight.w600)),
+            const Icon(Icons.arrow_drop_down, color: Color(0xFF2563EB)),
+          ],
+        ),
+      ),
       onSelected: language.setLanguage,
       itemBuilder: (_) => [
         PopupMenuItem(value: 'en', child: Text(language.t('english'))),

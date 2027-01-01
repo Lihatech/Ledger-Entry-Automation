@@ -1,5 +1,8 @@
 /// Offline Marathi copy for application-owned labels. Never used on API data.
 const marathiUi = <String, String>{
+  'Search PO orders': 'PO ऑर्डर्स शोधा',
+  'Part name, drawing number or PO number': 'पार्टचे नाव, ड्रॉइंग क्रमांक किंवा PO क्रमांक',
+  'No matching PO orders found.': 'शोधाशी जुळणाऱ्या PO ऑर्डर्स सापडल्या नाहीत.',
   'Select a reason and enter minutes. Add another reason if needed.': 'कारण निवडा आणि मिनिटे लिहा. गरज असल्यास आणखी कारण जोडा.',
   'Reason': 'कारण',
   'Minutes': 'मिनिटे',

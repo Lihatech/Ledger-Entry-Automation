@@ -8,8 +8,17 @@ import 'package:mobile/widgets/localized_text.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('Marathi labels switch live while customer records stay intact', (tester) async {
+  testWidgets('English is the default when no language was selected', (tester) async {
     SharedPreferences.setMockInitialValues({});
+    final language = AppLanguage();
+    await tester.pump();
+    expect(language.language, 'en');
+    expect(language.translate('Submit Report'), 'Submit Report');
+    language.dispose();
+  });
+
+  testWidgets('Marathi labels switch live while customer records stay intact', (tester) async {
+    SharedPreferences.setMockInitialValues({'app_language': 'mr'});
     final language = AppLanguage();
     await tester.pumpWidget(ChangeNotifierProvider.value(
       value: language,
@@ -39,5 +48,22 @@ void main() {
     expect(language.translate('Search conversations...'), 'संभाषणे शोधा...');
     expect(language.translate('HSS'), 'HSS');
     expect(language.translate('Supplier: HSS Industries'), 'पुरवठादार: HSS Industries');
+  });
+
+  testWidgets('labelled language control opens and switches to English', (tester) async {
+    SharedPreferences.setMockInitialValues({'app_language': 'mr'});
+    final language = AppLanguage();
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: language,
+      child: const MaterialApp(home: Scaffold(body: LanguageMenuButton())),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('मराठी'), findsOneWidget);
+    await tester.tap(find.byType(LanguageMenuButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('इंग्लिश'));
+    await tester.pumpAndSettle();
+    expect(language.language, 'en');
+    expect(find.text('English'), findsOneWidget);
   });
 }
