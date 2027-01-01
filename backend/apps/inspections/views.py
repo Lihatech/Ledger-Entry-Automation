@@ -940,6 +940,8 @@ class CompleteInspectionView(APIView):
         try:
             session = _service.complete_session(session_id)
             return Response(InspectionSessionSerializer(session).data)
+        except PermissionError as e:
+            return Response({'error': str(e)}, status=status.HTTP_409_CONFLICT)
         except Exception as e:
             return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 

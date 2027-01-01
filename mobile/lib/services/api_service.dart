@@ -1359,6 +1359,13 @@ class ApiService {
 
   // 10. Complete Session
   static Future<bool> completeSession(String sessionId) async {
+    final res = await completeSessionWithDetail(sessionId);
+    return res['success'] == true;
+  }
+
+  static Future<Map<String, dynamic>> completeSessionWithDetail(
+    String sessionId,
+  ) async {
     final response = await authenticatedRequest(
       (headers) => _client.post(
         Uri.parse('$baseUrl/inspections/$sessionId/complete/'),
@@ -1366,7 +1373,26 @@ class ApiService {
       ),
     );
 
-    return response.statusCode == 200;
+    if (response.statusCode == 200) {
+      return {'success': true, 'status_code': 200};
+    }
+
+    String message = 'The inspection could not be submitted. Please try again.';
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map) {
+        final serverErr = (decoded['error'] ?? decoded['detail'])?.toString().trim();
+        if (serverErr != null && serverErr.isNotEmpty) {
+          message = serverErr;
+        }
+      }
+    } catch (_) {}
+
+    return {
+      'success': false,
+      'status_code': response.statusCode,
+      'error': message,
+    };
   }
 
   // 11. Finalize First Piece Session (Inspector Workflow)
