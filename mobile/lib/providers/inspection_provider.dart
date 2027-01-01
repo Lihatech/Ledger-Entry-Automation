@@ -888,12 +888,16 @@ class InspectionProvider with ChangeNotifier {
     if (op == null || op.sessionId == null) return false;
 
     isLoading = true;
+    errorMessage = null;
     notifyListeners();
 
     final currentSlot = op.hourlySlot;
-    final success = await ApiService.completeSession(op.sessionId!);
-    if (success) {
-      // Clear only this operation's session ID — other ops remain intact.
+    final res = await ApiService.completeSessionWithDetail(op.sessionId!);
+    final success = res['success'] == true;
+    final statusCode = res['status_code'] as int?;
+    if (success || statusCode == 409) {
+      // Clear stale local draft/session ID on success OR when the server
+      // reports this slot was already submitted (409 Conflict).
       op.sessionId = null;
       op.parentSessionId = null;
       op.recordedResults.clear();
@@ -905,6 +909,9 @@ class InspectionProvider with ChangeNotifier {
         }
       }
       await saveCurrentState();
+    }
+    if (!success) {
+      errorMessage = (res['error'] ?? '').toString().trim();
     }
     isLoading = false;
     notifyListeners();

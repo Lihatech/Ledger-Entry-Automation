@@ -1031,7 +1031,30 @@ class InspectionService:
     # ── Complete Session ──────────────────────────────────────────────────
     def complete_session(self, session_id: str) -> InspectionSession:
         """Marks session as pending supervisor review."""
-        session = InspectionSession.objects.select_related('template').get(session_id=session_id)
+        session = InspectionSession.objects.select_related('template', 'operator').get(session_id=session_id)
+        if session.status in (
+            InspectionSession.Status.PENDING_REVIEW,
+            InspectionSession.Status.APPROVED,
+            InspectionSession.Status.FINALIZED_PASSED,
+            InspectionSession.Status.FINALIZED_FAILED,
+        ) or (session.status or '').lower() == 'completed':
+            slot = session.hourly_unlocked_slot or 1
+            by_name = (
+                (session.operator.get_full_name() or session.operator.username).strip()
+                if session.operator
+                else 'another user'
+            )
+            at_time = ''
+            if session.completed_at:
+                from django.utils import timezone as django_tz
+                at_time = f" at {django_tz.localtime(session.completed_at).strftime('%H:%M')}"
+            if session.inspection_type == 'hourly':
+                raise PermissionError(
+                    f"Slot {slot} was already submitted by {by_name}{at_time}."
+                )
+            raise PermissionError(
+                f"This report was already submitted by {by_name}{at_time}."
+            )
         if session.inspection_type == 'hourly' and session.template_id:
             expected_codes = list(
                 session.template.parameters.order_by('sequence_order', 'id')

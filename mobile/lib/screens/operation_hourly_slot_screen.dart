@@ -33,7 +33,8 @@ class OperationHourlySlotScreen extends StatefulWidget {
   State<OperationHourlySlotScreen> createState() => _OperationHourlySlotScreenState();
 }
 
-class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen> {
+class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen>
+    with WidgetsBindingObserver {
   late List<int> _completedSlots;
   late int _activeSlot;
   bool _isRefreshing = false;
@@ -41,9 +42,23 @@ class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _completedSlots = List<int>.from(widget.completedSlots);
     _activeSlot = widget.activeSlot;
     _refreshSlots();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      _refreshSlots();
+    }
   }
 
   Future<void> _refreshSlots() async {
@@ -71,15 +86,19 @@ class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen> {
       for (final op in opsFromApi) {
         if (op['template_id'] == tid) {
           if (mounted) {
-            final List<int> backendSlots = List<int>.from(op['completed_slots'] ?? []);
+            final List<int> backendSlots =
+                (List<int>.from(op['completed_slots'] ?? [])..sort());
             int backendActive = (op['active_slot'] ?? 1) as int;
-            final Set<int> merged = {..._completedSlots, ...backendSlots};
-            final sortedMerged = merged.toList()..sort();
-            if (sortedMerged.contains(backendActive) && backendActive < widget.totalSlots) {
-              backendActive = sortedMerged.last + 1;
+            if (backendSlots.contains(backendActive)) {
+              for (int i = 1; i <= widget.totalSlots; i++) {
+                if (!backendSlots.contains(i)) {
+                  backendActive = i;
+                  break;
+                }
+              }
             }
             setState(() {
-              _completedSlots = sortedMerged;
+              _completedSlots = backendSlots;
               _activeSlot = backendActive;
             });
           }
@@ -149,8 +168,11 @@ class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen> {
           ],
         ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+      body: RefreshIndicator(
+        onRefresh: _refreshSlots,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -447,6 +469,7 @@ class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen> {
             ),
             const SizedBox(height: 16),
           ],
+        ),
         ),
       ),
     );
