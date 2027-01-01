@@ -116,14 +116,15 @@ def _pdi_templates(machine_id, request=None):
         'status': InspectionTemplate.Status.APPROVED,
     }
     plant_id = getattr(getattr(request, 'user', None), 'plant_id', None)
+    qs = InspectionTemplate.objects.filter(**filters)
     if plant_id:
-        filters['part__machine__plant_id'] = plant_id
-    return (
-        InspectionTemplate.objects.filter(
-            Q(machine_id=machine_id) | Q(machine__isnull=True, part__machine_id=machine_id),
-            **filters,
+        qs = qs.filter(
+            Q(machine__plant_id=plant_id)
+            | Q(machine__isnull=True, part__machine__plant_id=plant_id)
+            | Q(machine__isnull=True, part__machine__plant__isnull=True)
         )
-        .select_related('part', 'machine')
+    return (
+        qs.select_related('part', 'machine')
         .prefetch_related('parameters')
         .order_by('part__part_number', 'operation_number', 'operation_key', '-version')
     )

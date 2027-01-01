@@ -550,10 +550,16 @@ class ApiService {
   }
 
   // 3. Get Parts by Machine
-  static Future<List<dynamic>> getPartsByMachine(int machineId) async {
+  static Future<List<dynamic>> getPartsByMachine(
+    int machineId, {
+    bool includeAll = false,
+  }) async {
+    final uri = includeAll
+        ? Uri.parse('$baseUrl/parts/?machine=$machineId&include_all=true')
+        : Uri.parse('$baseUrl/parts/?machine=$machineId');
     final response = await authenticatedRequest(
       (headers) => _client.get(
-        Uri.parse('$baseUrl/parts/?machine=$machineId'),
+        uri,
         headers: headers,
       ),
     );
