@@ -15,6 +15,14 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
   List<Map<String, dynamic>> _items = [];
   List<Map<String, dynamic>> _phases = [];
   List<Map<String, dynamic>> _users = [];
+  final _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -500,6 +508,12 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final query = _query.trim().toLowerCase();
+    final visibleItems = _items.where((item) =>
+      query.isEmpty || ['po_number', 'drawing_number', 'item_name'].any(
+        (key) => (item[key] ?? '').toString().toLowerCase().contains(query),
+      ),
+    ).toList();
     final overdueCount = _items.where((i) => (i['days_remaining'] ?? 0) < 0).length;
     final urgentCount = _items.where((i) => i['is_urgent'] == true).length;
 
@@ -543,7 +557,9 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                   onRefresh: _loadData,
                   child: ListView.builder(
                     padding: const EdgeInsets.all(16),
-                    itemCount: _items.isEmpty ? 2 : _items.length + 1,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    itemCount: visibleItems.isEmpty ? 2 : visibleItems.length + 1,
                     itemBuilder: (context, index) {
                       if (index == 0) {
                         return Column(
@@ -581,10 +597,34 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                               ),
                             ),
                             const SizedBox(height: 14),
+                            TextField(
+                              controller: _searchController,
+                              onChanged: (value) => setState(() => _query = value),
+                              textInputAction: TextInputAction.search,
+                              decoration: InputDecoration(
+                                label: const LocalizedText('Search PO orders'),
+                                hint: const LocalizedText('Part name, drawing number or PO number'),
+                                prefixIcon: const Icon(Icons.search_rounded),
+                                suffixIcon: _query.isEmpty ? null : IconButton(
+                                  tooltip: 'Clear search',
+                                  icon: const Icon(Icons.close_rounded),
+                                  onPressed: () => setState(() { _searchController.clear(); _query = ''; }),
+                                ),
+                                filled: true,
+                                fillColor: Colors.white,
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                              ),
+                            ),
+                            if (query.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Text('${visibleItems.length} / ${_items.length}'),
+                              ),
+                            const SizedBox(height: 14),
                           ],
                         );
                       }
-                      if (_items.isEmpty) {
+                      if (visibleItems.isEmpty) {
                         return Container(
                           padding: const EdgeInsets.all(32),
                           decoration: BoxDecoration(
@@ -592,12 +632,12 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(color: const Color(0xFFE2E8F0)),
                           ),
-                          child: const Column(
+                          child: Column(
                             children: [
                               Icon(Icons.check_circle_outline_rounded, size: 44, color: Color(0xFF059669)),
                               SizedBox(height: 10),
                               LocalizedText(
-                                'No pending PO items assigned to you right now.',
+                                query.isNotEmpty ? 'No matching PO orders found.' : 'No pending PO items assigned to you right now.',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
                               ),
@@ -605,7 +645,7 @@ class _MyPOOrdersScreenState extends State<MyPOOrdersScreen> {
                           ),
                         );
                       }
-                      final item = _items[index - 1];
+                      final item = visibleItems[index - 1];
                       final daysRem = (item['days_remaining'] as num?)?.toInt() ?? 0;
                       final isOverdue = daysRem < 0;
                       final isUrgent = item['is_urgent'] == true;
