@@ -828,127 +828,31 @@ export default function ParametersPage() {
 
   const handleOpenAddParamWithLockCheck = () => {
     if (!requireManageAccess('add a product parameter')) return;
-    if (isApproved) {
-      setDcrForm({
-        change_type: 'addition',
-        target_type: 'product',
-        target_param_id: '',
-        parameter_code: `P${parameters.length + 1}`,
-        parameter_name: '',
-        current_specification: 'New Product Parameter Addition',
-        proposed_specification: '',
-        basis_for_change: '',
-        assigned_reviewer: selectedTemplate?.assigned_reviewer || '',
-        assigned_approver: selectedTemplate?.assigned_approver || '',
-      });
-      setShowDCRModal(true);
-      return;
-    }
     handleOpenAddParam();
   };
 
   const handleOpenAddProcessParamWithLockCheck = () => {
     if (!requireManageAccess('add a process parameter')) return;
-    if (isApproved) {
-      setDcrForm({
-        change_type: 'addition',
-        target_type: 'process',
-        target_param_id: '',
-        parameter_code: `PR${processParameters.length + 1}`,
-        parameter_name: '',
-        current_specification: 'New Process Parameter Addition',
-        proposed_specification: '',
-        basis_for_change: '',
-        assigned_reviewer: selectedTemplate?.assigned_reviewer || '',
-        assigned_approver: selectedTemplate?.assigned_approver || '',
-      });
-      setShowDCRModal(true);
-      return;
-    }
     handleOpenAddProcessParam();
   };
 
   const handleEditParamWithLockCheck = (p) => {
     if (!requireManageAccess('edit a product parameter')) return;
-    if (isApproved) {
-      setDcrForm({
-        change_type: 'modification',
-        target_type: 'product',
-        target_param_id: p.id,
-        parameter_code: p.parameter_code || `P${p.sequence_order}`,
-        parameter_name: p.parameter_name,
-        current_specification: `Nominal: ${p.nominal_value} ${p.unit}, Tol: +${p.upper_tolerance} / ${p.lower_tolerance} (${p.measurement_type})`,
-        proposed_specification: '',
-        basis_for_change: '',
-        assigned_reviewer: selectedTemplate?.assigned_reviewer || '',
-        assigned_approver: selectedTemplate?.assigned_approver || '',
-      });
-      setShowDCRModal(true);
-      return;
-    }
     handleOpenEditParam(p);
   };
 
   const handleDeleteParamWithLockCheck = (p) => {
     if (!requireManageAccess('delete a product parameter')) return;
-    if (isApproved) {
-      setDcrForm({
-        change_type: 'deletion',
-        target_type: 'product',
-        target_param_id: p.id,
-        parameter_code: p.parameter_code || `P${p.sequence_order}`,
-        parameter_name: p.parameter_name,
-        current_specification: `Nominal: ${p.nominal_value} ${p.unit}, Tol: +${p.upper_tolerance} / ${p.lower_tolerance} (${p.measurement_type})`,
-        proposed_specification: 'Deactivation / Deletion of Parameter',
-        basis_for_change: '',
-        assigned_reviewer: selectedTemplate?.assigned_reviewer || '',
-        assigned_approver: selectedTemplate?.assigned_approver || '',
-      });
-      setShowDCRModal(true);
-      return;
-    }
     handleDeleteParam(p.id);
   };
 
   const handleEditProcessParamWithLockCheck = (pp) => {
     if (!requireManageAccess('edit a process parameter')) return;
-    if (isApproved) {
-      setDcrForm({
-        change_type: 'modification',
-        target_type: 'process',
-        target_param_id: pp.id,
-        parameter_code: pp.parameter_code || `PR${pp.sequence_order}`,
-        parameter_name: pp.parameter_name,
-        current_specification: pp.specification || `Nominal: ${pp.nominal_value} ${pp.unit}, Tol: +${pp.upper_tolerance} / ${pp.lower_tolerance}`,
-        proposed_specification: '',
-        basis_for_change: '',
-        assigned_reviewer: selectedTemplate?.assigned_reviewer || '',
-        assigned_approver: selectedTemplate?.assigned_approver || '',
-      });
-      setShowDCRModal(true);
-      return;
-    }
     handleOpenEditProcessParam(pp);
   };
 
   const handleDeleteProcessParamWithLockCheck = (pp) => {
     if (!requireManageAccess('delete a process parameter')) return;
-    if (isApproved) {
-      setDcrForm({
-        change_type: 'deletion',
-        target_type: 'process',
-        target_param_id: pp.id,
-        parameter_code: pp.parameter_code || `PR${pp.sequence_order}`,
-        parameter_name: pp.parameter_name,
-        current_specification: pp.specification || `Nominal: ${pp.nominal_value} ${pp.unit}, Tol: +${pp.upper_tolerance} / ${pp.lower_tolerance}`,
-        proposed_specification: 'Deactivation / Deletion of Process Parameter',
-        basis_for_change: '',
-        assigned_reviewer: selectedTemplate?.assigned_reviewer || '',
-        assigned_approver: selectedTemplate?.assigned_approver || '',
-      });
-      setShowDCRModal(true);
-      return;
-    }
     handleDeleteProcessParam(pp);
   };
 
