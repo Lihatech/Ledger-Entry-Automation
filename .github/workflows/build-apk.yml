@@ -1,68 +1,26 @@
-﻿name: Build APK with Dynamic Launcher Icon
-
+name: Initialize Krishna Shorebird identity
 on:
   workflow_dispatch:
-    inputs:
-      logo_url:
-        description: 'Cloudinary URL of the new company logo'
-        required: false
-        type: string
-
+permissions:
+  contents: read
 jobs:
-  build:
-    name: Build Release APK
+  initialize:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
+    timeout-minutes: 15
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          ref: release/krishna-android
-          fetch-depth: 0
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: "3.44.6"
-          channel: "stable"
-          cache: true
-
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: "zulu"
-          java-version: "17"
-
-      - name: Configure Android release signing
-        shell: bash
+      - uses: actions/checkout@v4
+      - uses: shorebirdtech/setup-shorebird@v1
+      - name: Create isolated app identity
         env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > mobile/android/app/release-keystore.jks
-          {
-            echo "storePassword=$STORE_PASSWORD"
-            echo "keyPassword=$KEY_PASSWORD"
-            echo "keyAlias=$KEY_ALIAS"
-            echo "storeFile=release-keystore.jks"
-          } > mobile/android/key.properties
-
-      - name: Get Flutter dependencies
-        working-directory: mobile
-        run: flutter pub get
-
-      - name: Build release APK
-        working-directory: mobile
-        run: flutter build apk --release --flavor aws --dart-define=API_BASE_URL=https://backend-production-5bb13104.up.railway.app/api
-
-      - name: Upload APK as downloadable artifact
-        uses: actions/upload-artifact@v4
+          mkdir -p /tmp/krishna-shorebird/lib
+          cp mobile/pubspec.yaml /tmp/krishna-shorebird/pubspec.yaml
+          cp mobile/lib/main.dart /tmp/krishna-shorebird/lib/main.dart
+          cd /tmp/krishna-shorebird
+          shorebird init --display-name 'Krishna Inspection Hub'
+      - uses: actions/upload-artifact@v4
         with:
-          name: Inspection_Hub_latest
-          path: mobile/build/app/outputs/flutter-apk/app-aws-release.apk
-          retention-days: 30
+          name: Krishna-Shorebird-Identity
+          path: /tmp/krishna-shorebird/shorebird.yaml
           if-no-files-found: error
