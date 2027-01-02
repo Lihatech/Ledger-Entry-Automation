@@ -5,7 +5,7 @@ on:
     inputs:
       logo_url:
         description: 'Cloudinary URL of the new company logo'
-        required: true
+        required: false
         type: string
 
 jobs:
@@ -19,7 +19,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: samruddhi_contri
+          ref: release/krishna-android
           fetch-depth: 0
 
       - name: Setup Flutter
@@ -51,23 +51,13 @@ jobs:
             echo "storeFile=release-keystore.jks"
           } > mobile/android/key.properties
 
-      - name: Download new company logo from Cloudinary
-        run: |
-          echo "Downloading logo from: ${{ inputs.logo_url }}"
-          curl -fL "${{ inputs.logo_url }}" -o mobile/assets/images/new_app_icon.png
-          file mobile/assets/images/new_app_icon.png
-
       - name: Get Flutter dependencies
         working-directory: mobile
         run: flutter pub get
 
-      - name: Generate launcher icons for all densities
-        working-directory: mobile
-        run: dart run flutter_launcher_icons
-
       - name: Build release APK
         working-directory: mobile
-        run: flutter build apk --release --flavor aws --dart-define=API_BASE_URL=https://ledgerautomation.duckdns.org/api --dart-define=SENTRY_DSN=https://10c9de2439f439ae8a020750049ef8ca@o4512253878992896.ingest.de.sentry.io/4512253900161104
+        run: flutter build apk --release --flavor aws --dart-define=API_BASE_URL=https://backend-production-5bb13104.up.railway.app/api
 
       - name: Upload APK as downloadable artifact
         uses: actions/upload-artifact@v4
