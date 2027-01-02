@@ -977,19 +977,36 @@ class InspectionService:
                 save=True
             )
 
-        # Update PostgreSQL counters and reminder timestamps atomically
+        # Update PostgreSQL counters and reminder timestamps atomically.
+        # Compute recorded_count from distinct recorded parameter codes in
+        # document_payload so the counter can never drift from actual readings.
         from django.utils import timezone as django_timezone
         now_dt = django_timezone.now()
+
+        doc_after = doc_utils.get_document(session) or {}
+        distinct_codes = {
+            m.get('parameter_code')
+            for m in doc_after.get('measurements', [])
+            if isinstance(m, dict)
+            and m.get('parameter_code')
+            and m.get('measured_value') is not None
+            and not m.get('is_process_parameter')
+            and (m.get('inspection_type') or meas_type) == meas_type
+            and (
+                int(m.get('hourly_slot') or meas_slot) == meas_slot
+                if meas_type == 'hourly'
+                else int(m.get('trial_number') or meas_trial) == meas_trial
+            )
+        }
+        exact_count = len(distinct_codes)
 
         update_dict = {
             'last_measurement_at': now_dt,
             'operator_reminded': False,
             'supervisor_escalated': False,
+            'recorded_count': exact_count,
         }
-        
-        if not measurement_exists:
-            update_dict['recorded_count'] = F('recorded_count') + 1
-            session.recorded_count += 1
+        session.recorded_count = exact_count
 
         if result.status == 'out_of_spec':
             update_dict['has_ooc'] = True

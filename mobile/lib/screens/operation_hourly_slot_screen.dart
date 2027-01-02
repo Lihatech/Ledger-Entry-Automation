@@ -20,6 +20,7 @@ class OperationHourlySlotScreen extends StatefulWidget {
   final int totalSlots;
   final List<int> completedSlots;
   final int activeSlot;
+  final List<Map<String, dynamic>> slotDetails;
 
   const OperationHourlySlotScreen({
     super.key,
@@ -27,6 +28,7 @@ class OperationHourlySlotScreen extends StatefulWidget {
     required this.totalSlots,
     this.completedSlots = const [],
     this.activeSlot = 1,
+    this.slotDetails = const [],
   });
 
   @override
@@ -37,6 +39,7 @@ class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen>
     with WidgetsBindingObserver {
   late List<int> _completedSlots;
   late int _activeSlot;
+  Map<int, Map<String, dynamic>> _slotDetailsByNum = {};
   bool _isRefreshing = false;
 
   @override
@@ -45,7 +48,32 @@ class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen>
     WidgetsBinding.instance.addObserver(this);
     _completedSlots = List<int>.from(widget.completedSlots);
     _activeSlot = widget.activeSlot;
+    _slotDetailsByNum = _indexSlotDetails(widget.slotDetails);
     _refreshSlots();
+  }
+
+  Map<int, Map<String, dynamic>> _indexSlotDetails(List<dynamic> rawList) {
+    final map = <int, Map<String, dynamic>>{};
+    for (final item in rawList) {
+      if (item is Map) {
+        final detail = Map<String, dynamic>.from(item);
+        final slotNum = int.tryParse('${detail['slot']}');
+        if (slotNum != null && slotNum > 0) {
+          map[slotNum] = detail;
+        }
+      }
+    }
+    return map;
+  }
+
+  String _formatTime(dynamic iso) {
+    if (iso == null) return '';
+    final parsed = DateTime.tryParse(iso.toString());
+    if (parsed == null) return '';
+    final local = parsed.toLocal();
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
   }
 
   @override
@@ -88,6 +116,7 @@ class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen>
           if (mounted) {
             final List<int> backendSlots =
                 (List<int>.from(op['completed_slots'] ?? [])..sort());
+            final rawSessions = List<dynamic>.from(op['hourly_sessions'] ?? []);
             int backendActive = (op['active_slot'] ?? 1) as int;
             if (backendSlots.contains(backendActive)) {
               for (int i = 1; i <= widget.totalSlots; i++) {
@@ -100,6 +129,7 @@ class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen>
             setState(() {
               _completedSlots = backendSlots;
               _activeSlot = backendActive;
+              _slotDetailsByNum = _indexSlotDetails(rawSessions);
             });
           }
           break;
@@ -273,9 +303,15 @@ class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen>
             // Clean vertical slot detail cards (Single view, no double horizontal strip)
             ...List.generate(widget.totalSlots, (index) {
               final slotNum = index + 1;
+              final detail = _slotDetailsByNum[slotNum];
               final isCompleted = _completedSlots.contains(slotNum);
               final isActive = slotNum == _activeSlot;
               final isUnlocked = isCompleted || isActive || slotNum <= _activeSlot;
+
+              final filledBy = (detail?['filled_by'] ?? '').toString().trim();
+              final completedTime = _formatTime(detail?['completed_at']);
+              final recordedCount = int.tryParse('${detail?['recorded_count'] ?? 0}') ?? 0;
+              final totalParams = int.tryParse('${detail?['total_parameters'] ?? 0}') ?? 0;
 
               final Color cardBg;
               final Color borderColor;
@@ -290,14 +326,26 @@ class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen>
                 statusColor = const Color(0xFF059669);
                 iconBg = const Color(0xFFECFDF5);
                 iconData = Icons.check_circle_rounded;
-                statusLabel = 'COMPLETED';
+                final parts = <String>['COMPLETED'];
+                if (filledBy.isNotEmpty) parts.add('Filled by $filledBy');
+                if (completedTime.isNotEmpty) parts.add(completedTime);
+                statusLabel = parts.join(' • ');
               } else if (isActive) {
                 cardBg = Colors.white;
                 borderColor = const Color(0xFF2563EB);
                 statusColor = const Color(0xFF2563EB);
                 iconBg = const Color(0xFFEFF6FF);
                 iconData = Icons.play_circle_fill_rounded;
-                statusLabel = 'ACTIVE — TAP TO RECORD';
+                if (recordedCount > 0) {
+                  final prog = totalParams > 0
+                      ? '$recordedCount/$totalParams filled'
+                      : '$recordedCount filled';
+                  statusLabel = filledBy.isNotEmpty
+                      ? 'IN PROGRESS • $prog • by $filledBy'
+                      : 'IN PROGRESS • $prog';
+                } else {
+                  statusLabel = 'ACTIVE — TAP TO RECORD';
+                }
               } else if (isUnlocked) {
                 cardBg = Colors.white;
                 borderColor = const Color(0xFFE2E8F0);
@@ -510,21 +558,9 @@ class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen>
 
     final key = InspectionProvider.operationKey(widget.template, 'hourly');
     provider.switchActiveOperation(key);
-    
-    if (provider.sessionId != null && provider.hourlySlot == slotNum) {
-      if (provider.parameters.isEmpty) {
-        await provider.loadParameters(widget.template);
-      }
-      if (context.mounted) {
-        await Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const InspectionVoiceScreen()),
-        );
-        if (mounted) await _refreshSlots();
-      }
-      return;
-    }
 
+    // Always resolve the exact session for this slot from the server and load
+    // only measurements belonging to this slot (never reuse stale memory).
     await provider.loadParameters(widget.template);
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final started = await provider.startSession(
@@ -533,6 +569,13 @@ class _OperationHourlySlotScreenState extends State<OperationHourlySlotScreen>
       inspectionType: 'hourly',
       hourlySlot: slotNum,
     );
+
+    if (started && provider.sessionId != null) {
+      await provider.restoreSlotMeasurements(
+        provider.sessionId!,
+        hourlySlot: slotNum,
+      );
+    }
 
     if (started && context.mounted) {
       await Navigator.push(

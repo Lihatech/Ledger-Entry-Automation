@@ -26,6 +26,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
   bool _isRefreshing = false;
   Map<int, List<int>> _opCompletedSlots = {};
   Map<int, int> _opActiveSlots = {};
+  Map<int, List<Map<String, dynamic>>> _opSlotDetails = {};
   Map<int, Map<String, dynamic>> _opFirstPieceInfo = {};
 
   @override
@@ -98,6 +99,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
 
       Map<int, List<int>> opCompletedSlots = {};
       Map<int, int> opActiveSlots = {};
+      Map<int, List<Map<String, dynamic>>> opSlotDetails = {};
       Map<int, Map<String, dynamic>> opFirstPieceInfo = {};
       try {
         final selectedShift = auth.assignedShift == 'ALL'
@@ -120,6 +122,10 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
           if (tid != null) {
             opCompletedSlots[tid] = List<int>.from(op['completed_slots'] ?? []);
             opActiveSlots[tid] = (op['active_slot'] ?? 1) as int;
+            opSlotDetails[tid] = List<dynamic>.from(op['hourly_sessions'] ?? [])
+                .whereType<Map>()
+                .map((m) => Map<String, dynamic>.from(m))
+                .toList();
             opFirstPieceInfo[tid] = {
               'session_id': op['first_piece_session_id'],
               'is_finalized': op['is_first_piece_finalized'] == true,
@@ -159,6 +165,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
           _templates = sorted;
           _opCompletedSlots = opCompletedSlots;
           _opActiveSlots = opActiveSlots;
+          _opSlotDetails = opSlotDetails;
           _opFirstPieceInfo = opFirstPieceInfo;
           _isLoading = false;
         });
@@ -727,6 +734,8 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                                         _opCompletedSlots[tid] ?? [];
                                     final int activeSlotForOp =
                                         _opActiveSlots[tid] ?? 1;
+                                    final List<Map<String, dynamic>> slotDetailsForOp =
+                                        _opSlotDetails[tid] ?? const [];
                                     Navigator.push(
                                       context,
                                       MaterialPageRoute(
@@ -737,6 +746,7 @@ class _OperationSelectScreenState extends State<OperationSelectScreen> {
                                               completedSlots:
                                                   completedSlotsForOp,
                                               activeSlot: activeSlotForOp,
+                                              slotDetails: slotDetailsForOp,
                                             ),
                                       ),
                                     ).then((_) {
