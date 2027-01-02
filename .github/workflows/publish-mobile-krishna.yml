@@ -1,0 +1,75 @@
+name: Krishna Android APK - Build and publish
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - 'scripts/publish_mobile_release.py'
+      - '.github/workflows/publish-mobile-krishna.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: krishna-android-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.6'
+          channel: stable
+          cache: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+          cache: gradle
+      - name: Configure Android signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > mobile/android/app/release-keystore.jks
+          printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=release-keystore.jks\n' "$STORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS" > mobile/android/key.properties
+      - name: Select increasing Android version
+        id: version
+        run: echo "code=$((300000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+      - name: Build signed client APK
+        working-directory: mobile
+        run: |
+          flutter pub get
+          flutter build apk --release --flavor railway --build-number '${{ steps.version.outputs.code }}' --dart-define=API_BASE_URL=https://backend-production-5bb13104.up.railway.app/api
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Publish APK and latest manifest to Krishna bucket
+        env:
+          MOBILE_RELEASES_ENDPOINT: ${{ secrets.KRISHNA_MOBILE_RELEASES_ENDPOINT }}
+          MOBILE_RELEASES_BUCKET: ${{ secrets.KRISHNA_MOBILE_RELEASES_BUCKET }}
+          MOBILE_RELEASES_REGION: ${{ secrets.KRISHNA_MOBILE_RELEASES_REGION }}
+          MOBILE_RELEASES_ACCESS_KEY_ID: ${{ secrets.KRISHNA_MOBILE_RELEASES_ACCESS_KEY_ID }}
+          MOBILE_RELEASES_SECRET_ACCESS_KEY: ${{ secrets.KRISHNA_MOBILE_RELEASES_SECRET_ACCESS_KEY }}
+          MOBILE_RELEASES_ADDRESSING_STYLE: path
+        run: |
+          python -m pip install boto3
+          python scripts/publish_mobile_release.py mobile/build/app/outputs/flutter-apk/app-railway-release.apk --version-code '${{ steps.version.outputs.code }}' --release-notes "Krishna mobile update from ${GITHUB_SHA::7}."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Krishna-Android-APK
+          path: mobile/build/app/outputs/flutter-apk/app-railway-release.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Remove signing files
+        if: always()
+        run: rm -f mobile/android/key.properties mobile/android/app/release-keystore.jks
