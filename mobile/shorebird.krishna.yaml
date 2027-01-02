@@ -1,0 +1,5 @@
+# Dedicated identity for Krishna builds; copied to shorebird.yaml only in CI.
+app_id: 095980ea-d0ab-46aa-aa98-e1625e4e6719
+flavors:
+  railway: 095980ea-d0ab-46aa-aa98-e1625e4e6719
+auto_update: true

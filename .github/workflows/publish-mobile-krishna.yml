@@ -1,4 +1,4 @@
-name: Krishna Android APK - Build and publish
+name: Krishna Android - Silent updates and APK releases
 
 on:
   push:
@@ -6,8 +6,14 @@ on:
     paths:
       - 'mobile/**'
       - 'scripts/publish_mobile_release.py'
+      - 'scripts/krishna_shorebird_release.py'
       - '.github/workflows/publish-mobile-krishna.yml'
   workflow_dispatch:
+    inputs:
+      force_release:
+        description: Build a new installable APK instead of a silent patch
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,9 +25,18 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      SHOREBIRD_TOKEN: ${{ secrets.KRISHNA_SHOREBIRD_TOKEN }}
+      MOBILE_RELEASES_ENDPOINT: ${{ secrets.KRISHNA_MOBILE_RELEASES_ENDPOINT }}
+      MOBILE_RELEASES_BUCKET: ${{ secrets.KRISHNA_MOBILE_RELEASES_BUCKET }}
+      MOBILE_RELEASES_REGION: ${{ secrets.KRISHNA_MOBILE_RELEASES_REGION }}
+      MOBILE_RELEASES_ACCESS_KEY_ID: ${{ secrets.KRISHNA_MOBILE_RELEASES_ACCESS_KEY_ID }}
+      MOBILE_RELEASES_SECRET_ACCESS_KEY: ${{ secrets.KRISHNA_MOBILE_RELEASES_SECRET_ACCESS_KEY }}
+      MOBILE_RELEASES_ADDRESSING_STYLE: path
     steps:
       - uses: actions/checkout@v4
+      - uses: shorebirdtech/setup-shorebird@v1
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.44.6'
@@ -42,29 +57,38 @@ jobs:
           umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > mobile/android/app/release-keystore.jks
           printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=release-keystore.jks\n' "$STORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS" > mobile/android/key.properties
-      - name: Select increasing Android version
-        id: version
-        run: echo "code=$((300000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
-      - name: Build signed client APK
-        working-directory: mobile
-        run: |
-          flutter pub get
-          flutter build apk --release --flavor railway --build-number '${{ steps.version.outputs.code }}' --dart-define=API_BASE_URL=https://backend-production-5bb13104.up.railway.app/api
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Publish APK and latest manifest to Krishna bucket
+      - name: Select safe release or patch
+        id: plan
         env:
-          MOBILE_RELEASES_ENDPOINT: ${{ secrets.KRISHNA_MOBILE_RELEASES_ENDPOINT }}
-          MOBILE_RELEASES_BUCKET: ${{ secrets.KRISHNA_MOBILE_RELEASES_BUCKET }}
-          MOBILE_RELEASES_REGION: ${{ secrets.KRISHNA_MOBILE_RELEASES_REGION }}
-          MOBILE_RELEASES_ACCESS_KEY_ID: ${{ secrets.KRISHNA_MOBILE_RELEASES_ACCESS_KEY_ID }}
-          MOBILE_RELEASES_SECRET_ACCESS_KEY: ${{ secrets.KRISHNA_MOBILE_RELEASES_SECRET_ACCESS_KEY }}
-          MOBILE_RELEASES_ADDRESSING_STYLE: path
+          FORCE_RELEASE: ${{ inputs.force_release || false }}
         run: |
           python -m pip install boto3
-          python scripts/publish_mobile_release.py mobile/build/app/outputs/flutter-apk/app-railway-release.apk --version-code '${{ steps.version.outputs.code }}' --release-notes "Krishna mobile update from ${GITHUB_SHA::7}."
+          python scripts/krishna_shorebird_release.py plan
+      - name: Configure isolated Krishna updater
+        run: |
+          cp mobile/shorebird.krishna.yaml mobile/shorebird.yaml
+          shorebird flutter precache --flutter-version=3.44.6
+      - name: Build Shorebird base APK
+        if: steps.plan.outputs.mode == 'release'
+        working-directory: mobile
+        run: |
+          flutter pub get
+          shorebird release android --flavor railway --artifact apk --flutter-version=3.44.6 --no-confirm -- --build-number '${{ steps.plan.outputs.code }}' --dart-define=API_BASE_URL=https://backend-production-5bb13104.up.railway.app/api
+      - name: Publish silent Dart patch
+        if: steps.plan.outputs.mode == 'patch'
+        working-directory: mobile
+        run: |
+          shorebird patch android --flavor railway --release-version='${{ steps.plan.outputs.releaseVersion }}' --no-confirm -- --dart-define=API_BASE_URL=https://backend-production-5bb13104.up.railway.app/api
+      - name: Publish APK and latest manifest to Krishna bucket
+        if: steps.plan.outputs.mode == 'release'
+        run: |
+          python scripts/publish_mobile_release.py mobile/build/app/outputs/flutter-apk/app-railway-release.apk --version-code '${{ steps.plan.outputs.code }}' --release-notes "Shorebird-enabled Krishna release from ${GITHUB_SHA::7}. Install this APK once to enable silent Dart updates."
+          python scripts/krishna_shorebird_release.py record
       - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.mode == 'release'
         with:
           name: Krishna-Android-APK
           path: mobile/build/app/outputs/flutter-apk/app-railway-release.apk
