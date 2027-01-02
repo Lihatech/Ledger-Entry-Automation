@@ -554,28 +554,52 @@ class InspectionProvider with ChangeNotifier {
       _activeOperationKey = _sessions.keys.first;
     }
 
-    // Restore recorded measurements for the globally reported session.
-    final String? globalSessionId = setupStatus['session_id']?.toString();
-    if (globalSessionId != null && _active != null) {
-      try {
-        final doc = await ApiService.getSessionDetail(globalSessionId);
-        if (doc != null) {
-          if (doc['measurements'] is List) {
-            _active!.recordedResults.clear();
-            for (var m in doc['measurements'] as List) {
-              final code = m['parameter_code'];
-              if (code != null) {
-                _active!.recordedResults[code.toString()] = m;
-              }
-            }
-          }
-        }
-      } catch (e) {
-        debugPrint('Error restoring recorded measurements: $e');
-      }
-    }
+    // Do NOT blindly load measurements from setupStatus['session_id'] here.
+    // That field points to the earliest hourly session (e.g. 1/HR) and would
+    // leak old slot readings into whichever slot the operator opens next.
+    // Measurements are always loaded for the exact (templateId, hourlySlot)
+    // when the operator opens a specific slot.
 
     notifyListeners();
+  }
+
+  /// Loads recorded measurements strictly scoped to one (session, hourlySlot)
+  /// so readings from another slot or trial can never leak into this view.
+  Future<void> restoreSlotMeasurements(
+    String sessionId, {
+    required int hourlySlot,
+  }) async {
+    final op = _active;
+    if (op == null) return;
+    try {
+      final doc = await ApiService.getSessionDetail(sessionId);
+      op.recordedResults.clear();
+      if (doc != null && doc['measurements'] is List) {
+        for (final raw in doc['measurements'] as List) {
+          if (raw is! Map) continue;
+          final m = Map<String, dynamic>.from(raw);
+          final code = m['parameter_code']?.toString();
+          if (code == null || code.isEmpty) continue;
+          final mType = (m['inspection_type'] ?? 'hourly').toString();
+          final mSlot = int.tryParse('${m['hourly_slot'] ?? ''}') ?? hourlySlot;
+          if (mType == 'hourly' &&
+              mSlot == hourlySlot &&
+              m['measured_value'] != null) {
+            op.recordedResults[code] = m;
+          }
+        }
+      }
+      // Advance index to the first unrecorded parameter for this slot.
+      if (op.parameters.isNotEmpty) {
+        final firstUnrecorded = op.parameters.indexWhere(
+          (p) => !op.recordedResults.containsKey(p['parameter_code']?.toString()),
+        );
+        op.currentParamIndex = firstUnrecorded == -1 ? 0 : firstUnrecorded;
+      }
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Error restoring measurements for slot $hourlySlot: $e');
+    }
   }
 
   // ── Start Session ─────────────────────────────────────────────────────────
@@ -897,12 +921,13 @@ class InspectionProvider with ChangeNotifier {
     final statusCode = res['status_code'] as int?;
     if (success || statusCode == 409) {
       // Clear stale local draft/session ID on success OR when the server
-      // reports this slot was already submitted (409 Conflict).
+      // reports a conflict (409). Only advance local completion state on a
+      // confirmed success — on 409, let the slot screen refresh from server truth.
       op.sessionId = null;
       op.parentSessionId = null;
       op.recordedResults.clear();
       op.pendingBatchValues.clear();
-      if (op.inspectionType == 'hourly') {
+      if (success && op.inspectionType == 'hourly') {
         op.completedHourlySlots.add(currentSlot);
         if (op.hourlySlot < 8) {
           op.hourlySlot = op.hourlySlot + 1;

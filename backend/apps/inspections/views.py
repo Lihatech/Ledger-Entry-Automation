@@ -1329,7 +1329,7 @@ class SetupStatusView(APIView):
 
         # ── 2. Find ALL of today's hourly sessions (all operations, all slots) ────
         hourly_sessions_qs = InspectionSession.objects.select_related(
-            'part', 'machine', 'machine__plant__factory', 'template'
+            'part', 'machine', 'machine__plant__factory', 'template', 'operator'
         ).filter(hourly_q).order_by('template_id', 'hourly_unlocked_slot', '-started_at')
 
         # Latest single hourly session kept for backward compat
@@ -1355,6 +1355,11 @@ class SetupStatusView(APIView):
                 'operations': [],
             })
 
+        ref = fp_session or session
+        shift_hrs = 8
+        if ref.machine and ref.machine.plant and ref.machine.plant.factory:
+            shift_hrs = ref.machine.plant.factory.shift_hours or 8
+
         # ── 5. Build per-operation operations[] array ────────────────────────────
         # Group today's hourly and first_piece sessions by template (operation).
         # For each template, collect per-slot session info + first-piece status.
@@ -1375,12 +1380,16 @@ class SetupStatusView(APIView):
 
         all_tids = sorted(set(template_sessions.keys()) | set(fp_by_template.keys()))
 
+        submitted_statuses = {'pending_review', 'completed', 'approved', 'finalized_passed'}
+
         for tid in all_tids:
             sessions_for_op = template_sessions.get(tid, [])
             # De-duplicate: keep only the latest session per slot
             slot_map = {}
             for s in sessions_for_op:
                 slot = s.hourly_unlocked_slot
+                if slot is None or slot < 1:
+                    continue
                 if slot not in slot_map:
                     slot_map[slot] = s
 
@@ -1391,26 +1400,49 @@ class SetupStatusView(APIView):
 
             for slot_num in sorted(slot_map.keys()):
                 s = slot_map[slot_num]
-                is_done = (
-                    s.status in ('completed', 'approved', 'finalized_passed')
-                    or (s.total_parameters > 0 and s.recorded_count >= s.total_parameters)
-                )
+                doc = s.document_payload if isinstance(s.document_payload, dict) else {}
+                distinct_codes = {
+                    m.get('parameter_code')
+                    for m in doc.get('measurements', [])
+                    if isinstance(m, dict)
+                    and m.get('parameter_code')
+                    and (m.get('inspection_type') or 'hourly') == 'hourly'
+                    and int(m.get('hourly_slot') or slot_num) == slot_num
+                    and m.get('measured_value') is not None
+                }
+                actual_recorded = len(distinct_codes)
+
+                # A slot is completed ONLY when actually submitted/reviewed/approved.
+                # Never mark an unsubmitted in_progress session complete from raw recorded_count.
+                is_done = (s.status or '').lower() in submitted_statuses
                 if is_done:
                     completed_slots_op.append(slot_num)
                 elif active_slot_op is None:
                     active_slot_op = slot_num
                     active_session_id_op = str(s.session_id)
 
+                filled_by = ''
+                if s.operator:
+                    filled_by = (s.operator.get_full_name() or s.operator.username).strip()
+
                 slot_details.append({
                     'slot':             slot_num,
                     'session_id':       str(s.session_id),
                     'status':           s.status,
-                    'recorded_count':   s.recorded_count,
+                    'recorded_count':   actual_recorded,
                     'total_parameters': s.total_parameters,
                     'is_complete':      is_done,
+                    'filled_by':        filled_by,
+                    'filled_by_id':     s.operator_id,
+                    'completed_at':     timezone.localtime(s.completed_at).isoformat() if s.completed_at else None,
+                    'started_at':       timezone.localtime(s.started_at).isoformat() if s.started_at else None,
                 })
 
-            next_slot_op = (max(completed_slots_op) + 1) if completed_slots_op else 1
+            # Pick the FIRST uncompleted slot (never skip earlier unfilled slots)
+            next_slot_op = next(
+                (i for i in range(1, shift_hrs + 1) if i not in completed_slots_op),
+                shift_hrs,
+            )
 
             op_fp = fp_by_template.get(tid)
             t = (sessions_for_op[0].template if sessions_for_op else (op_fp.template if op_fp else None))
@@ -1434,18 +1466,16 @@ class SetupStatusView(APIView):
         # ── 6. Legacy completed_slots (union across all operations) ───────────────
         # Kept for backward compatibility with old mobile clients.
         all_completed = sorted({s for op in operations for s in op['completed_slots']})
-        next_slot_global = (max(all_completed) + 1) if all_completed else 1
+        next_slot_global = next(
+            (i for i in range(1, shift_hrs + 1) if i not in all_completed),
+            shift_hrs,
+        )
 
         # ── 7. Extract part / machine metadata from the primary session ────────
-        ref = fp_session or session
         part_id    = ref.part.id if ref.part else None
         part_no    = ref.part.part_number if ref.part else None
         part_name  = ref.part.part_name if ref.part else None
         mach_db_id = ref.machine.id if ref.machine else None
-
-        shift_hrs = 8
-        if ref.machine and ref.machine.plant and ref.machine.plant.factory:
-            shift_hrs = ref.machine.plant.factory.shift_hours or 8
 
         return Response({
             # ── Backward-compatible fields ──────────────────────────────────────────────────────────
