@@ -12,7 +12,7 @@ jobs:
       - uses: shorebirdtech/setup-shorebird@v1
       - name: Create isolated app identity
         env:
-          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          SHOREBIRD_TOKEN: ${{ secrets.KRISHNA_SHOREBIRD_TOKEN }}
         run: |
           mkdir -p /tmp/krishna-shorebird/lib
           cp mobile/pubspec.yaml /tmp/krishna-shorebird/pubspec.yaml
